@@ -564,7 +564,7 @@ pub fn on_packet(app:&AppHandle,packet:&Value) {
     }
     if let Some((pulse,rumble,grips,gain))=haptic {
         if let Some(gain)=gain {crate::services::feedback::send_keyboard(pulse.effect,pulse.intensity,pulse.side,gain,rumble);}
-        else {crate::services::feedback::send(pulse.effect,pulse.intensity,pulse.side,12,rumble,grips);}
+        else {crate::services::feedback::send(pulse.effect,pulse.intensity,pulse.side,12,rumble,grips,None);}
     }
     if let Some(change)=transform { transform_window(app,change); }
     if show {if let Some(w)=app.get_webview_window(LABEL) {

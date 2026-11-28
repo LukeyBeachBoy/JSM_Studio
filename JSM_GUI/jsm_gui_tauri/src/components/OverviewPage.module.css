@@ -120,6 +120,8 @@
   overflow-wrap: anywhere;
 }
 .callout[data-tinted='true'] .title { color: color-mix(in oklch, var(--callout-tint) 75%, var(--text-1)); }
+.directionLine { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); gap: var(--sp-1); }
+.directionName { color: var(--text-2); font-weight: var(--fw-medium); }
 .output {
   flex: none;
   max-width: 38%;
@@ -179,6 +181,15 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.mappingDetails { min-width: 0; }
+.mappingHeading, .mappingRow { display: grid; grid-template-columns: 76px minmax(0, 1fr); column-gap: var(--sp-4); }
+.mappingHeading { padding-bottom: var(--sp-2); color: var(--text-2); font-size: var(--fs-hint); }
+.mappingList { margin: 0; }
+.mappingRow { align-items: start; padding: var(--sp-3) 0; border-top: 1px solid var(--line-1); }
+.mappingRow dt, .mappingRow dd { margin: 0; min-width: 0; }
+.mappingInput { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 32px; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--surface-control); color: var(--text-1); font-size: var(--fs-label); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.mappingValue { display: block; padding-top: var(--sp-1); color: var(--text-1); font-size: var(--fs-label); line-height: var(--lh-body); overflow-wrap: anywhere; }
+.mappingExtra { display: block; margin-top: var(--sp-1); color: var(--text-2); font-size: var(--fs-hint); line-height: var(--lh-body); overflow-wrap: anywhere; }
 .focusHints { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
 .focusHints button {
   display: inline-flex;

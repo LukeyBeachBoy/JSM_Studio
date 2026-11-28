@@ -49,6 +49,10 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("app-context-menu")
+            // Cancel only the webview default. Rows and binding capture still receive right-clicks.
+            .js_init_script("window.addEventListener('contextmenu', event => event.preventDefault(), true);")
+            .build())
         .manage(AppState::default())
         .setup(|app| {
             if services::permissions::request_at_launch(app.handle(), launched_at_autostart(std::env::args())) {

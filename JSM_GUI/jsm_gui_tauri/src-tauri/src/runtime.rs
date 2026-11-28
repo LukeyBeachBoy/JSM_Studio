@@ -767,20 +767,21 @@ pub fn delete_library_profile(
     let relative = relative_profile_path_from_name(&safe_name);
     let absolute = absolute_profile_path(app, &relative)?;
     let active = read_runtime_mapping_state(app)?.active_profile_path;
-    if active.eq_ignore_ascii_case(&relative) || list_global_chords(app)?.iter().any(|chord| chord.profile_path.eq_ignore_ascii_case(&relative)) {
-        return Err("Configuration is in use. Apply another configuration and remove chord references first.".into());
+    if active.eq_ignore_ascii_case(&relative) {
+        return Err("Make another configuration live before deleting this one.".into());
     }
-    // The recycle bin first, so a wrong click is undoable from Explorer. The
-    // shell can refuse (a volume with no bin, a path it cannot resolve); then
-    // the file goes outright and the caller is told which happened.
-    let recycled = match trash::delete(&absolute) {
-        Ok(()) => true,
-        Err(error) => {
-            eprintln!("Recycle bin refused {}: {error}; removing outright", absolute.display());
-            fs::remove_file(&absolute).map_err(|error| format!("Failed to delete profile: {error}"))?;
-            false
-        }
-    };
+    if list_global_chords(app)?.iter().any(|chord| chord.profile_path.eq_ignore_ascii_case(&relative)) {
+        return Err("Remove this configuration from Hold to swap before deleting it.".into());
+    }
+    if safe_name.eq_ignore_ascii_case("Windows Sign-in") {
+        return Err("Windows Sign-in is included with JSM Evolved.".into());
+    }
+    if let Some(slot) = crate::services::slots::get().slots.iter().find(|slot|
+        slot.profile_name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(&safe_name))) {
+        return Err(format!("Choose another configuration for Slot {} before deleting this one.", slot.id));
+    }
+    trash::delete(&absolute).map_err(|error| format!("Couldn’t move {safe_name} to the recycle bin: {error}"))?;
+    let recycled = true;
 
     let active = read_runtime_mapping_state(app)?.active_profile_path;
     if active.eq_ignore_ascii_case(&relative) {
@@ -933,6 +934,7 @@ pub fn save_autoload_rule(
     profile_name: &str,
     exe_path: Option<&str>,
     auto_apply: Option<bool>,
+    slot: Option<u8>,
 ) -> Result<AutoloadRule, String> {
     ensure_required_files(app)?;
     let process = sanitize_process_name(process_name)?;
@@ -943,7 +945,7 @@ pub fn save_autoload_rule(
         return Err(format!("Profile does not exist: {safe_profile}"));
     }
 
-    let path = write_autoload_rule_file(&autoload_dir(app)?, &process, &profile_relative, exe_path, auto_apply)?;
+    let path = write_autoload_rule_file(&autoload_dir(app)?, &process, &profile_relative, exe_path, auto_apply, slot)?;
     autoload_rule_from_path(app, &path)
 }
 
@@ -958,14 +960,15 @@ fn write_autoload_rule_file(
     profile_relative: &str,
     exe_path: Option<&str>,
     auto_apply: Option<bool>,
+    slot: Option<u8>,
 ) -> Result<PathBuf, String> {
+    if slot.is_some_and(|id| !(1..=4).contains(&id)) { return Err("Choose a slot from 1 to 4".into()); }
     let active = dir.join(format!("{process}.txt"));
     let parked = dir.join(format!("{process}.txt.paused"));
     let existing = [&parked, &active].into_iter().find(|path| path.exists());
-    let remembered = existing
-        .and_then(|path| fs::read_to_string(path).ok())
-        .and_then(|content| parse_autoload_exe_path(&content));
-    let remembered_slot=existing.and_then(|path|fs::read_to_string(path).ok()).and_then(|content|parse_autoload_slot(&content));
+    let previous = existing.map(fs::read_to_string).transpose().map_err(|error| error.to_string())?;
+    let remembered = previous.as_deref().and_then(parse_autoload_exe_path);
+    let slot = slot.or_else(|| previous.as_deref().and_then(parse_autoload_slot));
     let exe = exe_path
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -978,9 +981,7 @@ fn write_autoload_rule_file(
     };
     let (target, stale) = if paused { (parked, active) } else { (active, parked) };
     ensure_parent_dir(&target)?;
-    let mut text=autoload_rule_text(profile_relative,exe.as_deref());
-    if let Some(slot)=remembered_slot {text.push_str(&format!("# slot: {slot}\n"));}
-    write_file_atomically(&target, text)
+    write_file_atomically(&target, autoload_rule_text(profile_relative, exe.as_deref(), slot))
         .map_err(|error| format!("Failed to save AutoLoad rule: {error}"))?;
     if stale.exists() {
         fs::remove_file(&stale).map_err(|error| format!("Failed to replace AutoLoad rule: {error}"))?;
@@ -990,24 +991,16 @@ fn write_autoload_rule_file(
 
 /// A rule file's text: the configuration it loads, then the executable the
 /// association remembers as a comment, which JoyShockMapper skips.
-fn autoload_rule_text(profile_relative: &str, exe_path: Option<&str>) -> String {
-    match exe_path {
-        Some(exe) => format!("{profile_relative}\n# exe: {exe}\n"),
-        None => format!("{profile_relative}\n"),
-    }
+fn autoload_rule_text(profile_relative: &str, exe_path: Option<&str>, slot: Option<u8>) -> String {
+    let mut text = format!("{profile_relative}\n");
+    if let Some(exe) = exe_path { text.push_str(&format!("# exe: {exe}\n")); }
+    if let Some(id) = slot { text.push_str(&format!("# slot: {id}\n")); }
+    text
 }
 
-fn parse_autoload_slot(content:&str)->Option<u8> {
-    content.lines().find_map(|line|line.trim().strip_prefix("# slot:").and_then(|value|value.trim().parse::<u8>().ok())).filter(|id|(1..=4).contains(id))
-}
-pub fn set_autoload_rule_slot(app:&AppHandle,rule:&AutoloadRule,slot:u8)->Result<AutoloadRule,String> {
-    if !(1..=4).contains(&slot) {return Err("Invalid slot".into());}
-    let path=autoload_dir(app)?.join(&rule.file_name);
-    let text=fs::read_to_string(&path).map_err(|e|e.to_string())?;
-    let mut lines:Vec<_>=text.lines().filter(|line|!line.trim().starts_with("# slot:")).map(str::to_owned).collect();
-    lines.push(format!("# slot: {slot}"));
-    write_file_atomically(&path,lines.join("\n")+"\n")?;
-    autoload_rule_from_path(app,&path)
+fn parse_autoload_slot(content: &str) -> Option<u8> {
+    content.lines().find_map(|line| line.trim().strip_prefix("# slot:")?.trim().parse().ok())
+        .filter(|id| (1..=4).contains(id))
 }
 
 /// The `# exe: <path>` line of a rule file, if it has one.
@@ -2334,7 +2327,7 @@ fn autoload_rule_from_path(app: &AppHandle, path: &Path) -> Result<AutoloadRule,
     let content = fs::read_to_string(path).unwrap_or_default();
     let built_in = app_process_stem().is_some_and(|stem| stem.eq_ignore_ascii_case(&process_name));
     let exe_path = parse_autoload_exe_path(&content);
-    let slot=content.lines().find_map(|line|line.trim().strip_prefix("# slot:").and_then(|v|v.trim().parse::<u8>().ok())).filter(|n|(1..=4).contains(n));
+    let slot = parse_autoload_slot(&content);
 
     if let Some(profile_path) = parse_linked_autoload_profile(&content) {
         let missing_profile = !absolute_profile_path(app, &profile_path)?.exists();
@@ -2418,7 +2411,7 @@ fn retarget_autoload_rule_text(content: &str, old_relative: &str, new_relative: 
     let points_at_old = parse_linked_autoload_profile(content)
         .as_deref()
         .is_some_and(|relative| relative.eq_ignore_ascii_case(old_relative));
-    points_at_old.then(|| autoload_rule_text(new_relative, parse_autoload_exe_path(content).as_deref()))
+    points_at_old.then(|| autoload_rule_text(new_relative, parse_autoload_exe_path(content).as_deref(), parse_autoload_slot(content)))
 }
 
 /// `<app>.txt` or its paused form `<app>.txt.paused`.
@@ -2914,12 +2907,12 @@ mod tests {
     /// as a one-line profile rule, and a file without the comment is unchanged.
     #[test]
     fn the_exe_comment_round_trips_without_changing_what_the_rule_loads() {
-        let text = autoload_rule_text("profiles-library/Doom.txt", Some(r"C:\Games\DOOM\DOOMx64.exe"));
+        let text = autoload_rule_text("profiles-library/Doom.txt", Some(r"C:\Games\DOOM\DOOMx64.exe"), None);
         assert_eq!(text, "profiles-library/Doom.txt\n# exe: C:\\Games\\DOOM\\DOOMx64.exe\n");
         assert_eq!(parse_linked_autoload_profile(&text).as_deref(), Some("profiles-library/Doom.txt"));
         assert_eq!(parse_autoload_exe_path(&text).as_deref(), Some(r"C:\Games\DOOM\DOOMx64.exe"));
 
-        assert_eq!(autoload_rule_text("profiles-library/Doom.txt", None), "profiles-library/Doom.txt\n");
+        assert_eq!(autoload_rule_text("profiles-library/Doom.txt", None, None), "profiles-library/Doom.txt\n");
         assert_eq!(parse_autoload_exe_path("profiles-library/Doom.txt\n"), None);
         // Spacing and quotes are forgiven; other comments are not paths.
         assert_eq!(parse_autoload_exe_path("#exe:\"D:\\x.exe\"\n# note\nprofiles-library/A.txt\n").as_deref(), Some(r"D:\x.exe"));
@@ -2930,10 +2923,10 @@ mod tests {
     /// icon does not vanish with the rename.
     #[test]
     fn a_renamed_configuration_keeps_its_associated_executable() {
-        let content = "profiles-library/Old.txt\n# exe: C:\\Games\\g.exe\n";
+        let content = "profiles-library/Old.txt\n# exe: C:\\Games\\g.exe\n# slot: 2\n";
         assert_eq!(
             retarget_autoload_rule_text(content, "profiles-library/Old.txt", "profiles-library/New.txt").as_deref(),
-            Some("profiles-library/New.txt\n# exe: C:\\Games\\g.exe\n"),
+            Some("profiles-library/New.txt\n# exe: C:\\Games\\g.exe\n# slot: 2\n"),
         );
         assert_eq!(retarget_autoload_rule_text(content, "profiles-library/Other.txt", "profiles-library/New.txt"), None);
     }
@@ -2948,16 +2941,15 @@ mod tests {
         let active = dir.join("Doom.txt");
         let parked = dir.join("Doom.txt.paused");
 
-        let written = write_autoload_rule_file(&dir, "Doom", "profiles-library/Doom.txt", Some(r"C:\Games\DOOM.exe"), Some(false)).expect("park");
+        let written = write_autoload_rule_file(&dir, "Doom", "profiles-library/Doom.txt", Some(r"C:\Games\DOOM.exe"), Some(false), Some(2)).expect("park");
         assert_eq!(written, parked);
         assert!(parked.exists() && !active.exists(), "an icon-only association must be the paused twin");
         assert_eq!(parse_autoload_exe_path(&fs::read_to_string(&parked).unwrap()).as_deref(), Some(r"C:\Games\DOOM.exe"));
 
-        fs::write(&parked,format!("{}# slot: 2\n",fs::read_to_string(&parked).unwrap())).unwrap();
 
         // Changing what it loads, without saying anything about the exe or
         // auto-apply, keeps both.
-        write_autoload_rule_file(&dir, "Doom", "profiles-library/FPS.txt", None, None).expect("retarget");
+        write_autoload_rule_file(&dir, "Doom", "profiles-library/FPS.txt", None, None, None).expect("retarget");
         assert!(parked.exists() && !active.exists());
         let text = fs::read_to_string(&parked).unwrap();
         assert_eq!(parse_linked_autoload_profile(&text).as_deref(), Some("profiles-library/FPS.txt"));
@@ -2965,17 +2957,17 @@ mod tests {
         assert_eq!(parse_autoload_exe_path(&text).as_deref(), Some(r"C:\Games\DOOM.exe"));
 
         // Turning auto-apply on makes it live; off parks it again.
-        let written = write_autoload_rule_file(&dir, "Doom", "profiles-library/FPS.txt", None, Some(true)).expect("resume");
+        let written = write_autoload_rule_file(&dir, "Doom", "profiles-library/FPS.txt", None, Some(true), None).expect("resume");
         assert_eq!(written, active);
         assert_eq!(parse_autoload_slot(&fs::read_to_string(&active).unwrap()),Some(2));
         assert!(active.exists() && !parked.exists());
         assert_eq!(parse_autoload_exe_path(&fs::read_to_string(&active).unwrap()).as_deref(), Some(r"C:\Games\DOOM.exe"));
-        write_autoload_rule_file(&dir, "Doom", "profiles-library/FPS.txt", Some("  "), Some(false)).expect("pause");
+        write_autoload_rule_file(&dir, "Doom", "profiles-library/FPS.txt", Some("  "), Some(false), None).expect("pause");
         assert!(parked.exists() && !active.exists());
         assert_eq!(parse_autoload_exe_path(&fs::read_to_string(&parked).unwrap()).as_deref(), Some(r"C:\Games\DOOM.exe"));
 
         // A rule that never had an exe stays a plain one-line rule.
-        write_autoload_rule_file(&dir, "Quake", "profiles-library/FPS.txt", None, None).expect("plain");
+        write_autoload_rule_file(&dir, "Quake", "profiles-library/FPS.txt", None, None, None).expect("plain");
         assert_eq!(fs::read_to_string(dir.join("Quake.txt")).unwrap(), "profiles-library/FPS.txt\n");
         let _ = fs::remove_dir_all(&dir);
     }

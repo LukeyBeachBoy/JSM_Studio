@@ -1,7 +1,7 @@
 import { getKeymapValue } from './keymap'
 import { readGyroSpeed as readTurnSpeed, writeTurnSpeed } from './gyroSpeed'
 import type { HomeQuickTune } from '../components/HomePage'
-import { parseGyroActivation } from './gyroActivation'
+import { gyroConditions, parseGyroActivation } from './gyroActivation'
 import { inputDisplayName } from '../keymap/inputNames'
 import type { ControllerVisualFamily } from './controllerStatus'
 
@@ -13,10 +13,16 @@ import type { ControllerVisualFamily } from './controllerStatus'
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
-/** "Right grip", "R4": the input as the connected controller names it. */
-const inputName = (command: string, family: ControllerVisualFamily) => {
-  const name = inputDisplayName(command, family)
-  return name && name !== command ? name : command
+/** Keep cap labels like LT and R4 intact in running text. */
+const holdDescription = (button: string, family: ControllerVisualFamily) => {
+  const name = (input: string) => inputDisplayName(input, family).replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase())
+  const group = gyroConditions(button)
+  if (!group) return `holding ${name(button)}`
+  const join = group.match === 'ALL' ? ' and ' : ' or '
+  if (group.conditions.every(condition => !condition.released)) {
+    return 'holding ' + group.conditions.map(condition => name(condition.input)).join(join)
+  }
+  return group.conditions.map(condition => `${name(condition.input)} is ${condition.released ? 'released' : 'held'}`).join(join)
 }
 
 /** When gyro is on, as Home says it: "Always", "While holding right grip". */
@@ -24,8 +30,8 @@ export function describeGyroOn(text: string, family: ControllerVisualFamily): st
   const activation = parseGyroActivation(text)
   switch (activation.mode) {
     case 'always_off': return 'Off'
-    case 'hold_on': return `While holding ${lower(inputName(activation.button, family))}`
-    case 'hold_off': return `Except while holding ${lower(inputName(activation.button, family))}`
+    case 'hold_on': return `While ${holdDescription(activation.button, family)}`
+    case 'hold_off': return `Except while ${holdDescription(activation.button, family)}`
     default: return 'Always'
   }
 }
@@ -69,8 +75,8 @@ export function summarizeConfiguration(text: string, modeCount: number, family: 
   else if (mouseLook) parts.push('Mouse and keyboard')
   else parts.push('Keyboard')
   if (gyroAim) {
-    if (gyro.mode === 'hold_on') parts.push(`gyro aim on ${lower(inputName(gyro.button, family))}`)
-    else if (gyro.mode === 'hold_off') parts.push('gyro aim, off while held')
+    if (gyro.mode === 'hold_on') parts.push(`gyro aim while ${holdDescription(gyro.button, family)}`)
+    else if (gyro.mode === 'hold_off') parts.push(`gyro aim except while ${holdDescription(gyro.button, family)}`)
     else parts.push('gyro aim')
   }
   if (/FLICK/.test(right)) parts.push('flick stick')

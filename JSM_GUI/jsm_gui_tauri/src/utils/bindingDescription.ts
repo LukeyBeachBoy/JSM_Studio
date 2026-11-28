@@ -12,6 +12,12 @@ import { parseRumbleBinding } from './bindingParameters'
 import { parseCycleBinding } from './cycleBinding'
 import { parseHapticBinding } from './hapticBindings'
 
+/** Context for compact layout descriptions; never changes the stored binding. */
+export type BindingDescriptionContext = {
+  normalPress?: boolean
+  menuNames?: Readonly<Record<string, string>>
+}
+
 /**
  * A binding as a sentence, rather than as JoyShockMapper spells it.
  *
@@ -44,14 +50,17 @@ const SPECIAL_OUTPUT_LABEL_KEYS: Record<string, string> = {
 }
 
 /** What one output token is called, before any modifier is applied to it. */
-const outputName = (value: string, t: TFunction): string => {
+const outputName = (value: string, t: TFunction, context?: BindingDescriptionContext): string => {
   if (/^"?LAYER_(REMOVE|APPLY|TOGGLE|HOLD)\s+/i.test(value)) {
     const verb = /^"?LAYER_(\w+)/i.exec(value)?.[1].toUpperCase()
     return `${({ REMOVE: 'Turn off', APPLY: 'Turn on', TOGGLE: 'Toggle', HOLD: 'Hold' } as Record<string, string>)[verb ?? ''] ?? 'Change'} layer`
   }
   const rumble = parseRumbleBinding(value)
   if (rumble) return t('bindingText.output.rumbleStrength', { defaultValue: 'Rumble · small {{small}}%, big {{big}}%', small: Math.round(rumble.small * 100 / 255), big: Math.round(rumble.big * 100 / 255) })
-  const menu = menuCommandLabel(value); if (menu) return menu
+  const command = parseMenuCommand(value)
+  const menuName = command && context?.menuNames?.[command.id]
+  if (command?.verb === 'HOLD' && menuName && context?.normalPress) return `${menuName} menu (while held)`
+  const menu = menuCommandLabel(value, menuName || undefined); if (menu) return menu
   if (/^LIGHT_BAR\s*=/i.test(value.trim().replace(/^"|"$/g, ''))) return 'Change light colour'
   const special = SPECIAL_OUTPUT_LABEL_KEYS[value.trim().toUpperCase()]
   // describeOutputValue already covers virtual-controller buttons, the
@@ -67,8 +76,8 @@ const outputName = (value: string, t: TFunction): string => {
  * repeating "on press" after every term is what made these unreadable in the
  * first place. The long form below says it in full.
  */
-const describeToken = (token: BindingToken, t: TFunction): string => {
-  const key = outputName(token.value, t)
+const describeToken = (token: BindingToken, t: TFunction, context?: BindingDescriptionContext): string => {
+  const key = outputName(token.value, t, context)
   const { actionModifier: action, eventModifier: event } = token
 
   const base =
@@ -80,7 +89,7 @@ const describeToken = (token: BindingToken, t: TFunction): string => {
           ? t('bindingText.short.release', { key })
           // No action modifier: a start-press binding is held for as long as
           // the button is, which is the one case worth naming on its own.
-          : event === '\\'
+          : event === '\\' && !context?.normalPress
             ? t('bindingText.short.hold', { key })
             : key
 
@@ -92,9 +101,14 @@ const describeToken = (token: BindingToken, t: TFunction): string => {
 }
 
 /** The same token spelled out, one clause per token, for the tooltip. */
-const explainToken = (token: BindingToken, t: TFunction): string => {
-  const key = outputName(token.value, t)
+const explainToken = (token: BindingToken, t: TFunction, context?: BindingDescriptionContext): string => {
+  const key = outputName(token.value, t, context)
   const { actionModifier: action, eventModifier: event } = token
+  const menu = parseMenuCommand(token.value)
+  const menuName = menu && context?.menuNames?.[menu.id]
+  if (menu?.verb === 'HOLD' && menuName && context?.normalPress && !action && event === '\\') {
+    return `Activates the ${menuName} menu on press for as long as this binding is held`
+  }
 
   const what =
     action === '^'
@@ -160,11 +174,12 @@ const parseTokens = (value: string): BindingToken[] => {
  * Falls back to the raw text whenever there is nothing to translate, so a
  * token this does not model is still shown rather than swallowed.
  */
-export const describeBinding = (value: string, t: TFunction): string => {
+export const describeBinding = (value: string, t: TFunction, context?: BindingDescriptionContext): string => {
   // Console commands already parsed by the binding editor arrive without
   // quotes. Keep their argument together; it is not another keyboard key.
   if (/^"?LAYER_(REMOVE|APPLY|TOGGLE|HOLD)\s+[^"\s]+"?$/i.test(value.trim())) return outputName(value.trim(), t)
-  const menu = menuCommandLabel(value); if (menu) return menu
+  const command = parseMenuCommand(value)
+  const menu = menuCommandLabel(value, command ? context?.menuNames?.[command.id] : undefined); if (menu) return menu
   const sound = playSoundLabel(value)
   if (sound) return sound
   // A cycle reads as its steps ("Cycle: Space › E › Q"), a pulse as where and how.
@@ -178,7 +193,7 @@ export const describeBinding = (value: string, t: TFunction): string => {
   if (setting) return setting
   const tokens = parseTokens(value)
   if (tokens.length === 0) return value.trim()
-  const parts = tokens.map(token => describeToken(token, t)).filter(Boolean)
+  const parts = tokens.map(token => describeToken(token, t, context)).filter(Boolean)
   if (parts.length === 0) return value.trim()
   return parts.join(t('bindingText.short.join'))
 }
@@ -189,13 +204,13 @@ export const describeBinding = (value: string, t: TFunction): string => {
  * for, what the docs use, and what you type into the raw editor -- hiding it
  * everywhere would make the translated text impossible to act on.
  */
-export const explainBinding = (value: string, t: TFunction): string => {
+export const explainBinding = (value: string, t: TFunction, context?: BindingDescriptionContext): string => {
   const raw = value.trim()
   const loadConfig = loadConfigPhrase(value, t)
   if (loadConfig) return [loadConfig, t('bindingText.long.syntax', { raw })].join('\n')
   const tokens = parseTokens(value)
   if (tokens.length === 0) return raw
-  const clauses = tokens.map(token => explainToken(token, t)).filter(Boolean)
+  const clauses = tokens.map(token => explainToken(token, t, context)).filter(Boolean)
   if (clauses.length === 0) return raw
   return [...clauses, t('bindingText.long.syntax', { raw })].join('\n')
 }

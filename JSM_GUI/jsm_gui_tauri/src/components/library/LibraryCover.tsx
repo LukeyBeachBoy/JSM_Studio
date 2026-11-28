@@ -3,6 +3,7 @@ import { useGameArt, monogram, nameHue } from './gameArt'
 import { AppIconImage } from '../AppIconImage'
 import { Icon } from '../icons/Icon'
 import styles from './Library.module.css'
+import { utilityArtwork } from './utilityArtwork'
 
 // One cover on the Library shelf (console v2: Library): Steam's capsule art for
 // the game when there is any (found by app id, or by the folder the associated
@@ -31,14 +32,15 @@ type Props = {
 export const LibraryCover = forwardRef<HTMLButtonElement, Props>(function LibraryCover(
   { name, sub, live, steamAppId, exePath, desktop, compact, current, hints, caption, onClick, onFocus, onDoubleClick, data }, ref) {
   const art = useGameArt({ steamAppId, exePath }, compact ? ['header', 'capsule'] : ['capsule', 'header'])
+  const url = art.url ?? utilityArtwork(name)
   const hue = nameHue(name)
   return (
-    <button ref={ref} type="button" className={styles.cover} data-art={art.url ? 'true' : undefined} aria-current={current ? 'true' : undefined}
+    <button ref={ref} type="button" className={styles.cover} data-art={url ? 'true' : undefined} aria-current={current ? 'true' : undefined}
       aria-label={[name, live === 'live' ? 'Live' : live === 'older' ? 'Live, older version' : null, typeof sub === 'string' ? sub : null].filter(Boolean).join(' · ')}
       data-hints={hints} data-caption={caption} onClick={onClick} onFocus={onFocus} onDoubleClick={onDoubleClick} {...data}
-      style={art.url ? undefined : { background: desktop ? undefined : `hsl(${hue} 28% 20%)` }}>
-      {art.url
-        ? <img className={styles.coverArt} src={art.url} alt="" draggable={false} />
+      style={url ? undefined : { background: desktop ? undefined : `hsl(${hue} 28% 20%)` }}>
+      {url
+        ? <img className={styles.coverArt} src={url} alt="" draggable={false} />
         : (
           <span className={styles.generated} aria-hidden="true">
             {desktop

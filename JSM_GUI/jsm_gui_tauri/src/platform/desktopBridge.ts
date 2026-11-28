@@ -212,6 +212,7 @@ export type NamedProfile = {
 
 export type DeleteProfileResult = {
   success: boolean
+  error?: string
   fallback?: NamedProfile
   /** The file went to the recycle bin rather than being removed outright (System States 17g). */
   recycled?: boolean
@@ -586,6 +587,8 @@ export interface DesktopBridge {
 
 /** One UI feedback effect (JoyShockMapper StudioFeedback.h). */
 export type ControllerFeedbackRequest = {
+  /** Limit an editor preview to the device supplying its motion. */
+  handle?: number
   /** HapticEffect ordinal: 1 TICK, 2 CLICK, ... */
   effect: number
   /** 0-100 haptic dial. */
@@ -1151,7 +1154,7 @@ export const desktopBridge: DesktopBridge = {
   },
   async deleteLibraryProfile(name) {
     if (isTauriWindow()) {
-      return invokeTauri<DeleteProfileResult>('library_delete_profile', { name }).catch(() => ({ success: false }))
+      return invokeTauri<DeleteProfileResult>('library_delete_profile', { name }).catch(error => ({ success: false, error: String(error) }))
     }
     return (await getElectronAPI()?.deleteLibraryProfile?.(name)) ?? { success: false }
   },

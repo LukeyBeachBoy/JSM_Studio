@@ -11,11 +11,14 @@
 .emptyState { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 1100px; }
 .emptyState h2 { margin: 0; font-size: var(--fs-page); line-height: var(--lh-page); }
 .emptyState > p:first-of-type { margin: 0; color: var(--text-2); font-size: var(--fs-label); }
-.templateArt { display: grid; place-items: center; width: 100%; height: 100%; background: var(--surface-sunken); }
+.templateArt { display: grid; place-items: center; width: min(150px, calc(75% - var(--sp-4))); }
+.templateArt[data-hotbar] { width: calc(100% - var(--sp-4)); max-width: 250px; }
+.templateNote { margin: 0; color: var(--text-2); font-size: var(--fs-hint); }
 
 .rail { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .railKeys { display: flex; align-items: center; gap: var(--sp-2); color: var(--text-2); font-size: var(--fs-hint); margin-bottom: var(--sp-2); }
 .railItem { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-3) var(--sp-4); border: 0; border-radius: var(--r-row); background: transparent; color: var(--text-1); font: inherit; text-align: left; cursor: pointer; }
+.railItem[data-menu-id] { padding-right: 48px; overflow-wrap: anywhere; }
 .railItem b { font-size: var(--fs-label); }
 .railItem > span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-hint); }
 .railItem[aria-current='true'] { background: var(--surface-row); }
@@ -98,7 +101,8 @@
 .dangerRow b { color: var(--error); }
 .deletePanel { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); border-radius: var(--r-card); background: color-mix(in srgb, var(--error) 22%, var(--surface-canvas)); }
 .deletePanel > b { color: var(--error); font-size: var(--fs-section); }
-.deletePanel p { margin: 0; }
+.deleteChoices { display: grid; gap: var(--sp-3); padding: 0 var(--sp-6) var(--sp-5); }
+.deleteChoices p, .deletePanel p { margin: 0; }
 .keep { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-3) var(--sp-4); border: 0; border-radius: var(--r-row); background: var(--surface-selected); color: var(--text-1); font: inherit; text-align: left; cursor: pointer; }
 .keep small { color: var(--accent); }
 .deleteButton { min-height: 48px; padding: 0 var(--sp-4); border: 0; border-radius: var(--r-row); background: #e5484d; color: #fff; font: inherit; font-weight: var(--fw-semibold); text-align: left; cursor: pointer; }

@@ -49,7 +49,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await press('S')
     const fineTune = page.locator('[data-subpage] [data-gyro-fine-tune-page]')
     await fineTune.waitFor()
-    const advancedRow = page.locator('[data-subpage] button').filter({ hasText: /^AdvancedExact speeds/ }).first()
+    const advancedRow = page.locator('[data-subpage] button').filter({ hasText: /^AdvancedEdit sensitivity/ }).first()
     await advancedRow.focus()
     await press('S')
     const advanced = page.locator('[data-speed-advanced]')

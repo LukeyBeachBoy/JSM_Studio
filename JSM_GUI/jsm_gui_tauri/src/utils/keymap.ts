@@ -20,6 +20,7 @@ export interface SensitivityValues {
   gyroSensX?: number
   gyroSensY?: number
   rollContribution?: number
+  steadying?: string
   cutoffSpeed?: number
   steadyingFloorX?: number
   steadyingFloorY?: number
@@ -135,6 +136,7 @@ export function parseSensitivityValues(text: string, options?: { prefix?: string
     gyroSensX: staticSens[0],
     gyroSensY: staticSens[1],
     rollContribution,
+    steadying: raw('GYRO_STEADYING')?.toUpperCase(),
     cutoffSpeed: single('GYRO_CUTOFF_SPEED'),
     cutoffRecovery: single('GYRO_CUTOFF_RECOVERY'),
     steadyingFloorX: get('GYRO_STEADYING_FLOOR', 2)[0],

@@ -4,4 +4,9 @@
 .identify { border: 1px solid var(--border-subtle, #38383f); border-radius: 8px; background: var(--surface-control); color: var(--text-1, #eee); padding: 7px 9px; font: inherit; font-size: 12px; cursor: pointer; }
 .identify:hover { background: var(--surface-control-hover); }
 .identify[aria-pressed=true] { color: var(--accent, #a08bff); }
-@media (max-width: 1300px) { .selector label, .identify { display: none; } .selector .picker { width: 160px; } }
+.selector[data-layout] { gap: var(--sp-3); }
+.selector[data-layout] label, .selector[data-layout] .identify { font-size: var(--fs-body); }
+.selector[data-layout] .picker { width: clamp(210px, 20vw, 300px); min-height: 44px; font-size: var(--fs-label); }
+.selector[data-layout] .identify { min-height: 44px; padding-inline: var(--sp-3); }
+.identify:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 1300px) { .selector:not([data-layout]) label, .selector:not([data-layout]) .identify { display: none; } .selector:not([data-layout]) .picker { width: 160px; } }

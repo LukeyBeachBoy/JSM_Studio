@@ -67,6 +67,7 @@
   --layer-6-soft: oklch(76% .11 340 / .16);
 
   /* Type */
+  --setting-description-width: 56ch;
   --font-ui: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Geist Mono", "Cascadia Mono", Consolas, monospace;
   --fs-display: 40px; --lh-display: 48px;

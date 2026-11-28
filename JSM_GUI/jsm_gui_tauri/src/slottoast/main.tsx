@@ -9,7 +9,7 @@ import '../styles/design-tokens.css'
 import '../styles/accents.css'
 import './toast.css'
 
-type Confirmation = { revision: number; id: number; name: string; profileName: string }
+type Confirmation = { revision: number; id: number; name: string; profileName: string; autoloaded?: boolean; active?: boolean }
 function SlotToast() {
   const [current, setCurrent] = useState<Confirmation | null>(null)
   useEffect(() => {
@@ -33,9 +33,18 @@ function SlotToast() {
     return () => { alive = false; unlisten?.() }
   }, [])
   if (!current) return null
+  const slotName = `Slot ${current.id}`
+  const destination = current.name === slotName ? slotName : `${slotName} · ${current.name}`
+  const title = current.autoloaded ? current.profileName : current.name
+  const detail = current.autoloaded ? destination : current.profileName
+  const caption = current.autoloaded ? (current.active ? 'Auto-loaded · live' : 'Auto-loaded · ready') : 'Slot active'
   return <aside key={current.revision} className="slot-confirmation" role="status" aria-live="polite" aria-atomic="true">
     <span className="slot-number" aria-hidden="true">{current.id}</span>
-    <div className="slot-copy"><span className="slot-caption">Slot active</span><strong title={current.name}>{current.name}</strong><span className="slot-profile" title={current.profileName}>{current.profileName}</span></div>
+    <div className="slot-copy">
+      <span className="slot-caption">{caption}</span>
+      <strong title={title}>{title}</strong>
+      <span className="slot-profile" title={detail}>{detail}</span>
+    </div>
     <svg className="slot-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
   </aside>
 }

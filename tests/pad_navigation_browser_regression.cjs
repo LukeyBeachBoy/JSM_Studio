@@ -138,11 +138,14 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await press('E');
  await page.waitForTimeout(300);
  assert.equal(await group(), 'home', 'B on Home must not open the editor');
- await press('S');
- await page.waitForFunction(() => document.querySelector('.page-tab[aria-current="page"]')?.textContent === 'Layout');
- await press('R');
- await page.waitForFunction(() => (document.querySelector('.page-header__title') ?? document.querySelector('.page-tab[aria-current="page"]'))?.textContent === 'Buttons');
- await page.waitForFunction(() => document.activeElement?.closest('details[data-input-command="N"]'));
+ const openButtonsFromHome = async () => {
+  await page.waitForFunction(() => document.activeElement?.matches('[data-home-continue]'));
+  await press('S');
+  await page.waitForFunction(() => document.querySelector('.page-tab[aria-current="page"]')?.textContent === 'Layout');
+  await press('R');
+  await page.waitForFunction(() => document.querySelector('details[data-input-command]')?.contains(document.activeElement));
+ };
+ await openButtonsFromHome();
  // Up from the page tabs still reaches the title bar.
  for (let step = 0; step < 6 && !(await active()).cls.includes('page-tab'); step++) await press('UP');
  assert.match((await active()).cls, /page-tab/, 'Up from the page walks out to the page tabs');
@@ -152,7 +155,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await press('-');
  await page.locator('.app-shell[data-page-group="home"]').waitFor();
  await press('E');
- await page.waitForFunction(() => document.activeElement?.closest('details[data-input-command="N"]'));
+ assert.equal(await group(), 'home');
+ await openButtonsFromHome();
 
  // Tapping Menu opens the Configuration menu; View closes it first, then goes Home.
  await press('+');
@@ -173,7 +177,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await press('E');
  await page.locator('.app-shell[data-page-group="home"]').waitFor();
  await press('E');
- await page.waitForFunction(() => document.activeElement?.closest('details[data-input-command="N"]'));
+ assert.equal(await group(), 'home');
+ await openButtonsFromHome();
+ const testOrigin = await page.evaluate(() => document.activeElement.closest('details').dataset.inputCommand);
 
  // Test hands the pad to the configuration: navigation stops until View + Menu is held.
  // Test is in the Configuration menu now (1e), reached with the pad.
@@ -195,7 +201,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await page.waitForTimeout(150);
  // Focus goes back to where it was before the test: not to the title bar,
  // and the View in the chord does not also go Home.
- await page.waitForFunction(() => document.activeElement?.closest('details[data-input-command="N"]'));
+ await page.waitForFunction(command => document.activeElement?.closest('details')?.dataset.inputCommand === command, testOrigin);
  assert.equal((await active()).inTitlebar, false, 'leaving Test must not also jump to the title bar');
  assert.equal(await group(), 'controls', 'leaving Test must not also go Home');
  assert.equal(await page.locator('.state-button').getAttribute('data-state'), 'live');

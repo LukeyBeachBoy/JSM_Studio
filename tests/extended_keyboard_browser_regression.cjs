@@ -1,6 +1,6 @@
 // Isolated renderer, saving to a test service. No physical key output.
 // The key picker (console v2, KeyPicker) keeps every key reachable: F13–F24
-// sit under F-keys & system ▸ Extra F-keys, and Search every action finds them.
+// sit under Full keyboard ▸ Extra F-keys, and Search every action finds them.
 const assert = require('node:assert/strict')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
 ;(async () => {
@@ -21,11 +21,12 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await page.getByRole('button', { name: 'Buttons', exact: true }).click()
     const north = page.locator('details[data-input-command="N"]').first()
     await north.locator(':scope > summary').click()
-    await north.locator('[data-kind="key"]').first().click()
-    let picker = page.locator('[data-picker="key"]')
+    await page.locator('[data-binding-sheet="N"] [data-chip-command]').first().click()
+    let picker = page.getByRole('dialog', { name: 'Choose an action' })
     await picker.waitFor()
-    await picker.locator('[data-category="system"]').click()
-    const extra = picker.locator('[data-section="Extra F-keys"]')
+    await picker.locator('[data-category="Keyboard"]').click()
+    const extra = picker.locator('details').filter({has:page.getByText('Extra F-keys',{exact:true})})
+    await extra.locator('summary').press('Enter')
     assert.match(await extra.innerText(), /free for shortcuts/)
     assert.equal(await extra.locator('button.key-cap').count(), 12)
     await extra.locator('button.key-cap[data-token="F24"]').focus()
@@ -40,15 +41,15 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     // Wait for the saved profile to finish loading before opening its card.
     await north.getByText('F24', { exact: true }).first().waitFor()
     await north.locator(':scope > summary').click()
-    await north.locator('[data-kind="key"]').first().click()
-    picker = page.locator('[data-picker="key"]')
+    await page.locator('[data-binding-sheet="N"] [data-chip-command]').first().click()
+    picker = page.getByRole('dialog', { name: 'Choose an action' })
     await picker.waitFor()
     // It reopens on the group the key is in, on the key.
-    assert.equal(await picker.locator('[data-category][aria-pressed="true"]').innerText(), 'F-keys & system')
+    assert.equal(await picker.locator('[data-category][aria-pressed="true"]').getAttribute('data-category'), 'Keyboard')
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-token') === 'F24')
     // Y: Search every action, its full keyboard and search.
     await page.keyboard.press('y')
-    const search = page.getByRole('dialog', { name: 'Search every action' })
+    const search = picker
     await search.waitFor()
     await search.getByRole('searchbox').fill('F13')
     await search.getByRole('button', { name: /F13/ }).last().press('Enter')

@@ -12,10 +12,11 @@ export type HapticPreviewSide = 'left' | 'right' | 'both'
  * Nothing plays at 0 or for OFF. `grips` plays it as the grip sensors' haptic
  * does, which puts PULSE and TAP on the grip actuators instead of the pads.
  */
-export function previewHaptic(effect: string | undefined, intensity: number, side: HapticPreviewSide = 'both', grips = false) {
+export function previewHaptic(effect: string | undefined, intensity: number, side: HapticPreviewSide = 'both', grips = false, handle?: number) {
   const ordinal = HAPTIC_EFFECTS.findIndex(name => name === (effect ?? 'CLICK').toUpperCase())
   if (ordinal <= 0 || !(intensity > 0)) return
   void desktopBridge.controllerFeedback({
+    ...(handle !== undefined ? { handle } : {}),
     effect: ordinal,
     intensity: Math.min(100, intensity),
     side: side === 'left' ? 1 : side === 'right' ? 2 : 3,

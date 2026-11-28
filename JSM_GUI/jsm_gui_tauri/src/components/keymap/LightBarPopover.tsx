@@ -138,8 +138,8 @@ export function LightBarPopover({ anchor, color, onChange, onClose }: Props) {
           <label key={channel} className={keymapStyles.lightBarChannel}>
             <span>{label}<output>{Math.round(hsv[channel])}{unit}</output></span>
             <input type="range" aria-label={label} min={0} max={max} step={1} value={Math.round(hsv[channel])}
-              data-hints="MOVE:Choose / adjust;B:Done"
-              data-adjusting="true"
+              data-hints="MOVE:Adjust;B:Done"
+              data-arrows="horizontal"
               className={channel === 'h' ? keymapStyles.lightBarHue : undefined}
               onKeyDown={event => {
                 if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { desktopBridge, type RunningGame, type SteamGame } from '../../platform/desktopBridge'
+import { desktopBridge, type AutoloadRule, type RunningGame, type SteamGame } from '../../platform/desktopBridge'
 import type { TelemetryDevice } from '../../hooks/useTelemetry'
 import { SubPage } from '../ui/console'
 import { Sheet } from '../ui/Sheet'
@@ -8,6 +8,8 @@ import { Icon } from '../icons/Icon'
 import { InputGlyph } from '../glyphs/InputGlyph'
 import { ButtonGlyph } from '../glyphs/ButtonGlyph'
 import { ControllerStatusSvg } from '../ControllerStatusSvg'
+import { slotLabel, useSlots } from '../../hooks/useSlots'
+import { Select } from '../ui/Select'
 import { Switch } from '../AssociationsPage'
 import { suggestedName, type NewConfigurationDraft } from '../ConfigurationDialog'
 import { requestValueEntry } from '../../nav/textEntry'
@@ -67,7 +69,7 @@ type Props = {
   onImportFromSteam: () => void
   onImportFile: (fileName: string, content: string) => void
   /** Start from another configuration: a copy named for the game. */
-  onCopyFrom: (source: string, name: string, game: NewGame) => Promise<void>
+  onCopyFrom: (source: string, name: string, game: NewGame, autoApply: boolean, slot?: number) => Promise<void>
   onOpenExisting?: (name: string) => void
 }
 
@@ -137,7 +139,13 @@ export function NewConfigurationFlow(props: Props) {
   const [game, setGame] = useState<NewGame | null>(null)
   const [name, setName] = useState('')
   const [typedName, setTypedName] = useState(false)
-  const [launch, setLaunch] = useState(false)
+  const slots = useSlots()
+  const [rules, setRules] = useState<AutoloadRule[] | null>(null)
+  const [destinationChoice, setDestination] = useState<number | null>(null)
+  const [launchChoice, setLaunch] = useState<boolean | null>(null)
+  const existingRule = rules?.find(rule => rule.processName.toLowerCase() === game?.processName?.toLowerCase())
+  const launch = launchChoice ?? Boolean(game?.processName && slots?.enabled && rules && !existingRule)
+  const destination = destinationChoice ?? existingRule?.slot ?? 1
   const [bases, setBases] = useState<BuiltinBase[]>(SHIPPED_BASES)
   const [preset, setPreset] = useState<PresetChoice | null>(null)
   const [focusedPreset, setFocusedPreset] = useState<string | null>(null)
@@ -155,10 +163,14 @@ export function NewConfigurationFlow(props: Props) {
   // Fresh each time it opens.
   useEffect(() => {
     if (!open) return
-    setStep(1); setGame(null); setName(''); setTypedName(false); setLaunch(false); setPreset(null); setLog([]); setTryState('idle')
+    setStep(1); setGame(null); setName(''); setTypedName(false); setLaunch(null); setDestination(null); setPreset(null); setLog([]); setTryState('idle')
+    let current = true
+    setRules(null)
+    void desktopBridge.listAutoloadRules().then(list => { if (current) setRules(list) }).catch(() => {})
     void desktopBridge.listRunningGames().then(list => setRunning(list.slice(0, 6)))
     void desktopBridge.listRecentSteamGames(8).then(list => setRecent(list.slice(0, 8)))
     void desktopBridge.listBuiltinBases().then(list => { if (list.length) setBases(list) })
+    return () => { current = false }
   }, [open])
 
   // Header art for every game on screen, once.
@@ -176,6 +188,7 @@ export function NewConfigurationFlow(props: Props) {
   }
 
   const pickGame = (next: NewGame) => {
+    if (next.processName !== game?.processName) { setLaunch(null); setDestination(null) }
     setGame(next)
     if (!typedName) setName(next.kind === 'none' ? '' : next.name)
   }
@@ -215,6 +228,7 @@ export function NewConfigurationFlow(props: Props) {
     props.onOpenExisting(existingName)
   }
   const nameConflict = existingName ? <div role="status"><p>{existingName} already exists. This copy will be {availableName}.</p>{props.onOpenExisting && <button type="button" className={styles.field} data-hints="A:Open existing;B:Back" onClick={() => void openExisting()}>Open {existingName}</button>}</div> : null
+  const autoSlot = slots?.enabled && canLaunch && launch ? destination : undefined
   const launchReason = !game || game.kind === 'none' ? 'Pick a game first' : !game.processName ? 'Start the game once to link it' : undefined
 
   // ---- Step 2: presets.
@@ -222,7 +236,8 @@ export function NewConfigurationFlow(props: Props) {
   const choices = useMemo(() => presetChoices(bases, caps), [bases, caps])
   const best = recommendedPreset(choices)
   const shown = choices.find(choice => choice.preset === (focusedPreset ?? preset?.preset ?? best)) ?? choices[0]
-  const gameMeta: GameMeta | null = game?.steamAppId ? { steamAppId: game.steamAppId, name: game.name } : null
+  const gameMeta: GameMeta | null = game && game.kind !== 'none'
+    ? { steamAppId: game.steamAppId, name: game.name, exePath: game.exePath, processName: game.processName } : null
   const draftText = preset ? newGameText(preset.base.relativePath, gameMeta) : ''
   const resolvedDraft = preset ? `${draftText}\n${preset.base.text}` : ''
 
@@ -252,7 +267,7 @@ export function NewConfigurationFlow(props: Props) {
 
   const create = async (): Promise<string | null> => {
     const finalName = availableName
-    return onCreate({ name: finalName, processName: game?.processName, exePath: game?.exePath, autoApply: canLaunch && launch, text: draftText })
+    return onCreate({ name: finalName, processName: game?.processName, exePath: game?.exePath, autoApply: canLaunch && launch, slot: autoSlot, text: draftText })
   }
   const keep = async (next: 'layout' | 'change') => {
     if (busy) return
@@ -390,7 +405,7 @@ export function NewConfigurationFlow(props: Props) {
     if (!host) return
     const onPad = (event: Event) => {
       const { button } = (event as CustomEvent<PadEventDetail>).detail
-      if (step === 1 && button === 'X') { event.preventDefault(); if (canLaunch) setLaunch(value => !value) }
+      if (step === 1 && button === 'X') { event.preventDefault(); if (canLaunch) setLaunch(!launch) }
       else if (step === 1 && button === 'Y') { event.preventDefault(); rename() }
       else if (step === 2 && button === 'Y') { event.preventDefault(); setEveryOpen(true) }
     }
@@ -423,7 +438,7 @@ export function NewConfigurationFlow(props: Props) {
       <div className={styles.layout}>
         <section className={styles.main} aria-label="Which game is this for?">
           <h1>Which game is this for?</h1>
-          <p>Games that are running come first. You can change this later.</p>
+          <p>Choose a game to continue. You can change it later.</p>
           {list.length > 0 && <>
             <p className={styles.eyebrow}>Running now</p>
             <div className={styles.running}>
@@ -432,8 +447,8 @@ export function NewConfigurationFlow(props: Props) {
                 const current = game?.kind === 'running' && game.processName === candidate.processName
                 const thumb = headerArt(candidate)
                 return (
-                  <button key={`${process.processName}-${process.pid}`} type="button" className={styles.game} aria-current={current || undefined} data-autofocus={index === 0 ? '' : undefined}
-                    data-hints="A:Select game;X:Auto-switch;Y:Rename;B:Cancel" onFocus={() => pickGame(candidate)} onClick={() => pickGame(candidate)}>
+                  <button key={`${process.processName}-${process.pid}`} type="button" className={styles.game} aria-current={current || undefined} data-autofocus={current || (!game && index === 0) ? '' : undefined}
+                    data-hints="A:Continue;X:Auto-switch;Y:Rename;B:Cancel" onFocus={() => pickGame(candidate)} onClick={() => { pickGame(candidate); setStep(2) }}>
                     <span className={styles.thumb}>{thumb ? <img className={styles.thumb} src={thumb} alt="" /> : <Icon name="associations" size={22} />}</span>
                     <span><b>{candidate.name}</b><small>{exeFileName(process.processName)}</small></span>
                     {current && <p>Selected game</p>}
@@ -450,8 +465,8 @@ export function NewConfigurationFlow(props: Props) {
                 const thumb = entry.hasHeader || entry.hasCapsule ? headerArt(candidate) : null
                 return (
                   <button key={entry.appId} type="button" className={styles.cap} aria-current={game?.steamAppId === entry.appId && game.kind === 'steam' || undefined}
-                    data-autofocus={!list.length && index === 0 ? '' : undefined}
-                    data-hints="A:Select game;Y:Rename;B:Cancel" onFocus={() => pickGame(candidate)} onClick={() => pickGame(candidate)}>
+                    data-autofocus={game?.kind === 'steam' && game.steamAppId === entry.appId || !game && !list.length && index === 0 ? '' : undefined}
+                    data-hints="A:Continue;Y:Rename;B:Cancel" onFocus={() => pickGame(candidate)} onClick={() => { pickGame(candidate); setStep(2) }}>
                     {thumb ? <img className={styles.capArt} src={thumb} alt="" /> : <span className={styles.capArt}><Icon name="library" size={24} /></span>}
                     <span><b>{entry.name}</b><small>{playedAgo(entry.lastPlayed)}</small></span>
                   </button>
@@ -461,11 +476,11 @@ export function NewConfigurationFlow(props: Props) {
           </>}
           <div className={styles.alts}>
             <button type="button" className={styles.alt} data-alt="" aria-current={game?.kind === 'exe' || undefined} data-hints="A:Browse;B:Cancel" onClick={() => void browse()}
-              data-autofocus={!list.length && !recentGames.length ? '' : undefined}>
+              data-autofocus={game?.kind === 'exe' || !list.length && !recentGames.length ? '' : undefined}>
               <Icon name="folder" size={24} /><span><b>Browse for an .exe…</b><small>For games outside Steam</small></span>
             </button>
-            <button type="button" className={styles.alt} data-alt="" aria-current={game?.kind === 'none' || undefined} data-hints="A:Select game;Y:Rename;B:Cancel"
-              onFocus={() => pickGame({ kind: 'none', name: '' })} onClick={() => pickGame({ kind: 'none', name: '' })}>
+            <button type="button" className={styles.alt} data-alt="" aria-current={game?.kind === 'none' || undefined} data-hints="A:Continue;Y:Rename;B:Cancel"
+              onFocus={() => pickGame({ kind: 'none', name: '' })} onClick={() => { pickGame({ kind: 'none', name: '' }); setStep(2) }}>
               <Icon name="remove" size={24} /><span><b>No specific game</b><small>Gets a plain icon. Add a game later.</small></span>
             </button>
           </div>
@@ -473,14 +488,19 @@ export function NewConfigurationFlow(props: Props) {
         <aside className={styles.aside} aria-label="Your new configuration">
           <p className={styles.eyebrow} style={{ margin: 0 }}>Your new configuration</p>
           <div className={styles.hero}>{heroArt && <img src={heroArt} alt="" />}<b>{game && game.kind !== 'none' ? game.name : 'No game'}</b></div>
-          <button type="button" className={styles.field} data-hints="A:Rename;Y:Rename;B:Cancel" onClick={rename}>
+          <button type="button" className={styles.field} data-hints="A:Rename;B:Cancel" onClick={rename}>
             <span>Name</span><b>{availableName}</b><small>{game?.exePath ? 'From the game’s folder' : 'Library name'}</small>
           </button>
           {nameConflict}
           <div className={styles.toggleRow}>
-            <span><b>Auto-switch</b><small>{launch ? 'Goes live when this game is in front.' : 'Uses the game’s name and art.'}{launchReason && game?.kind === 'steam' ? ` ${launchReason}.` : ''}</small></span>
+            <span><b>Auto-switch</b><small>{launch ? slots?.enabled ? 'Loads into this slot when the game is in front.' : 'Goes live when this game is in front.' : 'Uses the game’s name and art.'}{launchReason && game?.kind === 'steam' ? ` ${launchReason}.` : ''}</small></span>
             <Switch on={canLaunch && launch} label="Auto-switch" disabled={!canLaunch} onChange={setLaunch} />
           </div>
+          {autoSlot !== undefined && slots && <label className={styles.destination}>
+            Destination slot
+            <Select ariaLabel="Destination slot" value={String(destination)} onValueChange={value => setDestination(Number(value))}
+              options={slots.slots.map(slot => ({ value: String(slot.id), label: slotLabel(slot) }))} />
+          </label>}
           <p className={styles.foot}>Next, pick how you want to play. Importing from Steam or a file is there too.</p>
         </aside>
       </div>
@@ -589,7 +609,7 @@ export function NewConfigurationFlow(props: Props) {
   }
 
   const hints = step === 1
-    ? [{ button: 'A' as const, label: 'Select game' }, { button: 'X' as const, label: 'Auto-switch' }, { button: 'Y' as const, label: 'Rename' }]
+    ? [{ button: 'A' as const, label: 'Continue' }, { button: 'X' as const, label: 'Auto-switch' }, { button: 'Y' as const, label: 'Rename' }]
     : step === 2 ? [{ button: 'A' as const, label: 'Choose & try it' }, { button: 'Y' as const, label: 'Show every binding' }]
       : [{ button: 'A' as const, label: 'Hold: Keep it' }, { button: 'X' as const, label: 'Hold: Change something' }]
   const everyBinding = preset ?? shown
@@ -623,7 +643,7 @@ export function NewConfigurationFlow(props: Props) {
             { label: 'A file', note: 'A JoyShockMapper .txt', run: () => fileRef.current?.click() },
             { label: 'Blank', note: 'Every input unbound', run: async () => {
               setStartFromOpen(null)
-              const created = await onCreate({ name: (name || game?.name || 'New configuration').trim(), processName: game?.processName, exePath: game?.exePath, autoApply: canLaunch && launch, text: newGameText(null, gameMeta) })
+              const created = await onCreate({ name: (name || game?.name || 'New configuration').trim(), processName: game?.processName, exePath: game?.exePath, autoApply: canLaunch && launch, slot: autoSlot, text: newGameText(null, gameMeta) })
               if (created) onFinish(created, 'layout', '')
             } },
           ].map(item => (
@@ -641,7 +661,7 @@ export function NewConfigurationFlow(props: Props) {
           }} />
         </>}
         {startFromOpen === 'configs' && libraryProfiles.filter(entry => entry !== 'Default Global Chords').map(entry => (
-          <button key={entry} type="button" className="unsaved-choice" data-hints="A:Copy it;B:Back" onClick={() => { setStartFromOpen(null); void onCopyFrom(entry, (name || game?.name || `${entry} copy`).trim(), game ?? { kind: 'none', name: '' }) }}>
+          <button key={entry} type="button" className="unsaved-choice" data-hints="A:Copy it;B:Back" onClick={() => { setStartFromOpen(null); void onCopyFrom(entry, (name || game?.name || `${entry} copy`).trim(), game ?? { kind: 'none', name: '' }, canLaunch && launch, autoSlot) }}>
             <span className="unsaved-choice__text"><span className="unsaved-choice__label">{entry}</span></span>
           </button>
         ))}

@@ -8,7 +8,7 @@ import { ModesPage, ModesCallout } from './components/modes/ModesPage'
 import { AssociationsPage } from './components/AssociationsPage'
 import { MapperDown, ConfigErrors, type ConfigError } from './components/SystemNotices'
 import type { MapperExit, LayerStack } from './platform/desktopBridge'
-import { writeLayers, defaultLayer, layerEntries, readLayerActions, setLayerActions, projectLayer, overrideInput } from './utils/layers'
+import { writeLayers, readLayers, defaultLayer, layerEntries, readLayerActions, setLayerActions, projectLayer, overrideInput } from './utils/layers'
 import { SettingOrigins, SettingsInventory } from './components/SettingOrigin'
 import { controllerDisplayName, controllerVisualFamily } from './utils/controllerStatus'
 import { TimingPage } from './components/TimingPage'
@@ -19,6 +19,10 @@ import { PermissionIntroduction } from './components/settings/PermissionSettings
 import { flushSync } from 'react-dom'
 import { activeControllerProfilePath, resolveAppliedProfile, isStudioNavigationProfile } from './utils/appliedProfile'
 import { useSlots } from './hooks/useSlots'
+import { useProfileActivity } from './hooks/useProfileActivity'
+import { usePageHistory } from './hooks/usePageHistory'
+import { useConfigIncludes } from './hooks/useConfigIncludes'
+import { INCLUDE_ROOT } from './utils/configIncludes'
 import { ConfigScope } from './components/ConfigScope'
 import { GYRO_TUNING_KEYS } from './utils/gyroSettingsScope'
 import { gyroRouteForKey, requestGyroRoute } from './utils/gyroRoutes'
@@ -36,7 +40,7 @@ import { ButtonsPageLayout, FindButtonBar, ListeningBanner, PressToFind } from '
 import { AppearancePage } from './components/AppearancePage'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useTelemetry, type TelemetrySample } from './hooks/useTelemetry'
+import { padCurveSpeed, useTelemetry, type TelemetrySample } from './hooks/useTelemetry'
 import miscStyles from './components/Misc.module.css'
 import { SectionActions } from './components/SectionActions'
 import { NumberField } from './components/NumberField'
@@ -44,7 +48,7 @@ import { DEFAULT_HOLD_PRESS_TIME } from './constants/defaults'
 import { OverviewPage } from './components/OverviewPage'
 import { HidHidePage } from './components/HidHidePage'
 import { useProfileLibrary } from './hooks/useProfileLibrary'
-import { changeBase as changeLibraryBase, duplicateConfiguration, libraryChanged } from './hooks/useLibraryGraph'
+import { associateNewConfiguration, changeBase as changeLibraryBase, duplicateConfiguration, libraryChanged } from './hooks/useLibraryGraph'
 import { setBaseInclude, setGameMeta, describeConfig } from './utils/libraryGraph'
 import { ControllerLayoutScope } from './components/ControllerLayoutScope'
 import { controllerSettingOrigins } from './utils/controllerSettingOrigins'
@@ -82,12 +86,16 @@ import { MenusPage } from './components/menus/MenusPage'
 import { LightSounds } from './components/light/LightSounds'
 import { readVirtualMenus, writeVirtualMenus } from './utils/virtualMenus'
 import { AccelCurveView, type CurveSide } from './components/AccelCurveView'
+import { Sheet } from './components/ui/Sheet'
+import { OpenRow, SettingRows } from './components/ui/console'
 import { GripSensorsSheet } from './components/keymap/GripSensorsSheet'
 import { TextEntryOverlay } from './components/TextEntryOverlay'
-import { hasEffectiveControllerVariant, controllerVariantLabel, controllerOverrides } from './utils/controllerLayouts'
+import { hasEffectiveControllerVariant, controllerVariantLabel, controllerOverrides, moveSharedAssignment } from './utils/controllerLayouts'
 import { ButtonGlyph } from './components/glyphs/ButtonGlyph'
-import { countChanges, describeChange, revertConfigChange } from './utils/configChanges'
-import { ChangeReview } from './components/ChangeReview'
+import { focusReviewControl } from './nav/focusReviewControl'
+import { reviewDestination } from './utils/reviewDestination'
+import { changeSourceLine, type ConfigChange, controllerModelLabel, countChanges, describeChange, revertConfigChange } from './utils/configChanges'
+import { ChangeReview, settingName } from './components/ChangeReview'
 import { serializeConfig, parseConfigText } from './utils/configSerializer'
 import { ensureHeaderLines } from './utils/config'
 import { controllerSupportsInput } from './utils/controllerStatus'
@@ -388,9 +396,8 @@ function App() {
   // The configuration page B on Home (and Continue editing) returns to.
   const lastEditingPage = useRef<PrimaryTab>('overview')
   const pageRef = useRef(primaryTab)
-  const setPrimaryTab = useCallback((next: PrimaryTab | ((previous: PrimaryTab) => PrimaryTab)) => {
+  const showPage = useCallback((target: PrimaryTab) => {
     const previous = pageRef.current
-    const target = typeof next === 'function' ? next(previous) : next
     if (target === previous) return
     if (previous === 'virtualMenus') menuReturn.current = null
     const order = slideOrder(previous)
@@ -401,6 +408,13 @@ function App() {
     pageRef.current = target
     setPrimaryTabState(target)
   }, [])
+  const rememberPage = usePageHistory(showPage)
+  const setPrimaryTab = useCallback((next: PrimaryTab | ((previous: PrimaryTab) => PrimaryTab)) => {
+    const target = typeof next === 'function' ? next(pageRef.current) : next
+    if (target === pageRef.current) return
+    rememberPage(target)
+    showPage(target)
+  }, [rememberPage, showPage])
   useEffect(() => {
     const pane = document.querySelector('.shell-scroll')
     if (pane) pane.scrollTop = 0
@@ -423,6 +437,7 @@ function App() {
   }, [])
   // Values & inheritance: a dialog from the title bar's configuration menu.
   const [inventoryOpen, setInventoryOpen] = useState(false)
+  const [bindingSourcesOpen, setBindingSourcesOpen] = useState(false)
   const shellWidth = useShellWidth()
   const frameless = useMemo(isFramelessWindow, [])
   useEffect(() => { if (shellWidth !== 'narrow') setDrawerOpen(false) }, [shellWidth])
@@ -546,7 +561,14 @@ function App() {
   }, [inputRequest])
 
   const configWindowRef = useRef<HTMLDivElement | null>(null)
-  const [sourceFocusLine, setSourceFocusLine] = useState<{ line: number; nonce: number } | null>(null)
+  const [changeReviewOpen, setChangeReviewOpen] = useState(false)
+  const [reviewJump, setReviewJump] = useState<ConfigChange | null>(null)
+  const [layerReview, setLayerReview] = useState<ConfigChange | null>(null)
+  const [menuReview, setMenuReview] = useState<ConfigChange | null>(null)
+  const [layoutOption, setLayoutOption] = useState<{ key: string; target: string; profile: string | null } | null>(null)
+  const [savedSource, setSavedSource] = useState(false)
+  useEffect(() => { if (!isConfigDrawerOpen) setSavedSource(false) }, [isConfigDrawerOpen])
+  const [sourceFocusLine, setSourceFocusLine] = useState<{ line: number; nonce: number; valueKey?: string } | null>(null)
   const configWindowDragRef = useRef<{ pointerId: number; offsetX: number; offsetY: number } | null>(null)
   const {
     configText, documentText, setDocumentText, setDocumentTextAsAction, projectedDocument, layers, layerId, selectLayer, savedLayerText, foldConfigText,
@@ -796,6 +818,56 @@ function App() {
     requestFineTune('touchpad', 'orientation')
     setPadRotationRoute(null)
   }, [padRotationRoute, primaryTab, layerId, editingControllerModel])
+  const openReviewSource = (change: ConfigChange) => {
+    const saved = change.after === undefined
+    const line = changeSourceLine(saved ? appliedConfig : documentText, change)
+    if (line === undefined) return
+    setPrimaryTab('overview')
+    setLightSoundsOpen(false)
+    setSavedSource(saved)
+    setSourceFocusLine({ line, nonce: Date.now(), valueKey: change.property ?? change.key })
+    setConfigWindowPosition(null)
+    setConfigDrawerOpen(true)
+  }
+  // Issue the route after the new controller, layer and tab commit. A lazy page
+  // consumes the request on mount, including when Review covered another tab.
+  useEffect(() => {
+    if (!reviewJump) return
+    const { target } = reviewDestination(reviewJump)
+    if (target.kind === 'gyro') requestGyroRoute(target.route)
+    if (target.kind === 'fine') requestFineTune(target.page, target.group)
+    const key = reviewJump.key.split(',').pop() ?? reviewJump.key
+    if (target.kind === 'layer' && reviewJump.property === 'name') return
+    const stop = focusReviewControl(() => {
+      if (target.kind === 'menu') {
+        const field = reviewJump.menuField ?? 'menu'
+        const selector = field.startsWith('slot:') || field === 'center' ? '[data-menu-preview]'
+          : field === 'position' ? '[aria-label="Overlay position"]'
+          : field === 'menu' ? '[data-menu-id][aria-current="true"]'
+          : `[data-review-field="${CSS.escape(field)}"]`
+        const root = document.querySelector('[data-virtual-menus-page]')
+        return root?.querySelector<HTMLElement>(selector) ?? null
+      }
+      if (target.kind === 'layer') {
+        if (reviewJump.kind === 'property') return reviewJump.property === 'suppressHolds' ? document.querySelector<HTMLElement>('[data-layer-pause-holds]') : null
+        return document.querySelector<HTMLElement>(`[data-mode-id="${CSS.escape(reviewJump.layerId ?? '')}"]`)
+      }
+      const pages = document.querySelectorAll<HTMLElement>('[data-subpage]')
+      const page = pages[pages.length - 1]
+      if (!page) return null
+      if (target.kind === 'gyro' && target.route.view === 'fine-tune' && target.route.sub && page.querySelector('[data-gyro-fine-tune-page]')) return null
+      const fields = page.querySelectorAll<HTMLElement>(`[data-setting="${CSS.escape(key)}"]`)
+      if (!fields.length && /^(GYRO|TILT)_(ON|OFF)$/.test(key)) {
+        return page.querySelector<HTMLElement>(`[data-activation="${key.startsWith('TILT') ? 'tilt' : 'gyro'}"]`)
+      }
+      const pair = (value?: string) => value?.replace(/^.*?=\s*/, '').trim().split(/\s+/)
+      const before = pair(reviewJump.before), after = pair(reviewJump.after)
+      if (fields.length === 2 && before?.[0] === after?.[0] && after?.[1] !== before?.[1]) return fields[1]
+      return fields[0] ?? null
+    }, () => openReviewSource(reviewJump))
+    return stop
+  }, [reviewJump])
+  useEffect(() => { if (changeReviewOpen) setReviewJump(null) }, [changeReviewOpen])
   // What activates a layer lives on the inputs, so it is read from the text
   // rather than from the layers themselves.
   const setControllerDocument = (next: string | ((previous: string) => string)) => setDocumentText(previous => {
@@ -916,9 +988,10 @@ function App() {
     currentLibraryProfile,
     applyConfig,
     saveConfig,
-    appliedProfileName, runtimeConfig,
+    appliedProfileName, appliedRevision, runtimeConfig,
     refreshLibraryProfiles,
     handleLoadProfileFromLibrary,
+    followAppliedProfile,
     handleCreateProfile,
     handleRenameProfile,
     handleDeleteLibraryProfile,
@@ -928,6 +1001,7 @@ function App() {
   } = useProfileLibrary({
     resetConfigHistory,
     configText: documentText,
+    finalizeDraft: hasPendingChanges ? finalizePendingValues : undefined,
     setConfigText: setDocumentText,
     setAppliedConfig,
     setStatusMessage,
@@ -1111,11 +1185,11 @@ function App() {
   // would be lost from.
   const [pendingProfileSwitch, setPendingProfileSwitch] = useState<string | null>(null)
   // The switch waiting on that question came from Edit, which opens the page after.
-  const openAfterSwitch = useRef(false)
+  const afterSwitch = useRef<'open' | 'apply' | null>(null)
   const [builtinConfigDialog, setBuiltinConfigDialog] = useState(false)
   const requestLoadProfile = (name: string) => {
     if (name === BUILTIN_CHORD_NAME) { setBuiltinConfigDialog(true); return }
-    openAfterSwitch.current = false
+    afterSwitch.current = null
     if (name === currentLibraryProfile) return
     if (hasPendingChanges) { setPendingProfileSwitch(name); return }
     void handleLoadProfileFromLibrary(name)
@@ -1128,11 +1202,12 @@ function App() {
     setPendingProfileSwitch(null)
     // Save what is on screen, including any value still being typed, before it
     // is replaced -- the same finalize step the Save button runs.
-    const open = openAfterSwitch.current
-    openAfterSwitch.current = false
+    const action = afterSwitch.current
+    afterSwitch.current = null
     if (choice === 'save' && !await saveConfig({ textOverride: finalizePendingValues?.() ?? configText })) return
+    if (action === 'apply') { await loadAndApply(name, choice === 'discard'); return }
     const loaded = handleLoadProfileFromLibrary(name, choice === 'discard')
-    if (open && await loaded !== null) window.dispatchEvent(new CustomEvent('jsm:navigate-page', { detail: 'overview' }))
+    if (action === 'open' && await loaded !== null) window.dispatchEvent(new CustomEvent('jsm:navigate-page', { detail: 'overview' }))
   }
   // Edit on a Configurations row: make it the configuration being edited and
   // open it, in one press. Through the unsaved guard, the page opens once
@@ -1141,21 +1216,31 @@ function App() {
     if (name === BUILTIN_CHORD_NAME) { setBuiltinConfigDialog(true); return }
     const open = () => window.dispatchEvent(new CustomEvent('jsm:navigate-page', { detail: 'overview' }))
     if (name === currentLibraryProfile) { open(); return }
-    if (hasPendingChanges) { openAfterSwitch.current = true; setPendingProfileSwitch(name); return }
+    if (hasPendingChanges) { afterSwitch.current = 'open'; setPendingProfileSwitch(name); return }
     if (await handleLoadProfileFromLibrary(name) !== null) open()
   }
   // X / Apply on a row that is not being edited (Studio Home 8a), and the tray
   // menu's configurations: open it through the unsaved guard, then apply it.
   // With edits pending the guard's dialog takes over and the apply waits for
   // the person's answer.
+  const loadAndApply = async (name: string, discardPrevious = false) => {
+    if (actionInFlight.current || isCalibrating || testing) return false
+    actionInFlight.current = true
+    setEditorBusy(true)
+    try {
+      const content = await handleLoadProfileFromLibrary(name, discardPrevious)
+      return content !== null && await applyConfig({ textOverride: content, profileNameOverride: name })
+    } catch (error) {
+      showToast(String(error), 'error')
+      return false
+    } finally { actionInFlight.current = false; setEditorBusy(false) }
+  }
   const applyLibraryProfileByName = async (name: string) => {
     if (name === BUILTIN_CHORD_NAME) { setBuiltinConfigDialog(true); return }
-    if (name === currentLibraryProfile) { void runEditorAction('apply'); return }
-    if (hasPendingChanges) { requestLoadProfile(name); return false }
-    const profile = await desktopBridge.loadLibraryProfile(name)
-    if (!profile) { showToast(t('messages.loadProfileFailed'), 'error'); return }
-    await handleLoadProfileFromLibrary(name)
-    await applyConfig({ textOverride: profile.content, profileNameOverride: name })
+    if (isCalibrating || testing || actionInFlight.current) return false
+    if (name === currentLibraryProfile) { await runEditorAction('apply'); return }
+    if (hasPendingChanges) { afterSwitch.current = 'apply'; setPendingProfileSwitch(name); return false }
+    return loadAndApply(name)
   }
 
   const handleApplyWithFinalize = () => {
@@ -1306,7 +1391,12 @@ function App() {
   const controllerFamily = controllerVisualFamily(device?.type)
   const liveProfilePath = activeControllerProfilePath(sample)
   const slots = useSlots()
-  const liveProfile = resolveAppliedProfile(liveProfilePath, appliedProfileName, slots?.slots)
+  const activeSlot = slots?.enabled ? slots.slots.find(slot => slot.id === slots.activeSlot && slot.profileName) : null
+  // In the foreground Studio takes the controller for navigation. The slot
+  // snapshot still describes what games receive, including with no pad attached.
+  const gameProfilePath = activeSlot && (!liveProfilePath || isStudioNavigationProfile(liveProfilePath))
+    ? `profiles-library/.slots/slot-${activeSlot.id}.txt` : liveProfilePath
+  const liveProfile = resolveAppliedProfile(gameProfilePath, appliedProfileName, slots?.slots)
   const appliedName = mappingEnabled ? liveProfile.name : null
   const runningProfilePath = liveProfile.readPath
   const [controllerRuntimeConfig, setControllerRuntimeConfig] = useState<{ path: string; text: string } | null>(null)
@@ -1482,15 +1572,21 @@ function App() {
   // A menu's Show in game: it is always ready on its first pad or stick and
   // shows as soon as the test starts; other menus give that pad or stick up.
   const showMenuInGame = (menuId: string) => {
-    const text = finalizePendingValues?.() ?? documentText
-    const { menus, problem } = readVirtualMenus(text)
+    const draft = finalizePendingValues?.() ?? documentText
+    const { menus, problem } = readVirtualMenus(defaultText)
     const menu = menus.find(item => item.id === menuId)
     if (problem || !menu) return
     const source = menu.attachments[0]?.source ?? 'RIGHT'
     const shown = menus.map(item => item.id === menuId
       ? { ...item, placement: { ...item.placement, reveal: 'touch' as const }, attachments: [{ ...(item.attachments[0] ?? { input: 'NONE', confirm: 'NONE', cancel: 'NONE' }), source, activation: 'ALWAYS' as const, selection: item.attachments[0]?.selection === 'ACTIVATION_RELEASE' || !item.attachments[0] ? 'CLICK' as const : item.attachments[0].selection }] }
       : { ...item, attachments: item.attachments.filter(attachment => attachment.source !== source) })
-    void tryConfiguration(writeVirtualMenus(text, shown), `Showing ${menu.name} · open on the ${source === 'RSTICK' ? 'right stick' : source === 'LSTICK' ? 'left stick' : source === 'LEFT' ? 'left pad' : source === 'DPAD' ? 'D-pad' : source === 'ABXY' ? 'face buttons' : 'right pad'}`)
+    // The mapper can load the shared catalog or the testing device's override.
+    // Update both in the temporary snapshot, retaining all other controller settings.
+    const base = writeVirtualMenus(configIncludes.resolveText(draft), shown)
+    const target = editingControllerModel || controllerTargetKey(device)
+    const projected = projectController(base, target, base)
+    const testText = foldController(base, target, projected, writeVirtualMenus(projected, shown))
+    void tryConfiguration(testText, `Showing ${menu.name} · open on the ${source === 'RSTICK' ? 'right stick' : source === 'LSTICK' ? 'left stick' : source === 'LEFT' ? 'left pad' : source === 'DPAD' ? 'D-pad' : source === 'ABXY' ? 'face buttons' : 'right pad'}`)
   }
   useEffect(() => {
     if (testing) return
@@ -1648,7 +1744,6 @@ function App() {
     if (stateButton.kind === 'apply') void runEditorAction('apply')
   }
   const [configMenuOpen, setConfigMenuOpen] = useState(false)
-  const [changeReviewOpen, setChangeReviewOpen] = useState(false)
   const openChangeReview = () => {
     const next = finalizePendingValues?.()
     if (next !== undefined) setDocumentText(next)
@@ -1698,6 +1793,7 @@ function App() {
     : stateButton.kind === 'testing' ? 'Testing'
     : stateButton.kind === 'apply' ? 'Saved · not live'
     : stateButton.reason
+  const hasBindingSources = ['overview', 'buttons', 'dpad', 'joysticks', 'triggers', 'touchpad', 'gyro'].includes(primaryTab)
   const configMenuItems: ConfigurationMenuItem[] = [
     { key: 'review', icon: 'buttons', label: 'Review changes', meta: changeCount ? `${changeCount} unsaved ${changeCount === 1 ? 'change' : 'changes'}` : 'Nothing unsaved', idle: isCalibrating, defaultFocus: changeCount > 0, onSelect: openChangeReview },
     { key: 'undo', icon: 'undo', label: 'Undo', meta: canUndo && !isCalibrating ? `Last change · ${describeChange(undoTarget, documentText) ?? 'configuration'}` : 'Nothing to undo', idle: !canUndo || isCalibrating, onSelect: undo },
@@ -1710,8 +1806,19 @@ function App() {
     { key: 'discard', icon: 'remove', label: hasPendingChanges ? `Discard ${changeCount} ${changeCount === 1 ? 'change' : 'changes'}` : 'Discard changes', idle: !hasPendingChanges || isCalibrating, meta: hasPendingChanges ? undefined : 'Nothing unsaved', onSelect: handleCancel },
     { key: 'test', icon: 'test', label: 'Test it', idle: Boolean(testReason) || testing, meta: testing ? 'Testing now' : testReason ?? undefined, onSelect: () => void startTest() },
     ...titleBarMenuItems,
+    ...(hasBindingSources ? [{ key: 'bindingSources', icon: 'info' as const, label: 'Binding sources', onSelect: () => setBindingSourcesOpen(true) }] : []),
     { key: 'inherit', icon: 'inherited', label: 'Settings origin', meta: 'Which file each value comes from', idle: !currentLibraryProfile, onSelect: () => setInventoryOpen(true) },
   ]
+
+  const selectEditingController = (target: string) => {
+    if (target === editingControllerModel) return
+    setDocumentText(finalizePendingValues())
+    resetPendingSensitivityChanges()
+    setControllerEditingTarget(target)
+  }
+  const selectorOnLayout = primaryTab === 'overview' && !mapperExit
+  const controllerSelector = <ControllerSelector devices={rawSample?.devices} target={editingControllerModel}
+    text={documentText + '\n' + importedBase.text} onSelect={selectEditingController} layout={selectorOnLayout} />
 
   const renderTitleBar = () => (
     <TitleBar
@@ -1729,8 +1836,8 @@ function App() {
       // "Its own layout" whenever edits go to this controller's variant (a
       // controller connected, or chosen), the same truth Layout's quick menu
       // reports (UX review 2026-10-09, L1); the rows badge only what differs.
-      chipController={device ? `${controllerVariantLabel(device)} · ${editingControllerModel && hasEffectiveControllerVariant(documentText, editingControllerModel) ? 'controller layout' : 'shared layout'}` : 'No controller'}
-      controllerSelector={<ControllerSelector devices={rawSample?.devices} target={editingControllerModel} text={documentText} onSelect={next => { if (next === editingControllerModel) return; setDocumentText(finalizePendingValues()); resetPendingSensitivityChanges(); setControllerEditingTarget(next) }} />}
+      chipController={!editingControllerModel ? 'Shared standard-controller layout' : device ? `${controllerVariantLabel(device)} · ${hasEffectiveControllerVariant(documentText, editingControllerModel) ? 'controller layout' : 'shared layout'}` : 'No controller'}
+      controllerSelector={selectorOnLayout ? null : controllerSelector}
       modeName={layerId ? layers.find(layer => layer.id === layerId)?.name ?? null : null}
       modeColor={layerId ? layerColor(Math.max(0, layers.findIndex(layer => layer.id === layerId))) : undefined}
       // One header row (V3): the tabs sit between the game chip and the status chip.
@@ -1793,14 +1900,45 @@ function App() {
   }
 
   // ---- Home (console v2, Home.dc.html)
-  // "Desktop gamepad · When no game matches": the Launch-with-game fallback.
-  const [homeFallback, setHomeFallback] = useState<string | null>(null)
+  const liveLibraryName = !mapperExit && appliedName && libraryProfiles.includes(appliedName) ? appliedName : null
+  const slotId = activeSlot?.id ?? null
+  const lastUsed = useProfileActivity(libraryReady ? liveLibraryName : null, slotId)
+  const committedName = activeSlot?.profileName ?? appliedProfileName
+  const followName = primaryTab === 'overview' && mappingEnabled && !mapperExit ? committedName : liveLibraryName
+  const previousLive = useRef({ appliedRevision, slotId, committedName })
+  const followBlocked = useRef(false)
+  const homeHasEdits = useRef(hasPendingChanges)
+  homeHasEdits.current = hasPendingChanges
+  const busy = isCalibrating || testing || editorBusy
+  followBlocked.current = busy || (primaryTab === 'overview' && hasPendingChanges)
   useEffect(() => {
-    if (primaryTab !== 'home') return
-    let live = true
-    void desktopBridge.getAutoloadFallback().then(fallback => { if (live) setHomeFallback(fallback.enabled ? fallback.profileName : null) }).catch(() => {})
-    return () => { live = false }
-  }, [primaryTab])
+    const switched = previousLive.current.appliedRevision !== appliedRevision || previousLive.current.slotId !== slotId ||
+      previousLive.current.committedName !== committedName
+    previousLive.current = { appliedRevision, slotId, committedName }
+    // Entering Home follows the mapper. Opening Layout for an explicitly chosen
+    // game keeps that choice until the mapper switches again.
+    if (!followName || !libraryReady || busy || (primaryTab !== 'home' && !(primaryTab === 'overview' && switched))) return
+    let current = true
+    const overlay = () => document.querySelector('[data-focus-trap="true"], .modal-overlay, [data-subpage]')
+    const canFollow = () => {
+      if (!current || followBlocked.current || pageRef.current !== primaryTab) return false
+      if (!overlay()) return true
+      observer.observe(document.body, { childList: true, subtree: true })
+      return false
+    }
+    const follow = () => { void followAppliedProfile(followName, canFollow) }
+    // A background slot change must not retarget an open picker. Catch up when
+    // the picker closes, even if telemetry stays on the same configuration.
+    const observer = new MutationObserver(() => {
+      if (!overlay()) { observer.disconnect(); follow() }
+    })
+    follow()
+    // Coming back from a game should reopen its live layout even if the last
+    // thing previewed on Home was an inactive configuration.
+    const refocus = () => { if (primaryTab === 'home' && !homeHasEdits.current && !overlay()) follow() }
+    window.addEventListener('focus', refocus)
+    return () => { current = false; observer.disconnect(); window.removeEventListener('focus', refocus) }
+  }, [primaryTab, followName, committedName, slotId, appliedRevision, libraryReady, busy, followAppliedProfile])
   // Quick tune's gyro speed is written at once and, when nothing else was
   // unsaved, saved and made live as soon as the stick rests ("changes apply live").
   const quickTuneTimer = useRef<number | null>(null)
@@ -1814,15 +1952,31 @@ function App() {
       if (quickTuneLive.current) void editorActionRef.current('both')
     }, 900)
   }
+  useEffect(() => () => {
+    if (quickTuneTimer.current !== null) window.clearTimeout(quickTuneTimer.current)
+    quickTuneTimer.current = null
+  }, [currentLibraryProfile, liveLibraryName, slotId])
+  const homeSnapshot = primaryTab === 'home' && !mapperExit && appliedName && currentLibraryProfile === appliedName && !editingIsRunning
+    ? liveRuntimeConfig : null
+  const snapshotBase = useMemo(() => homeSnapshot ? controllerBase(defaultLayer(homeSnapshot)) : '', [homeSnapshot])
+  const snapshotIncludes = useConfigIncludes(snapshotBase, INCLUDE_ROOT)
+  const homeSummary = useMemo(() => {
+    if (primaryTab !== 'home' || !currentLibraryProfile) return ''
+    if (!homeSnapshot) return summarizeConfiguration(effectiveConfigText, layers.length, controllerFamily)
+    const layout = projectController(homeSnapshot, editingControllerModel, snapshotIncludes.effectiveText)
+    return summarizeConfiguration(snapshotIncludes.resolveText(defaultLayer(layout)), readLayers(layout).length, controllerFamily)
+  }, [primaryTab, currentLibraryProfile, effectiveConfigText, layers.length, controllerFamily, homeSnapshot, editingControllerModel,
+    snapshotIncludes.effectiveText, snapshotIncludes.resolveText])
   const renderHome = () => {
     const quick = homeQuickTune(effectiveConfigText, controllerFamily, hasTwoTrackpads)
     return (
       <HomePage
         configName={currentLibraryProfile}
-        configText={currentLibraryProfile ? configText : undefined}
+        configText={currentLibraryProfile ? homeSnapshot ?? configText : undefined}
         currentBase={describeConfig(currentLibraryProfile ?? '', documentText).base}
         applied={editingIsRunning && !mapperExit}
-        summary={currentLibraryProfile ? summarizeConfiguration(effectiveConfigText, layers.length, controllerFamily) : ''}
+        liveVersionDiffers={homeSnapshot !== null}
+        summary={homeSummary}
         changeCount={changeCount}
         onSwitch={() => { setPaletteConfigurationsOnly(true); setPaletteOpen(true) }}
         // A edits the layout: the Layout tab, where every input is.
@@ -1836,10 +1990,12 @@ function App() {
         onOpenTune={tile => setPrimaryTab(tile === 'gyro' ? 'gyro' : 'touchpad')}
         libraryProfiles={libraryProfiles}
         firstRun={libraryReady && libraryProfiles.length === 0}
-        games={libraryProfiles.filter(name => name !== currentLibraryProfile && !templateNames.has(name) && name !== homeFallback)}
-        fallback={homeFallback && homeFallback !== currentLibraryProfile && libraryProfiles.includes(homeFallback) ? homeFallback : null}
+        lastUsed={lastUsed}
+        savedAt={savedAt?.at}
         // Ask the assistant opens the conversation; Settings ▸ Assistant holds the setup.
         onOpenStudio={tab => { if (tab === 'ai') setAssistantOpen(true); else setPrimaryTab(tab) }}
+        applyBusy={busy}
+        onApplyGame={name => void applyLibraryProfileByName(name)}
         onOpenGame={name => requestLoadProfile(name)}
         onNewGame={() => setNewConfigurationOpen(true)}
       />
@@ -1856,7 +2012,22 @@ function App() {
   [menusOpen, documentText, layers, effectiveConfigText])
 
   // The faster pad's finger speed, for the trackpad curve's live dot.
-  const trackpadLiveSpeed = Math.max(0, ...(sample?.devices ?? []).flatMap(d => [d.status?.leftPad?.speed ?? 0, d.status?.rightPad?.speed ?? 0]))
+  const padSpeeds = controllerHasTwoTrackpads(device?.type)
+    ? [padCurveSpeed(device?.status, 'left', leftTouchpadSensitivityValue, leftTouchpadSensitivityYValue),
+       padCurveSpeed(device?.status, 'right', rightTouchpadSensitivityValue, rightTouchpadSensitivityYValue)]
+    : [padCurveSpeed(device?.status, 'left', touchpadSensitivityValue, touchpadSensitivityYValue)]
+  const availableSpeeds = padSpeeds.filter((speed): speed is number => speed !== undefined)
+  const trackpadLiveSpeed = availableSpeeds.length ? Math.max(...availableSpeeds) : undefined
+
+  const editSettingSource = (key: string) => {
+    const target = settingSources.sourceTargets[key]
+    if (target === undefined) return
+    setDocumentText(finalizePendingValues())
+    resetPendingSensitivityChanges()
+    setControllerEditingTarget(target)
+  }
+  const sharedKey = layoutOption && layoutOption.target === editingControllerModel && layoutOption.profile === currentLibraryProfile
+    && !layerId && settingSources.sourceTargets[layoutOption.key] === '' ? layoutOption.key : null
 
   // ---- What opens over a page: the Configuration menu, the detail sheets,
   // the On-screen menus view and the curve editor. Inside the page's
@@ -1865,23 +2036,50 @@ function App() {
   const renderOverViews = () => (
     <>
       <ConfigurationMenu open={configMenuOpen} configName={currentLibraryProfile ?? 'Configuration'} status={configMenuStatus} items={configMenuItems} onClose={() => setConfigMenuOpen(false)} />
+      {sharedKey && <Sheet open onClose={() => setLayoutOption(null)} title="Layout options" eyebrow="Shared game layout"
+        description={`${settingName(sharedKey)} · ${layerEntries(settingSources.base)[sharedKey]}`} width={480} hints={[{ button: 'A', label: 'Select' }, { button: 'B', label: 'Close' }]}>
+        <SettingRows className="sheet-embed">
+          <OpenRow label="Move to this controller layout" hint={`Keep this setting on ${controllerModelLabel(editingControllerModel)} and remove it from the shared game layout.`}
+            disabled={isCalibrating ? calibratingReason : undefined} onOpen={() => {
+              const next = moveSharedAssignment(finalizePendingValues(), editingControllerModel, sharedKey)
+              resetPendingSensitivityChanges()
+              setDocumentTextAsAction(next)
+              setLayoutOption(null)
+            }} />
+          <OpenRow label="Edit source layout" hint="Open the shared game layout to edit the value there." onOpen={() => {
+            setLayoutOption(null)
+            editSettingSource(sharedKey)
+          }} />
+        </SettingRows>
+      </Sheet>}
       {changeReviewOpen && <ChangeReview baseline={appliedConfig} text={documentText} family={controllerFamily} disabled={isCalibrating} canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}
         onRevert={change => { resetPendingSensitivityChanges(); setDocumentTextAsAction(previous => revertConfigChange(previous, appliedConfig, change)) }}
         onRevertAll={() => { resetPendingSensitivityChanges(); setDocumentTextAsAction(appliedConfig) }} onApply={() => { setChangeReviewOpen(false); pressStateButton() }} onClose={() => setChangeReviewOpen(false)}
         history={{ past: historyPast, future: historyFuture, at: historyAt }} savedAt={savedAt}
         onGoTo={change => {
           setChangeReviewOpen(false)
-          if (change.kind === 'menu') { window.dispatchEvent(new CustomEvent('jsm:virtual-menu', { detail: change.menuId })); return }
-          if (change.kind === 'controller' && change.model && /^(LEFT|RIGHT)_TOUCHPAD_ROTATION$/.test(change.key)) {
-            selectLayer('')
-            if (change.model !== editingControllerModel) {
-              setDocumentText(finalizePendingValues()); resetPendingSensitivityChanges(); setControllerEditingTarget(change.model)
-            }
-            navigateInput(change.key); return
+          setInputRequest(null)
+          const { target } = reviewDestination(change)
+          if (target.kind === 'source') {
+            openReviewSource(change)
+            return
           }
-          if (change.kind === 'controller') { window.dispatchEvent(new Event('jsm:open-controller-layout')); return }
-          if (change.kind === 'layer' || change.kind === 'order' || change.kind === 'property' || /^#\s*@layer-action/.test(change.key)) { setPrimaryTab('layers'); return }
-          goToModeChange(change.layerId ?? '', change.key.replace(/^#\s*@(label|icon)\s+/i, '').split('::')[0])
+          selectEditingController(change.model ?? '')
+          selectLayer(change.layerId ?? '')
+          if (target.kind === 'menu') {
+            setMenuReview(change)
+            setReviewJump(change)
+            window.dispatchEvent(new CustomEvent('jsm:virtual-menu', { detail: change.menuId }))
+          } else if (target.kind === 'input') {
+            navigateInput(target.command, inputPage(normalizePreviewInput(target.command)) === 'buttons')
+          } else if (target.kind === 'timing') openConfigurationTimingAt(change.key)
+          else {
+            if (target.kind === 'gyro') setPrimaryTab('gyro')
+            if (target.kind === 'fine') { setInputSide(target.page, target.side); setPrimaryTab(target.page) }
+            if (target.kind === 'layer') { setLayerReview(change.kind === 'property' ? change : null); setPrimaryTab('layers') }
+            if (target.kind === 'lights') setLightSoundsOpen(true)
+            setReviewJump(change)
+          }
         }} />}
       {/* Trackpad feel (the old Mouse feel sheet) is Trackpads ▸ Fine-tune now
           (console v2, P4): Speed & curve, Glide, Click and Feel. */}
@@ -1980,7 +2178,7 @@ function App() {
                 // Make live: the one being edited saves and applies (what the
                 // status chip does); another opens through the unsaved guard.
                 onMakeLive={name => { if (name === currentLibraryProfile) void runEditorAction(hasPendingChanges ? 'both' : 'apply'); else void applyLibraryProfileByName(name) }}
-                onRename={(name, next) => handleRenameProfile(name, next)}
+                onRename={async (name, next) => { await handleRenameProfile(name, next) }}
                 onDelete={name => handleDeleteLibraryProfile(name)}
                 onEditSource={name => {
                   const show = () => { setConfigWindowPosition(null); setConfigDrawerOpen(true) }
@@ -1992,6 +2190,18 @@ function App() {
                 onImportFromSteam={() => setSteamImportOpen(true)}
                 onImportFile={(fileName, content) => void handleImportProfile(fileName, content)}
                 onChangeBase={changeBaseOf}
+                onGroupChange={async (name, game) => {
+                  const editing = name === currentLibraryProfile
+                  const source = editing ? documentText : (await desktopBridge.loadLibraryProfile(name))?.content
+                  if (source == null) { showToast(`Couldn’t read ${name}.`, 'error'); return }
+                  const next = setGameMeta(source, game)
+                  if (editing) {
+                    setDocumentText(next)
+                    if (hasPendingChanges) { showToast(`Save ${name} to update its game group.`); return }
+                    if (!await saveConfig({ textOverride: next })) return
+                  } else if (!await desktopBridge.saveLibraryProfile(name, next)) { showToast(`Couldn’t save ${name}.`, 'error'); return }
+                  libraryChanged()
+                }}
                 onOpenBuiltin={() => setBuiltinConfigDialog(true)}
                 onWhere={setLibraryWhere}
                 onCount={setLibraryCount}
@@ -2029,20 +2239,20 @@ function App() {
     exitTest()
   }
 
-  const openConfigurationTiming = useCallback(() => {
+  const openConfigurationTimingAt = useCallback((key: string) => {
     setPrimaryTab('buttons')
     const reveal = (tries: number) => {
       const summary = Array.from(document.querySelectorAll<HTMLElement>('.main-pane summary')).find(node => /Configuration timing/i.test(node.textContent ?? ''))
       if (!summary) { if (tries > 0) window.setTimeout(() => reveal(tries - 1), 100); return }
       const details = summary.closest('details')
       if (details) details.open = true
-      const polling = details?.querySelector<HTMLElement>('button[aria-label^="Controller polling"]')
-      const target = polling ?? summary
+      const target = details?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(key)}"]`) ?? summary
       target.scrollIntoView({ block: 'center' })
       target.focus({ preventScroll: true })
     }
     window.setTimeout(() => reveal(20), 100)
   }, [setPrimaryTab])
+  const openConfigurationTiming = useCallback(() => openConfigurationTimingAt('TICK_TIME'), [openConfigurationTimingAt])
   useEffect(() => {
     window.addEventListener('jsm:open-configuration-timing', openConfigurationTiming)
     return () => window.removeEventListener('jsm:open-configuration-timing', openConfigurationTiming)
@@ -2217,7 +2427,7 @@ function App() {
       runtimeBusy={runtimeMappingBusy} onAutoloadEnabledChange={handleAutoloadEnabledChange}
       appliedProfileName={mappingEnabled && !mapperExit ? appliedProfileName : null} onWhere={setLibraryWhere} onCount={setLibraryCount} />
     // Menus always save to Default (console v2, D16), whichever mode is chosen.
-    if (primaryTab === 'virtualMenus') return <MenusPage initialMenuId={virtualMenuId} text={defaultText} setText={setDefaultConfigText} configName={configName} deviceType={sample?.devices?.[0]?.type} sample={sample}
+    if (primaryTab === 'virtualMenus') return <MenusPage review={menuReview} onReviewOpened={() => setMenuReview(null)} initialMenuId={virtualMenuId} text={defaultText} setText={setDefaultConfigText} configName={configName} deviceType={sample?.devices?.[0]?.type} sample={sample}
       layers={layers} showReason={testReason} onShowInGame={showMenuInGame} />
     if (primaryTab === 'layers') {
       // Live only when the mapper is running the configuration on this page.
@@ -2225,7 +2435,7 @@ function App() {
       const isThis = !!currentLibraryProfile && runningName.toLowerCase() === currentLibraryProfile.toLowerCase()
       const stackName = resolveAppliedProfile(layerStack?.profile, appliedProfileName, slots?.slots).name
       const stack = isThis ? (layerStack && stackName?.toLowerCase() === runningName.toLowerCase() ? layerStack : { profile: liveProfilePath, layers: [] }) : null
-      return <ModesPage text={projectedDocument} layers={layers} selected={layerId} defaultText={defaultText} onChange={setControllerDocument}
+      return <ModesPage review={layerReview} onReviewOpened={() => setLayerReview(null)} text={projectedDocument} layers={layers} selected={layerId} defaultText={defaultText} onChange={setControllerDocument}
         onEditOnLayout={id => { selectLayer(id); setPrimaryTab('overview') }} onGoTo={goToModeChange}
         onTry={id => void tryConfiguration(projectLayer(finalizePendingValues?.() ?? documentText, id), `Trying ${layers.find(layer => layer.id === id)?.name ?? 'this layer'}`)} tryReason={testReason}
         disabled={isCalibrating} family={controllerVisualFamily(sample?.devices?.[0]?.type)} device={sample?.devices?.[0]}
@@ -2646,7 +2856,7 @@ function App() {
   const configName = currentLibraryProfile ?? t('app.profileSummary.unsavedProfile', 'Unsaved')
   const hubTitle = studioHub(primaryTab) ? HUB_TITLE[studioHub(primaryTab)!] : 'Studio'
   // Gyro has no page header (console v2, P5): Recalibrate and Copy / Paste tuning moved into its screens.
-  const pageActions = primaryTab === 'layers'
+  const pageActions = selectorOnLayout ? controllerSelector : primaryTab === 'layers'
       ? <ModesCallout />
       // Triggers' Calibrate moved to the page's Y menu (console v2, D22).
       // Hold to swap adds with its own "Add one" card (console v2).
@@ -2728,7 +2938,7 @@ function App() {
                 </div>}
               </header>}
           <main className={`main-pane page-body${isHomePage(primaryTab) ? ' home-body' : ''}`}>
-            <SlotsBar />
+            {isHomePage(primaryTab) && <SlotsBar />}
             {mapperExit && (studioPage || isHomePage(primaryTab)) && <MapperDown compact exit={mapperExit} restarting={mapperRestarting} onRestart={() => void restartMapper()} onOpenConsole={() => setPrimaryTab('debugConsole')} />}
             {!studioPage && configErrors.length > 0 && dismissedConfigErrors !== configErrorsKey && (
               <ConfigErrors compact={isHomePage(primaryTab)} errors={configErrors} appliedText={runtimeConfig} onOpenSource={openSourceAtError} onDismiss={() => setDismissedConfigErrors(configErrorsKey)} />
@@ -2736,15 +2946,18 @@ function App() {
             {testing && <LiveTestPanel device={device} text={effectiveConfigText} />}
             <ConfigBaseline.Provider value={{ text: configText, saved: savedLayerText, onChange: text => { resetPendingSensitivityChanges(); setConfigText(text) } }}>
             {/* Layout for this controller (console v2, ControllerVariant): a full page. */}
-            <ControllerLayoutScope configName={currentLibraryProfile} open={controllerLayoutOpen} onClose={() => setControllerLayoutOpen(false)} text={documentText} effectiveText={configIncludes.resolveText(documentText)} devices={rawSample?.devices} model={editingControllerModel} onModel={next => { if (next === editingControllerModel) return; setDocumentText(finalizePendingValues()); resetPendingSensitivityChanges(); setControllerEditingTarget(next) }} onChange={setDocumentTextAsAction} />
+            <ControllerLayoutScope configName={currentLibraryProfile} open={controllerLayoutOpen} onClose={() => setControllerLayoutOpen(false)} text={documentText} effectiveText={configIncludes.resolveText(documentText)} devices={rawSample?.devices} model={editingControllerModel} onModel={selectEditingController} onChange={setDocumentTextAsAction} />
             {/* Controller light & sounds (console v2, ControllerLight). */}
             <LightSounds open={lightSoundsOpen} fromSettings={studioHub(primaryTab) === 'settings'} onClose={() => setLightSoundsOpen(false)} text={defaultText} onChange={setDefaultConfigText} layers={layers}
               onChangeDocument={setControllerDocument} device={sample?.devices?.[0]} onOpenSettings={() => { setLightSoundsOpen(false); setPrimaryTab('settings') }} />
             <LayerUsageContext.Provider value={{ text: effectiveConfigText, layers, actions: layerActions, selected: studioPage || isHomePage(primaryTab) ? undefined : layers.find(layer => layer.id === layerId), onChangeLayers: next => setControllerDocument(previous => writeLayers(previous, next)), onSetActions: (input, next) => setControllerDocument(previous => setLayerActions(previous, input, next)), onSelect: selectLayer, onNavigate: navigateInput, disabled: isCalibrating, family: controllerFamily }}>
             <BindingProvenanceProvider ownText={ownDefaultText} baseText={visualBase} baseOrigins={importedBase.origins} gameName={currentLibraryProfile ?? 'Game config'}>
-            <SettingOrigins.Provider value={{ config: currentLibraryProfile ?? undefined, text: effectiveConfigText, own: layerId ? Object.entries(layers.find(l => l.id === layerId)?.overrides ?? {}).map(([k,v]) => `${k} = ${v}`).join('\n') : settingSources.own, base: layerId ? settingSources.defaultText : settingSources.base, baseOrigins: importedBase.origins, origins: settingSources.origins, sourceTargets: settingSources.sourceTargets, editSource: key => { const target = settingSources.sourceTargets[key]; if (target === undefined) return; setDocumentText(finalizePendingValues()); resetPendingSensitivityChanges(); setControllerEditingTarget(target) }, layer: layers.find(l => l.id === layerId)?.name, disabled: isCalibrating, reset: key => { resetPendingSensitivityChanges(); if (editingControllerModel && !layerId) { setDocumentText(previous => resetControllerAssignment(previous, editingControllerModel, key)); return } setControllerDocument(previous => layerId ? writeLayers(previous, layers.map(l => { if(l.id !== layerId) return l; const overrides = {...l.overrides}; delete overrides[key]; return {...l, overrides} })) : previous.split(/\r?\n/).filter(line => !Object.prototype.hasOwnProperty.call(layerEntries(line), key)).join('\n')) } }}>
+            <SettingOrigins.Provider value={{ config: currentLibraryProfile ?? undefined, text: effectiveConfigText, own: layerId ? Object.entries(layers.find(l => l.id === layerId)?.overrides ?? {}).map(([k,v]) => `${k} = ${v}`).join('\n') : settingSources.own, base: layerId ? settingSources.defaultText : settingSources.base, baseOrigins: importedBase.origins, origins: settingSources.origins, sourceTargets: settingSources.sourceTargets, editSource: editSettingSource,
+              sharedLayoutOptions: editingControllerModel && !layerId ? key => setLayoutOption({ key, target: editingControllerModel, profile: currentLibraryProfile ?? null }) : undefined,
+              layer: layers.find(l => l.id === layerId)?.name, disabled: isCalibrating, reset: key => { resetPendingSensitivityChanges(); if (editingControllerModel && !layerId) { setDocumentText(previous => resetControllerAssignment(previous, editingControllerModel, key)); return } setControllerDocument(previous => layerId ? writeLayers(previous, layers.map(l => { if(l.id !== layerId) return l; const overrides = {...l.overrides}; delete overrides[key]; return {...l, overrides} })) : previous.split(/\r?\n/).filter(line => !Object.prototype.hasOwnProperty.call(layerEntries(line), key)).join('\n')) } }}>
             <InputUsageInspector />
-            {['overview', 'buttons', 'dpad', 'joysticks', 'triggers', 'touchpad', 'gyro'].includes(primaryTab) && <div className="editor-toolbar"><LayerSelector /><details className="editor-sources"><summary>Binding sources</summary><BindingSourceLegend /></details></div>}
+            {hasBindingSources && layers.length > 0 && <div className="editor-toolbar" data-nav-entry-skip=""><LayerSelector /></div>}
+            {hasBindingSources && bindingSourcesOpen && <BindingSourceLegend onClose={() => setBindingSourcesOpen(false)} />}
             <ConfigScope match={primaryTab === 'gyro' ? GYRO_TUNING_KEYS : /./}>{renderPrimaryContent()}{primaryTab === 'overview' && inlineBinding && <Suspense fallback={null}>{renderKeymap(CONTROL_TAB_SECTIONS.buttons)}</Suspense>}</ConfigScope>
             <ConfigScope match={primaryTab === 'gyro' ? GYRO_TUNING_KEYS : /./}><SettingsInventory open={inventoryOpen} onClose={() => setInventoryOpen(false)} pageLabel={studioPage || isHomePage(primaryTab) ? undefined : t(meta.labelKey, meta.label)} /></ConfigScope>
             {renderOverViews()}
@@ -2833,8 +3046,9 @@ function App() {
           <div className="config-source-window-body">
             <Suspense fallback={<LazyPanelFallback title={profileFileLabel} compact />}>
               <ConfigEditor
-                value={documentText}
-                label={profileFileLabel}
+                value={savedSource ? appliedConfig : documentText}
+                readOnly={savedSource}
+                label={savedSource ? `Saved version · ${profileFileLabel}` : profileFileLabel}
                 disabled={isCalibrating}
                 hasPendingChanges={hasPendingChanges}
                 statusMessage={null}
@@ -2979,13 +3193,19 @@ function App() {
             }}
             onImportFromSteam={() => setSteamImportOpen(true)}
             onImportFile={(fileName, content) => void handleImportProfile(fileName, content)}
-            onCopyFrom={async (source, name, game) => {
+            onCopyFrom={async (source, name, game, autoApply, slot) => {
               const copied = await duplicateConfiguration(source)
               if (!copied) { showToast(`Couldn’t copy ${source}.`, 'error'); return }
               let finalName = copied
-              if (name && name !== copied) { await handleRenameProfile(copied, name); finalName = (await desktopBridge.listLibraryProfiles()).find(entry => entry.toLowerCase() === name.toLowerCase()) ?? copied }
-              if (game.steamAppId) { const profile = await desktopBridge.loadLibraryProfile(finalName); if (profile) await desktopBridge.saveLibraryProfile(finalName, setGameMeta(profile.content, { steamAppId: game.steamAppId, name: game.name })) }
-              if (game.processName) await desktopBridge.saveAutoloadRule(game.processName, finalName, { exePath: game.exePath, autoApply: false })
+              if (name && name !== copied) finalName = await handleRenameProfile(copied, name) ?? copied
+              const profile = await desktopBridge.loadLibraryProfile(finalName)
+              const meta = game.kind === 'none' ? null : { name: game.name, steamAppId: game.steamAppId, exePath: game.exePath, processName: game.processName }
+              if (!profile || !await desktopBridge.saveLibraryProfile(finalName, setGameMeta(profile.content, meta))) {
+                showToast(`Couldn’t update the game group for ${finalName}.`, 'error'); return
+              }
+              if (game.processName && !await associateNewConfiguration(game.processName, finalName, game.exePath, autoApply, slot)) {
+                showToast(t('messages.associateProfileFailed', { profileName: finalName, game: game.processName }), 'error')
+              }
               setNewConfigurationOpen(false)
               libraryChanged()
               await refreshLibraryProfiles()

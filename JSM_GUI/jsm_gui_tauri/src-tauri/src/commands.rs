@@ -140,8 +140,9 @@ pub fn reset_default_settings(app:AppHandle,state:State<'_,AppState>)->CommandRe
 /// Pauses or resumes one association without losing it.
 #[tauri::command]
 pub fn set_autoload_rule_paused(app: AppHandle, process_name: String, paused: bool) -> CommandResult<runtime::AutoloadRule> {
+    let rule = runtime::set_autoload_rule_paused(&app, &process_name, paused)?;
     crate::services::slots::invalidate_rules();
-    runtime::set_autoload_rule_paused(&app, &process_name, paused)
+    Ok(rule)
 }
 
 /// The configuration layers active right now, in stack order.
@@ -342,9 +343,7 @@ pub fn save_autoload_rule(
     auto_apply: Option<bool>,
     slot: Option<u8>,
 ) -> CommandResult<runtime::AutoloadRule> {
-    if slot.is_some_and(|id|!(1..=4).contains(&id)) {return Err("Choose a slot from 1 to 4".into());}
-    let rule=runtime::save_autoload_rule(&app, &process_name, &profile_name, exe_path.as_deref(), auto_apply)?;
-    let rule=if let Some(slot)=slot {runtime::set_autoload_rule_slot(&app,&rule,slot)?} else {rule};
+    let rule = runtime::save_autoload_rule(&app, &process_name, &profile_name, exe_path.as_deref(), auto_apply, slot)?;
     crate::services::slots::invalidate_rules();
     Ok(rule)
 }
@@ -614,18 +613,20 @@ fn hand_pad_to_studio(app: &AppHandle) {
 /// Studio only asks while its navigation has the pad. `grips` plays it as the
 /// grip sensors' own haptic would (the Grip sensors sheet's preview).
 #[tauri::command]
-pub fn controller_feedback(state: State<'_, AppState>, effect: u8, intensity: f32, side: u8, rumble_ms: u32, rumble: f32, grips: Option<bool>) {
+pub fn controller_feedback(state: State<'_, AppState>, effect: u8, intensity: f32, side: u8, rumble_ms: u32, rumble: f32, grips: Option<bool>, handle: Option<u32>) {
     use std::sync::atomic::Ordering::Relaxed;
     if state.telemetry_ui_active.load(Relaxed) && !state.studio_testing.load(Relaxed) {
-        crate::services::feedback::send(effect, intensity, side, rumble_ms, rumble, grips.unwrap_or(false));
+        crate::services::feedback::send(effect, intensity, side, rumble_ms, rumble, grips.unwrap_or(false), handle);
     }
 }
 
 /// Test mode starts or ends. While it runs, Apply leaves the configuration
 /// with the controller.
 #[tauri::command]
-pub fn set_studio_testing(state: State<'_, AppState>, testing: bool) {
-    state.studio_testing.store(testing, std::sync::atomic::Ordering::Relaxed);
+pub fn set_studio_testing(app: AppHandle, state: State<'_, AppState>, testing: bool) {
+    if state.studio_testing.swap(testing, std::sync::atomic::Ordering::Relaxed) != testing {
+        let _ = app.emit_to(crate::services::overlay::OVERLAY_LABEL, "overlay-config-changed", ());
+    }
 }
 
 /// Ends Studio's Test mode: loads the navigation profile again so the pad
@@ -907,7 +908,14 @@ pub fn read_config_file(app: AppHandle, path: String) -> CommandResult<Option<St
 }
 
 #[tauri::command]
-pub fn get_active_profile(app: AppHandle) -> CommandResult<NamedProfile> {
+pub fn get_active_profile(app: AppHandle, state: State<'_, AppState>, for_overlay: Option<bool>) -> CommandResult<NamedProfile> {
+    // The library keeps the saved version while a Studio test runs from a draft.
+    if for_overlay == Some(true) && state.studio_testing.load(std::sync::atomic::Ordering::Relaxed) {
+        let path = runtime::APPLIED_PREVIEW_RELATIVE;
+        if let Some(content) = runtime::read_runtime_config(&app, path)? {
+            return Ok(named_profile(path.to_owned(), content));
+        }
+    }
     let (path, content) = runtime::get_active_profile(&app)?;
     Ok(named_profile(path, content))
 }

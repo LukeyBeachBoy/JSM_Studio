@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { scrollHostTo } from '../nav/scroller'
+import { Select } from '../components/ui/Select'
 import { ButtonGlyph } from '../components/glyphs/ButtonGlyph'
 
 export type ShellSection = {
@@ -35,12 +36,12 @@ export function SectionList({ sections, ariaLabel, stepLabel = 'Section' }: Sect
   useEffect(() => { window.dispatchEvent(new Event('jsm:interaction-hint')) }, [count])
   return (
     <nav className={`section-list${ariaLabel === 'Settings categories' ? ' section-list--settings' : ''}`} data-focus-scope="sections" aria-label={ariaLabel}>
-      {ariaLabel === 'Settings categories' && <label className="section-list__picker">Settings category
-        <select aria-label="Settings category" value={sections.find(section => section.active)?.id ?? ''}
-          onChange={event => sections.find(section => section.id === event.target.value)?.onSelect()}>
-          {sections.map(section => <option key={section.id} value={section.id}>{section.label}</option>)}
-        </select>
-      </label>}
+      {ariaLabel === 'Settings categories' && <div className="section-list__picker">
+        <label htmlFor="settings-category">Settings category</label>
+        <Select id="settings-category" ariaLabel="Settings category" value={sections.find(section => section.active)?.id ?? ''}
+          options={sections.map(section => ({ value: section.id, label: section.label }))}
+          onValueChange={id => sections.find(section => section.id === id)?.onSelect()} />
+      </div>}
       {count > 1 && <span className="section-list__keys" aria-hidden="true"><ButtonGlyph button="LT" size={20} /><span>{stepLabel}</span><ButtonGlyph button="RT" size={20} /></span>}
       {sections.map(section => (
         <button key={section.id} type="button" className="section-item" data-state={section.active ? 'current' : undefined} data-divider={section.divider ? 'true' : undefined}

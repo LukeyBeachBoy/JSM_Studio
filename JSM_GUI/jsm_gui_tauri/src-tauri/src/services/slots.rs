@@ -159,7 +159,9 @@ pub fn record_manual_apply(app:&AppHandle,path:&str)->Result<(),String> {
 }
 fn activate(app:&AppHandle,state:&AppState,id:u8)->Result<Slots,String> {
     let _edit=EDIT.lock().map_err(|_|"Slots are busy")?;
-    let mut config=get();
+    activate_locked(app, state, get(), id, false)
+}
+fn activate_locked(app: &AppHandle, state: &AppState, mut config: Slots, id: u8, foreground: bool) -> Result<Slots, String> {
     if !config.enabled {return Err("Turn on configuration slots first".into());}
     let slot=config.slots.iter().find(|s|s.id==id).ok_or("Slot not found")?;
     let name=slot.profile_name.clone().ok_or("Assign a configuration to this slot first")?;
@@ -172,20 +174,23 @@ fn activate(app:&AppHandle,state:&AppState,id:u8)->Result<Slots,String> {
     // The native slot transaction discards temporary configurations and loads
     // the final slot together, without restoring the old profile in between.
     global_chords::consume_until_release();
-    let next=runtime::set_slot_profile(app,&source,&target)?;
+    let content=std::fs::read_to_string(runtime::absolute_profile_path(app,&target)?).map_err(|e|e.to_string())?;
     config_layers::prepare(app,&target)?;
+    let next=runtime::set_slot_profile(app,&source,&target)?;
     if let Err(error)=crate::commands::apply_slot_mapping_state(app,state,&next) {
-        let _=runtime::restore_mapping_state(app,&previous);
-        let _=crate::commands::apply_slot_mapping_state(app,state,&previous);
+        // Foreground routing restores the old snapshot before reloading it.
+        if !foreground {
+            let _=runtime::restore_mapping_state(app,&previous);
+            let _=crate::commands::apply_slot_mapping_state(app,state,&previous);
+        }
         return Err(error);
     }
     config.active_slot=id;persist(app,&config)?;
     config_layers::applied();
     let _=app.emit("runtime-mapping-state",&next);
-    let content=std::fs::read_to_string(runtime::absolute_profile_path(app,&target)?).map_err(|e|e.to_string())?;
     let _=app.emit("applied-profile-changed",serde_json::json!({"name":name,"path":source,"content":content}));
-    if changed_slot && config.show_notifications {
-        if let Some(slot) = config.slots.iter().find(|s| s.id == id) { super::slot_toast::notify(app, slot); }
+    if !foreground && changed_slot && config.show_notifications {
+        if let Some(slot) = config.slots.iter().find(|s| s.id == id) { super::slot_toast::notify(app, slot, false); }
     }
     Ok(config)
 }
@@ -196,12 +201,57 @@ fn replace_assignment(config:&mut Slots,id:u8,name:String)->Result<bool,String> 
     let slot=config.slots.iter_mut().find(|s|s.id==id).ok_or("Slot not found")?;
     slot.profile_name=Some(name);Ok(config.active_slot==id)
 }
-fn apply_foreground(app:&AppHandle,id:u8,name:&str)->Result<bool,String> {
-    let _edit=EDIT.lock().map_err(|_|"Slots are busy")?;
-    let mut next=get();
-    let active=replace_assignment(&mut next,id,name.into())?;
-    write_snapshot(app,id,&source(name))?;
-    persist(app,&next)?;Ok(active)
+fn foreground_changed(slot: &Slot, name: &str, previous: Option<&str>, content: &str) -> bool {
+    slot.profile_name.as_deref() != Some(name) || previous != Some(content)
+}
+
+fn apply_foreground(app: &AppHandle, state: &AppState, id: u8, name: &str) -> Result<bool, String> {
+    let _edit = EDIT.lock().map_err(|_| "Slots are busy")?;
+    let mut config = get();
+    if !config.enabled { return Ok(false); }
+    let slot = config.slots.iter().find(|s| s.id == id).ok_or("Slot not found")?;
+    let target = runtime::absolute_profile_path(app, &snapshot(id))?;
+    let content = std::fs::read_to_string(runtime::absolute_profile_path(app, &source(name))?).map_err(|e| e.to_string())?;
+    let previous = match std::fs::read_to_string(&target) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.to_string()),
+    };
+    let changed = foreground_changed(slot, name, previous.as_deref(), &content);
+    let active = replace_assignment(&mut config, id, name.into())?;
+    let runtime_before = runtime::read_runtime_mapping_state(app)?;
+    // An active slot can import a base that changed independently of its snapshot.
+    if !changed && !active {
+        return Ok(false);
+    }
+    if changed { runtime::write_file_atomically(&target, &content)?; }
+    let saved = if active {
+        activate_locked(app, state, config, id, true)
+    } else {
+        persist(app, &config).map(|_| config)
+    };
+    let saved = match saved {
+        Ok(config) => config,
+        Err(error) => {
+            if changed {
+                match previous {
+                    Some(text) => runtime::write_file_atomically(&target, text)?,
+                    None => std::fs::remove_file(&target).map_err(|e| e.to_string())?,
+                }
+            }
+            if active {
+                runtime::restore_mapping_state(app, &runtime_before)?;
+                crate::commands::apply_slot_mapping_state(app, state, &runtime_before)?;
+            }
+            return Err(error);
+        }
+    };
+    if changed && saved.show_notifications {
+        if let Some(slot) = saved.slots.iter().find(|s| s.id == id) {
+            super::slot_toast::notify(app, slot, true);
+        }
+    }
+    Ok(active)
 }
 #[derive(Default)]
 pub struct Worker {
@@ -273,7 +323,8 @@ impl Worker {
         }
         if self.next_foreground.is_some_and(|at|Instant::now()<at) {return switched;}
         self.next_foreground=Some(Instant::now()+Duration::from_millis(200));
-        if state.telemetry_ui_active.load(Relaxed) || super::virtual_keyboard::requested() {return switched;}
+        if state.telemetry_ui_active.load(Relaxed) {self.foreground = None; return switched;}
+        if super::virtual_keyboard::requested() {return switched;}
         let Ok(runtime)=runtime::read_runtime_mapping_state(app) else {return switched};
         if !runtime.mapping_enabled || !runtime.autoload_enabled {return switched;}
         let Some((pid,process))=jsm_process::foreground_process() else {return switched};
@@ -283,8 +334,8 @@ impl Worker {
         if let Ok(rules)=runtime::list_autoload_rules(app) {
             if let Some(rule)=rules.iter().find(|r|!r.paused && !r.built_in && r.process_name.eq_ignore_ascii_case(&process) && !r.missing_profile && r.profile_name.is_some()) {
                 let id=rule.slot.unwrap_or(1);
-                match apply_foreground(app,id,rule.profile_name.as_deref().unwrap()) {
-                    Ok(active)=>{let _=runtime::record_autoload_match(app,&process);if active {match activate(app,state,id) {Ok(_)=>switched=true,Err(error)=>{let _=app.emit("slot-error",error);}}}},
+                match apply_foreground(app,state,id,rule.profile_name.as_deref().unwrap()) {
+                    Ok(active) => { switched |= active; let _ = runtime::record_autoload_match(app, &process); }
                     Err(error)=>{let _=app.emit("slot-error",error);}
                 }
             }
@@ -332,6 +383,15 @@ mod tests {
         let c=config();let serialized=serde_json::to_string(&c).unwrap();assert_eq!(serde_json::from_str::<Slots>(&serialized).unwrap(),c);
         let mut invalid=c.clone();invalid.slots[1].buttons=c.slots[0].buttons.clone();invalid.slots[1].controller_model=c.slots[0].controller_model.clone();assert!(validate(&invalid).is_err());
         invalid.slots[1].buttons.clear();invalid.active_slot=5;assert!(validate(&invalid).is_err());
+    }
+    #[test]
+    fn unchanged_foreground_matches_are_silent_but_revised_snapshots_count() {
+        let mut slot = Slots::default().slots.remove(0);
+        slot.profile_name = Some("Game".into());
+        assert!(!foreground_changed(&slot, "Game", Some("layout"), "layout"));
+        assert!(foreground_changed(&slot, "Game", Some("old layout"), "layout"));
+        assert!(foreground_changed(&slot, "New game", Some("layout"), "layout"));
+        assert!(foreground_changed(&slot, "Game", None, "layout"));
     }
     #[test]
     fn foreground_assignment_retains_desktop_and_remembers_the_last_game() {

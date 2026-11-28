@@ -31,6 +31,8 @@ export function ModesCallout() {
 }
 
 export type ModesPageProps = {
+  review?: import('../../utils/configChanges').ConfigChange | null
+  onReviewOpened?: () => void
   /** The configuration as the editor holds it, modes included. */
   text: string
   layers: ConfigLayer[]
@@ -97,6 +99,15 @@ export function ModesPage(props: ModesPageProps) {
       onChange(previous => writeLayers(previous, readLayers(previous).map(item => item.id === layer.id ? { ...item, name: trimmed } : item)))
     },
   })
+  useEffect(() => {
+    const change = props.review
+    if (change?.kind !== 'property') return
+    const layer = layers.find(layer => layer.id === change.layerId)
+    if (!layer) return
+    if (change.property === 'name') rename(layer)
+    else setOpen({ kind: 'how', id: layer.id })
+    props.onReviewOpened?.()
+  }, [props.review])
   const move = (id: string, to: number) => onChange(previous => reorderLayers(previous, readLayers(previous), id, to))
   const remove = (layer: ConfigLayer) => { onChange(previous => writeLayers(previous, readLayers(previous).filter(item => item.id !== layer.id))); setOpen(null) }
 
@@ -144,12 +155,14 @@ export function ModesPage(props: ModesPageProps) {
     <div className={styles.page} data-modes-page="">
       <p className={styles.status} role="status" aria-live="polite">{status}</p>
       <div ref={grid} className={styles.grid} role="list" aria-label="Layers">
-        <button type="button" className={styles.card} data-mode-id="" data-default="" role="listitem" aria-current={!props.selected ? 'true' : undefined}
-          data-hints="A:See it on Layout;B:Back" data-caption="Default · Always underneath. Every layer starts from here."
-          onClick={() => props.onEditOnLayout('')} onFocus={() => setFocused('')}>
-          <span className={styles.cardHead}><span className={styles.swatch} data-base="" aria-hidden="true" /><b className={styles.cardName}>Default</b></span>
-          <span className={styles.cardText}>Always underneath. Every layer starts from here.</span>
-        </button>
+        <div className={styles.cardHost} role="listitem">
+          <button type="button" className={styles.card} data-mode-id="" data-default="" aria-current={!props.selected ? 'true' : undefined}
+            data-hints="A:See it on Layout;B:Back" data-caption="Default · Always underneath. Every layer starts from here."
+            onClick={() => props.onEditOnLayout('')} onFocus={() => setFocused('')}>
+            <span className={styles.cardHead}><span className={styles.swatch} data-base="" aria-hidden="true" /><b className={styles.cardName}>Default</b></span>
+            <span className={styles.cardText}>Always underneath. Every layer starts from here.</span>
+          </button>
+        </div>
         {layers.map((layer, position) => {
           const slot = layerSlotOf(position)
           const hue = layerHue(slot)

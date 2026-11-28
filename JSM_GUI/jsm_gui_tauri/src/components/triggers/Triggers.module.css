@@ -35,5 +35,5 @@
 li[data-state='done'] .stepNo { background: color-mix(in srgb, var(--telemetry, #a6d65a) 25%, transparent); color: var(--telemetry, #a6d65a); }
 .small { font-size: var(--fs-hint) !important; color: var(--text-3) !important; }
 .problem { color: var(--danger, #e06666) !important; }
-.calibrateButton { align-self: flex-start; height: 48px; padding: 0 var(--sp-5); border: 0; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent, #07131d); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+.calibrateButton { align-self: flex-start; height: 48px; padding: 0 var(--sp-5); border: 0; border-radius: var(--r-pill); background: var(--accent); color: var(--text-on-accent); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
 .focusSink { width: 1px; height: 1px; outline: none; }

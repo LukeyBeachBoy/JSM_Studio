@@ -19,18 +19,17 @@ coasting and angle snapping precede acceleration. Sensitivity multiplication,
 braking/click damping, calibration and output conversion follow. Originally,
 recovery also reduced the speed seen by acceleration.
 
-Both floors zero retain the original velocity-attenuation branch unchanged.
+With both floors at zero, steadying attenuates velocity.
 For positive floors, that attenuation is replaced by a per-axis sensitivity
 blend after evaluating the normal curve at the unattenuated speed:
 
-`factor = clamp((speed - cutoff) / (recovery - cutoff), 0, 1)`
+`t = clamp(speed / recovery, 0, 1)`
 
-`effective = cappedFloor + factor * (baseSensitivity - cappedFloor)`
+`effective = cappedFloor + (6*t^5 - 15*t^4 + 10*t^3) * (baseSensitivity - cappedFloor)`
 
 At/above recovery the helper returns the base value directly, preserving exact
 output rather than introducing rounding from the blend. Without a valid recovery
-interval, the floor is inactive. Positive cutoffs still produce zero output under
-the same cutoff boundary conventions. With cutoff zero, zero velocity stays
+interval, the floor is inactive. Positive cutoffs still produce zero output strictly below the cutoff, including when steadying is off. With cutoff zero, zero velocity stays
 stationary even though effective sensitivity approaches the floor. Angular
 position/deflection output retains its legacy path and setting-read timing.
 Existing suppression, braking and click damping can still reduce movement.

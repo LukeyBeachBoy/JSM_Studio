@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { TelemetryDevice } from '../hooks/useTelemetry'
 import type { ButtonDefinition } from '../keymap/schema'
 import { controllerLayoutDevice, controllerLayoutModels, controllerModelKey, controllerVariantLabel } from '../utils/controllerLayouts'
@@ -6,6 +6,7 @@ import { controllerButtonLabel, controllerSupportsInput, controllerVisualFamily 
 import { ControllerStatusSvg } from './ControllerStatusSvg'
 import { ModelControllerSvg } from './ModelControllerSvg'
 import { InputGlyph } from './glyphs/InputGlyph'
+import { Select } from './ui/Select'
 import { InputText } from './glyphs/InputText'
 import styles from './GlobalChordsPage.module.css'
 
@@ -15,6 +16,7 @@ export function HoldInputPicker({ devices, controllerModel, selected, definition
 }) {
   const [model, setModel] = useState(controllerModel || controllerModelKey(devices?.[0]) || 'type-24')
   const [nubOpen, setNubOpen] = useState(false)
+  const pictureId = useId()
   const device = controllerLayoutDevice(model, devices)!
   const family = controllerVisualFamily(device.type)
   const selectable = (command: string) => !/^(L|R)(UP|DOWN|LEFT|RIGHT|RING)$/.test(command) && controllerSupportsInput(device, command)
@@ -35,12 +37,12 @@ export function HoldInputPicker({ devices, controllerModel, selected, definition
     {onListen && <button type="button" className="button button--secondary" onClick={onListen}>Listen for input instead</button>}
     <div className={styles.pickerColumns}>
       <section aria-label="Choose on the controller picture">
-        <label className={styles.pictureController}>Controller picture
-          <select data-autofocus aria-label="Controller picture" value={model} onChange={event => setModel(event.target.value)}>
-            {[...new Set([model, ...controllerLayoutModels])].map(key => <option key={key} value={key}>{controllerVariantLabel(controllerLayoutDevice(key))}</option>)}
-          </select>
-        </label>
-        <p>Showing {controllerVariantLabel(device)}. This changes the picture; Which controller controls where the swap applies.</p>
+        <div className={styles.pictureController}>
+          <label htmlFor={pictureId}>Controller picture</label>
+          <Select id={pictureId} initialFocus ariaLabel="Controller picture" value={model} onValueChange={setModel}
+            options={[...new Set([model, ...controllerLayoutModels])].map(key => ({ value: key, label: controllerVariantLabel(controllerLayoutDevice(key)) }))} />
+        </div>
+        <p>Choose a picture to find its inputs. The hotkey keeps its assigned controller.</p>
         {device.type === 25
           ? <ModelControllerSvg device={device} boundCommands={marks} onSelectCommand={toggleDrawing} />
           : <ControllerStatusSvg device={device} boundCommands={marks} onSelectCommand={toggleDrawing} />}

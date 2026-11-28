@@ -159,7 +159,7 @@ export function installMockDesktop() {
   // Association rules, mutable so pausing one under ?mock shows in the list.
   // exePath is the executable an association was made from (TODO-46); the
   // bridge paints a coloured square for any path outside the desktop runtime.
-  const mockRules: { processName: string; fileName: string; kind: string; profileName: string; missingProfile: boolean; builtIn: boolean; paused?: boolean; lastMatchedAtMs?: number; exePath?: string }[] = [
+  const mockRules: { processName: string; fileName: string; kind: string; profileName: string; missingProfile: boolean; builtIn: boolean; paused?: boolean; lastMatchedAtMs?: number; exePath?: string; slot?: number }[] = [
     { processName: 'JSM Evolved', fileName: 'JSM Evolved.txt', kind: 'profile', profileName: 'AppNavigation', missingProfile: false, builtIn: true },
     { processName: 'Wardogs', fileName: 'Wardogs.txt', kind: 'profile', profileName: 'Wardogs', missingProfile: false, builtIn: false, lastMatchedAtMs: Date.now() - 12 * 60_000, exePath: 'C:\\Games\\Wardogs\\Wardogs.exe' },
     { processName: 'Cyberpunk2077', fileName: 'Cyberpunk2077.txt', kind: 'profile', profileName: 'Cyberpunk', missingProfile: false, builtIn: false, lastMatchedAtMs: Date.now() - 26 * 3_600_000 },
@@ -207,11 +207,12 @@ export function installMockDesktop() {
       profiles[name] = 'RESET_MAPPINGS\n'
       return { name, path: `profiles-library/${name}.txt`, content: profiles[name] }
     },
-    saveAutoloadRule: async (processName: string, profileName: string, options?: { exePath?: string; autoApply?: boolean }) => {
+    saveAutoloadRule: async (processName: string, profileName: string, options?: { exePath?: string; autoApply?: boolean; slot?: number }) => {
       const stem = processName.replace(/\.exe$/i, '')
       let rule = mockRules.find(candidate => candidate.processName.toLowerCase() === stem.toLowerCase())
       if (!rule) { rule = { processName: stem, fileName: `${stem}.txt`, kind: 'profile', profileName, missingProfile: false, builtIn: false }; mockRules.push(rule) }
       rule.profileName = profileName
+      if (options?.slot !== undefined) rule.slot = options.slot
       if (options?.exePath) rule.exePath = options.exePath
       if (options?.autoApply !== undefined) rule.paused = !options.autoApply
       rule.fileName = rule.paused ? `${stem}.txt.paused` : `${stem}.txt`

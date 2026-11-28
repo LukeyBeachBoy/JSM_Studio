@@ -62,7 +62,9 @@ Legacy physical pad/stick overlays also offer Never, with their existing navigat
 - One source has one menu owner. A fresh activation takes priority; ties use the later attachment. A displaced held menu remains canceled until its activation is released. Always-available menus act as fallback.
 - Navigation and active menu confirm/cancel inputs are consumed. The activation button's ordinary binding remains available. Existing outputs are released through the normal native state machine when a catalog changes.
 
-Actions are native `Mapping` objects processed by `DigitalButton`. Click and release selection tap an item; continuous selection holds it. The shared command editor exposes multiple outputs, release/tap/hold/turbo events, toggle/instant/explicit-release behavior, Cycle parameters and existing command/haptic/sound controls. Hold/turbo need a held item to have useful duration. Physical-button chord/simultaneous/diagonal and double-press assignments are not offered on a menu item because they require a separately registered input mapping.
+Click, touch-release and activation-release selections automatically tap the chosen item. The mapper holds a plain key for at least 40 ms and leaves at least 40 ms between taps from the same menu attachment, so a game can sample both the press and release. Rapid selections play in order. Continuous selection holds the highlighted action for the duration of the gesture.
+
+Actions are native `Mapping` objects processed by `DigitalButton`. The shared command editor exposes multiple outputs, release/tap/hold/turbo events, toggle/instant/explicit-release behavior, Cycle parameters and existing command/haptic/sound controls. Hold/turbo need a held item to have useful duration. Physical-button chord/simultaneous/diagonal and double-press assignments are not offered on a menu item because they require a separately registered input mapping.
 
 Face-button hotbars use the spatial west/east buttons to cycle and north to confirm. South may be chosen as a toggle activation input. This is an intentional spatial mapping rather than a literal copy of Valve's letter-based guide; activation remains independent.
 

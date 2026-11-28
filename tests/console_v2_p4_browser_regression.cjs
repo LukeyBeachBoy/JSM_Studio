@@ -1,3 +1,4 @@
+const { adjustField } = require('./adjust_field_helper.cjs')
 // Console v2 (P4): Sticks, Triggers, Trackpads and the grip sheet, driven the
 // way a person drives them. What each card writes, what each named preset
 // writes (D7), "Both sticks" dead zones, the flick-to-gamepad game dead zone,
@@ -119,8 +120,7 @@ const PROFILE = [
 
     // Dead zone & edge: Both sticks writes the shared keys, one stick its own.
     await group('deadzone')
-    await slider('Inner deadzone').focus()
-    await page.keyboard.press('ArrowRight')
+    await adjustField(slider('Inner deadzone'), 'ArrowRight')
     text = await saved()
     assert.ok(keyOf(text, 'STICK_DEADZONE_INNER') !== null, 'Both sticks (the default) writes STICK_DEADZONE_INNER')
     assert.equal(keyOf(text, 'RIGHT_STICK_DEADZONE_INNER'), null)
@@ -152,7 +152,7 @@ const PROFILE = [
     assert.equal(keyOf(await saved(), 'FLICK_STICK_OUTPUT'), 'RIGHT_STICK', 'turning output goes through the right gamepad stick')
     const gameDead = slider('Game’s dead zone')
     await gameDead.waitFor()
-    await gameDead.focus(); await page.keyboard.press('ArrowRight')
+    await adjustField(gameDead, 'ArrowRight')
     assert.ok(keyOf(await saved(), 'RIGHT_STICK_UNDEADZONE_INNER') !== null, 'the game’s dead zone is writable from the flick’s output')
     await pick('Response curve', 'Undo square')
     assert.equal(keyOf(await saved(), 'RIGHT_STICK_UNPOWER'), '2', 'Undo square is UNPOWER 2')
@@ -192,7 +192,7 @@ const PROFILE = [
     await sub().locator('button').filter({ hasText: /^Advanced/ }).click()
     await sub().getByText('Quick full press window', { exact: false }).first().waitFor()
     const skip = sub().locator('[role="slider"]').filter({ hasText: /^Window/ }).first()
-    await skip.focus(); await page.keyboard.press('ArrowRight')
+    await adjustField(skip, 'ArrowRight')
     assert.ok(keyOf(await saved(), 'TRIGGER_SKIP_DELAY') !== null, 'TRIGGER_SKIP_DELAY is reachable in every trigger mode')
     await shot('triggers-advanced')
     await page.keyboard.press('Escape'); await page.waitForTimeout(250)
@@ -240,7 +240,7 @@ const PROFILE = [
     await group('orientation')
     const turn = slider('Pad rotation')
     await turn.waitFor()
-    await turn.focus(); await page.keyboard.press('ArrowRight')
+    await adjustField(turn, 'ArrowRight')
     assert.ok(keyOf(await saved(), 'LEFT_TOUCHPAD_ROTATION') !== null, 'Pad rotation writes LEFT_TOUCHPAD_ROTATION')
     await shot('trackpads-orientation')
     await closeSub()
@@ -281,10 +281,10 @@ const PROFILE = [
     await grips.waitFor()
     const range = grips.locator('[role="slider"]').filter({ hasText: 'How close counts as touching' })
     await range.waitFor()
-    await range.focus(); await page.keyboard.press('ArrowRight')
+    await adjustField(range, 'ArrowRight')
     assert.ok(keyOf(await saved(), 'GRIP_SENSOR_RANGE') !== null, 'the proximity range is written')
     const guard = grips.locator('[role="slider"]').filter({ hasText: 'Flicker guard' })
-    await guard.focus(); await page.keyboard.press('ArrowRight')
+    await adjustField(guard, 'ArrowRight')
     assert.ok(keyOf(await saved(), 'GRIP_FLICKER_GUARD') !== null, 'the flicker guard is written')
     for (const label of ['Keep holding after you let go', 'Squeeze rumble', 'Let-go rumble', 'Rumble on']) {
       assert.ok(await grips.getByText(label, { exact: false }).count(), `grip sheet has ${label}`)

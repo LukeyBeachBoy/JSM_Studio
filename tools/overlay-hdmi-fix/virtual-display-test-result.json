@@ -1,0 +1,23 @@
+{
+    "success":  true,
+    "adapters":  [
+                     {
+                         "Name":  "Virtual Desktop Monitor",
+                         "InstanceId":  "ROOT\\DISPLAY\\0001",
+                         "Status":  "Error",
+                         "ProblemCode":  22
+                     },
+                     {
+                         "Name":  "NVIDIA GeForce RTX 5080",
+                         "InstanceId":  "PCI\\VEN_10DE\u0026DEV_2C02\u0026SUBSYS_41961458\u0026REV_A1\\5F1566E9702DB04800",
+                         "Status":  "OK",
+                         "ProblemCode":  0
+                     },
+                     {
+                         "Name":  "AMD Radeon(TM) Graphics",
+                         "InstanceId":  "PCI\\VEN_1002\u0026DEV_13C0\u0026SUBSYS_88771043\u0026REV_CB\\4\u00261EBE6A9C\u00260\u00260041",
+                         "Status":  "OK",
+                         "ProblemCode":  0
+                     }
+                 ]
+}

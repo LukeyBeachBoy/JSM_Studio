@@ -11,7 +11,20 @@ const sourceSub=desktopBridge.onTelemetrySample;desktopBridge.onTelemetrySample=
 `})});
 await page.goto(process.env.JSM_TEST_URL||'http://127.0.0.1:1461/?mock');await page.locator('.app-shell').waitFor();
 const go=async id=>{await page.evaluate(detail=>window.dispatchEvent(new CustomEvent('jsm:navigate-page',{detail})),id);await page.waitForTimeout(500)};
-await go('buttons');await page.getByRole('list',{name:'Binding sources'}).getByText('Base',{exact:true}).waitFor();
+const options = page.getByRole('button', {name:/^Options: review changes/});
+const legend = page.getByRole('dialog', {name:'Binding sources', exact:true});
+const openSources = async () => {
+  assert.equal(await page.locator('main').getByRole('button', {name:'Binding sources', exact:true}).count(),0);
+  await options.click();
+  await page.getByRole('button', {name:'Binding sources', exact:true}).press('Enter');
+  await legend.waitFor();
+};
+const closeSources = async () => {
+  await page.keyboard.press('Escape');
+  await legend.waitFor({state:'detached'});
+};
+await go('buttons');await openSources();await page.getByRole('list',{name:'Binding sources'}).getByRole('listitem').filter({hasText:/Inherited from/}).waitFor();
+await closeSources();
 const keys=type===25?['JOY1','JOY2','JOY3','JOY4']:['N','W','E','S'];const row=key=>page.locator(`details[data-input-command="${key}"] > summary`).first();
 const marker=key=>row(key).locator('.origin-marker').first();
 for(const theme of ['dark','light']){
@@ -29,8 +42,10 @@ const colors=await Promise.all(keys.slice(0,3).map(k=>marker(k).evaluate(el=>get
 const shapes=await Promise.all(keys.slice(0,3).map(k=>marker(k).locator('.binding-source-mark').evaluate(el=>({border:getComputedStyle(el).borderRadius,fill:getComputedStyle(el).backgroundColor,transform:getComputedStyle(el).transform}))));assert.equal(shapes[0].fill,'rgba(0, 0, 0, 0)');assert.notEqual(shapes[0].transform,'none');assert.notEqual(shapes[1].border,shapes[2].border,'Game circle and layer square differ');
 await page.screenshot({path:`tests/tmp/sources-${type}-${theme}.png`});
 }
-await go('overview');assert.equal(await page.getByRole('list',{name:'Binding sources'}).count(),1);assert.equal(await page.locator('[aria-label*="[object Object]"]').count(),0);
+await go('overview');await openSources();assert.equal(await page.getByRole('list',{name:'Binding sources'}).count(),1);assert.equal(await page.locator('[aria-label*="[object Object]"]').count(),0);
 if(type===25){const baseCallout=page.locator(`[data-overview-input="${keys[0]}"]`);assert.equal(await baseCallout.getAttribute('data-binding-source'),'base')}
-await page.setViewportSize({width:900,height:800});await go('buttons');assert(await page.getByRole('list',{name:'Binding sources'}).evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+await closeSources();
+await page.setViewportSize({width:900,height:600});await go('buttons');await openSources();assert(await page.getByRole('list',{name:'Binding sources'}).evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+await legend.getByRole('button',{name:'Done'}).click();
 assert.deepEqual(errors,[]);console.log(`PASS ${type}: inherited/game/layer source persists across views; row/art colours; accessible shapes; light/dark and narrow layout`);await page.close();
 }}finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

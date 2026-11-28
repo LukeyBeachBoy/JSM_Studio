@@ -1,5 +1,6 @@
 import { layerHue, layerSlot } from '../utils/layers'
 import { createContext, useContext, useMemo, type CSSProperties, type ReactNode } from 'react'
+import { Dialog } from './ui/Dialog'
 import { createBindingProvenance, type BindingSource } from '../utils/bindingProvenance'
 import { LayerUsageContext } from './LayerBar'
 import './BindingProvenance.css'
@@ -27,18 +28,23 @@ export function BindingSourceMark({ source, className = '' }: { source: BindingS
   </span>
 }
 
-export function BindingSourceLegend() {
+export function BindingSourceLegend({ onClose }: { onClose: () => void }) {
   const provenance = useBindingProvenance()
   const { selected, layers } = useContext(LayerUsageContext)
   if (!provenance) return null
   const sources: BindingSource[] = [
     ...(provenance.hasBase ? [{ kind: 'base' as const, label: `Inherited from ${provenance.baseNames.join(', ') || 'base config'}`, color: 'var(--binding-base)' }] : []),
-    { kind: 'game', label: `From ${provenance.gameName}`, color: 'var(--binding-game)' },
+    { kind: 'game', label: provenance.gameName ? `Game config · ${provenance.gameName}` : 'Game config', color: 'var(--binding-game)' },
     ...(selected ? [{ kind: 'layer' as const, label: `Layer · ${selected.name}`, color: layerHue(layerSlot(layers, selected.id)) }] : []),
     ...(provenance.mixed ? [provenance.mixed] : []),
   ]
-  return <div className="binding-source-legend" role="list" aria-label="Binding sources">
-    <span className="binding-source-legend-label">Binding sources</span>
-    {sources.map(source => <span role="listitem" key={source.kind} title={source.label}><BindingSourceMark source={source} /><span>{source.kind === 'base' ? 'Base' : source.kind === 'game' ? 'Game config' : source.kind === 'mixed' ? 'Mixed' : selected?.name}</span></span>)}
-  </div>
+  return <Dialog title="Binding sources" width={480} onClose={onClose} hints={[{ button: 'B', label: 'Back' }]}
+    actions={<button type="button" className="button" onClick={onClose}>Done</button>}>
+    <div className="binding-source-legend" role="list" aria-label="Binding sources">
+      {sources.map(source => <span role="listitem" key={source.kind}>
+        <span aria-hidden="true"><BindingSourceMark source={source} /></span>
+        <span>{source.kind === 'mixed' ? `Mixed · ${source.label}` : source.label}</span>
+      </span>)}
+    </div>
+  </Dialog>
 }

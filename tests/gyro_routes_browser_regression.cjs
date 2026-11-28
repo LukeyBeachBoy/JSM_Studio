@@ -38,13 +38,13 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     })
     const close = async () => { for (let n = 0; n < 6 && (await page.locator('[data-subpage]').count()) > 0; n++) { await page.keyboard.press('Escape'); await page.waitForTimeout(150) } }
     const cases = [
-      ['GYRO_SENS', { sub: 'Fine-tune', active: 'Sensitivity' }],
-      ['MAX_GYRO_THRESHOLD', { sub: 'Advanced', active: 'Sensitivity' }],
-      ['ACCEL_SIGMOID_WIDTH', { sub: 'Advanced', active: 'Shape' }],
+      ['GYRO_SENS', { sub: 'Fine-tune', active: 'Aim response' }],
+      ['MAX_GYRO_THRESHOLD', { sub: 'Advanced', active: 'Acceleration' }],
+      ['ACCEL_SIGMOID_WIDTH', { sub: 'Advanced', active: 'Acceleration' }],
       ['IN_GAME_SENS', { sub: 'Advanced', active: 'Calibration' }],
       ['ROLL_CONTRIBUTION', { sub: 'Fine-tune', active: 'Direction' }],
       ['GYRO_SMOOTH_TIME', { sub: 'Advanced', active: 'Smoothing' }],
-      ['GYRO_STEADYING_FLOOR', { sub: 'Fine-tune', active: 'Sensitivity' }],
+      ['GYRO_STEADYING_FLOOR', { sub: 'Fine-tune', active: 'Aim response' }],
       ['ONE_EURO_SPEED_COEFF', { sub: 'Advanced', active: 'One Euro filter' }],
       ['DECEL_BRAKE_THRESHOLD', { sub: 'Advanced', active: 'Angle snapping & braking' }],
       ['GYRO_HAPTIC_INTERVAL', { sub: 'Fine-tune', active: 'Rumble' }],

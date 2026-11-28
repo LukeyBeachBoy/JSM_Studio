@@ -11,14 +11,15 @@
 .groupSwatch { width: 10px; height: 10px; border-radius: 3px; background: var(--change-hue); }
 .count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: var(--r-pill); background: var(--surface-control); color: var(--text-2); letter-spacing: 0; }
 
-.row { position: relative; display: grid; grid-template-columns: minmax(200px, .9fr) minmax(0, 1.6fr) auto; align-items: center; column-gap: var(--sp-4); min-height: 58px; padding: var(--sp-2) var(--sp-4); border: 0; border-radius: var(--r-row); background: var(--surface-row); color: var(--text-1); font: inherit; text-align: left; cursor: pointer; }
+.row { position: relative; display: grid; grid-template-columns: minmax(200px, 1.4fr) minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-4); min-height: 58px; padding: var(--sp-2) var(--sp-4); border: 0; border-radius: var(--r-row); background: var(--surface-row); color: var(--text-1); font: inherit; text-align: left; cursor: pointer; }
 .row:hover { background: var(--surface-row-hover); }
 .row:focus { background: var(--surface-selected); }
 .what { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .glyph { display: inline-grid; place-items: center; min-width: 32px; height: 32px; border-radius: 8px; background: var(--surface-control); color: var(--text-1); flex: none; }
-.name { display: flex; flex-direction: column; min-width: 0; }
+.name { overflow-wrap: anywhere; gap: var(--sp-1); display: flex; flex-direction: column; min-width: 0; }
 .name b { font-size: var(--fs-label); }
 .name small { color: var(--shift-ink, var(--text-2)); font-size: var(--fs-hint); }
+.name .trail { color: var(--text-2); }
 .values { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; font-size: var(--fs-body); }
 .before { color: var(--text-3); overflow-wrap: anywhere; }
 .before[data-unset] { font-style: italic; }

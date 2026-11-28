@@ -42,6 +42,9 @@ export type TelemetryDeviceStatus = {
   }
   leftPad?: TelemetryPadState
   rightPad?: TelemetryPadState
+  /** Physical pad pixels per second, also available during Studio navigation. */
+  leftPadVelocity?: { x: number; y: number }
+  rightPadVelocity?: { x: number; y: number }
   /** Unrotated sensor coordinates, before square-edge clamping. */
   leftPadRaw?: { x: number; y: number }
   rightPadRaw?: { x: number; y: number }
@@ -54,6 +57,15 @@ export type TelemetryDeviceStatus = {
   /** Last native stick report submitted successfully to the virtual device. */
   virtualSticks?: { left: { x: number; y: number }; right: { x: number; y: number } }
   virtualMenus?: { id: string; source: number; open: boolean; selected: number; navigating?: boolean; cursor?: { x: number; y: number } }[]
+}
+
+/** Preview the edited sensitivity even when another mapping owns mouse output. */
+export function padCurveSpeed(status: TelemetryDeviceStatus | undefined, side: 'left' | 'right', sensX = 1, sensY = sensX) {
+  const pad = side === 'left' ? status?.leftPad : status?.rightPad
+  if (!pad) return undefined
+  const velocity = side === 'left' ? status?.leftPadVelocity : status?.rightPadVelocity
+  if (!velocity) return pad.speed
+  return pad.touched ? Math.hypot(velocity.x * sensX, velocity.y * sensY) : 0
 }
 
 export type TelemetryDevice = {

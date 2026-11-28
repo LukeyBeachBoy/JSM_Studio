@@ -27,7 +27,7 @@ export const controllerModelLabel = (model: string) => {
 function lineIdentity(line: string): string {
   const layer = line.match(/^\s*#\s*@layer\s+(.+)$/)
   if (layer) { try { return `@layer:${JSON.parse(layer[1]).id}` } catch { return line.trim() } }
-  const annotation = line.match(/^\s*#\s*@(label|icon|overlay|layer-action)\s+([^=]+?)\s*(?:=|\s|$)/i)
+  const annotation = line.match(/^\s*#\s*@(label|icon|overlay|layer-action|gyro-curve)\s+([^=]+?)\s*(?:=|\s|$)/i)
   if (annotation) return `# @${annotation[1].toLowerCase()} ${annotation[2].trim().toUpperCase()}`
   const assignment = !line.trim().startsWith('#') && line.match(/^([^=]+?)\s*=/)
   return assignment ? assignment[1].trim().toUpperCase().replace(/\s*([,+])\s*/g, '$1') : line.trim()
@@ -40,7 +40,7 @@ function records(text: string, menusDecoded: boolean) {
     const line = raw.trim()
     if (!line || /^#\s*@layer\s/i.test(line) || controllerRow.test(line) || controllerPad.test(line)) continue
     if (menusDecoded && menusLine.test(line)) continue
-    const annotation = line.match(/^#\s*@(label|icon|overlay|layer-action)\s+(\S+)\s*(?:=\s*)?(.*)$/i)
+    const annotation = line.match(/^#\s*@(label|icon|overlay|layer-action|gyro-curve)\s+(\S+)\s*(?:=\s*)?(.*)$/i)
     const assignment = !line.startsWith('#') && line.match(/^([^=]+?)\s*=\s*(.*)$/)
     const key = annotation ? `# @${annotation[1].toLowerCase()} ${annotation[2].toUpperCase()}` : assignment ? assignment[1].trim().toUpperCase().replace(/\s*([,+])\s*/g, '$1') : line
     const value = annotation ? annotation[3] : assignment ? assignment[2] : line
@@ -141,6 +141,16 @@ export function configChanges(from: string, to: string): ConfigChange[] {
     changes.push({ id: JSON.stringify(['controller', id]), key: record.key, kind: 'controller', model: record.model, before: x?.value, after: y?.value })
   }
   return changes
+}
+
+/** Find the owning record using the same identities as the diff, including model and layer scope. */
+export function changeSourceLine(text: string, change: ConfigChange): number | undefined {
+  const lines = text.split(/\r?\n/)
+  const raw = change.model ? controllerRecords(text).get(`${change.model}|${change.key}`)?.lines.slice(-1)[0]
+    : change.layerId ? lines.find(line => lineIdentity(line) === `@layer:${change.layerId}`)
+    : change.kind === 'menu' ? lines.find(line => menusLine.test(line))
+    : records(text, false).get(change.key)?.lines.slice(-1)[0]
+  return raw === undefined ? undefined : lines.lastIndexOf(raw) + 1
 }
 
 /** Restore this setting from the saved baseline while keeping unrelated edits. */

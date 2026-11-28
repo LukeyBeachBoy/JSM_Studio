@@ -57,6 +57,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     // ◂ ▸ on Real-world sensitivity (RWS) changes it, Y is Use Default.
     await page.locator('[role="slider"][data-hero]').first().focus()
     const speed = await page.locator('[data-gyro-front] [role="slider"]').first().getAttribute('aria-valuetext')
+    await press('S')
     await press('RIGHT')
     assert.notEqual(await page.locator('[data-gyro-front] [role="slider"]').first().getAttribute('aria-valuetext'), speed)
 
@@ -77,14 +78,14 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     assert.equal(await group(), 'rumble')
     await tap('right')
     assert.equal(await group(), 'speed', 'the groups wrap, as the kit steps them')
-    const advancedRow = page.locator('[data-subpage] button').filter({ hasText: /^AdvancedSensitivity/ }).first()
+    const advancedRow = page.locator('[data-subpage] button').filter({ hasText: /^AdvancedEdit sensitivity/ }).first()
     await advancedRow.focus()
     await press('S')
     const advanced = page.locator('[data-speed-advanced]')
     await advanced.waitFor()
     assert.match(await hints(), /Part/)
     await tap('right')
-    assert.equal(await page.locator('[role="tab"][aria-selected="true"]').innerText().then(text => text.split('\n')[0]), 'Shape')
+    assert.equal(await page.locator('[role="tab"][aria-selected="true"]').innerText().then(text => text.split('\n')[0]), 'Acceleration')
     // A native disclosure nested inside the sub-page must fold first.
     await advanced.locator('[data-part]').evaluate(element => {
       const details = document.createElement('details')

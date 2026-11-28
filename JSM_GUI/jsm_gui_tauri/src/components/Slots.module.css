@@ -10,20 +10,24 @@
 .help h3 { margin: 0 0 6px; font-size: 14px; color: var(--text-1); }
 .help p { margin: 0; }
 .help p + p { margin-top: 8px; }
-.bar button { flex: 1 1 160px; min-width: 0; display: grid; text-align: left; gap: 4px; padding: 12px 16px; line-height: 1.4; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-row); color: var(--text-1); }
+.bar button { flex: 1 1 160px; min-width: 0; display: grid; text-align: left; gap: 4px; padding: 12px 16px; line-height: 1.4; overflow-wrap: anywhere; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--surface-row); color: var(--text-1); }
 @media (max-width: 1279px) { :global(.home-body) > .slotSection { margin-inline: 24px; } }
+@media (max-width: 1000px) { :global(.home-body) > .slotSection { margin-inline: var(--sp-4); } }
+.bar button:hover:not(:disabled), .actions button:hover:not(:disabled) { background: var(--surface-control-hover); }
 .bar button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
 .bar small { color: var(--text-2); overflow-wrap: anywhere; }
 .page { display: grid; gap: 20px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
-.card { display: grid; gap: 16px; padding: 24px; background: var(--surface-row); border: 1px solid var(--border); border-radius: var(--r-lg); min-width: 0; }
+.card { display: grid; gap: 16px; padding: 24px; background: var(--surface-row); border: 1px solid var(--line-2); border-radius: var(--r-card); min-width: 0; }
 .card[data-active='true'] { border-color: var(--accent); }
+.setup { display: grid; justify-items: start; gap: var(--sp-2); }
+.setup p { margin: 0; }
 .card h2 { margin: 0; }
 .card label { display: grid; gap: 8px; }
 .card p { color: var(--text-2); margin: 0; line-height: 1.5; }
 .card .savedHotkey { font-size: 12px; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.actions button { padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); }
+.actions button { min-height: var(--row-h-compact); font: inherit; cursor: pointer; padding: 10px 16px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--surface-control); color: var(--text-1); }
 .note { color: var(--text-2); line-height: 1.5; max-width: 76ch; }
 .assignment { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 0; }
 

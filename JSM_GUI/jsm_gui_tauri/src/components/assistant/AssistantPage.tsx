@@ -221,9 +221,9 @@ export function AssistantPage({ open, onClose, configText: editingText, currentP
           </header>
           <h1>What should change?</h1>
           <p>Pick one or say your own. You’ll see the change and try it before anything is saved.</p>
-          <div className={styles.chips} role="list">
+          <div className={styles.chips} role="group" aria-label="Suggested changes">
             {chips.map((chip, index) => (
-              <button key={chip} type="button" role="listitem" className={styles.chip} data-autofocus={index === 0 ? '' : undefined}
+              <button key={chip} type="button" className={styles.chip} data-autofocus={index === 0 ? '' : undefined}
                 aria-disabled={busy || undefined} data-hints="A:Ask this;X:Speak;Y:Type;B:Home" onClick={() => void ask(chip)}>{chip}</button>
             ))}
           </div>

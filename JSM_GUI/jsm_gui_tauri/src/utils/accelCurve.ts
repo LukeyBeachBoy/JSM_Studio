@@ -97,8 +97,8 @@ const clampUnit = (value: number) => Math.min(Math.max(value, 0), 1)
 export function accelSensitivityAt(speed: number, p: AccelCurveParams): number {
   const s = p.steadying
   if (!s) return baseAccelSensitivityAt(speed, p)
-  const factor = s.recovery > s.cutoff ? clampUnit((speed - s.cutoff) / (s.recovery - s.cutoff)) : s.cutoff > 0 && speed < s.cutoff ? 0 : 1
-  if (s.cutoff > 0 && (s.recovery > s.cutoff ? speed <= s.cutoff : speed < s.cutoff)) return 0
+  if (speed < s.cutoff) return 0
+  const factor = s.recovery > 0 ? clampUnit(speed / s.recovery) : 1
   if (!s.enabled) return factor * baseAccelSensitivityAt(speed * factor, p)
   const base = baseAccelSensitivityAt(speed, p)
   if (factor >= 1) return base

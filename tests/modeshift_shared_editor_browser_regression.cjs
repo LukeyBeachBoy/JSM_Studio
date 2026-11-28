@@ -1,3 +1,4 @@
+const { adjustField } = require('./adjust_field_helper.cjs')
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const fixture = [
@@ -95,7 +96,7 @@ const fixture = [
     };
     await setNumber('Flick time', '0.23');
     await page.locator('button[data-group="snap"]').click();
-    await page.getByRole('radiogroup', { name: 'Flick snap mode', exact: true }).focus(); await page.keyboard.press('ArrowRight');
+    await adjustField(page.getByRole('radiogroup', { name: 'Flick snap mode', exact: true }), 'ArrowRight');
     await setNumber('Flick snap strength', '65');
     await page.keyboard.press('Control+s');
     await page.waitForFunction(() => /L,FLICK_TIME = 0.23/.test(window.__saved) && /L,FLICK_SNAP_STRENGTH = 0.65/.test(window.__saved));

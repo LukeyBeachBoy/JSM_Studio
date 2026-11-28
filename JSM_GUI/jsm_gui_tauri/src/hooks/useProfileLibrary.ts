@@ -8,6 +8,8 @@ import { OperationCancelled, runLongOperation, throwIfCancelled } from '../compo
 import type { NewConfigurationDraft } from '../components/ConfigurationDialog'
 import { loadConfigBindingValue } from '../utils/loadConfigBinding'
 import type { SteamConversion } from '../utils/steamLayout'
+import { associateNewConfiguration } from './useLibraryGraph'
+import { readGameMeta, setGameMeta } from '../utils/libraryGraph'
 
 type Options = {
   textOverride?: string; profileNameOverride?: string; profilePathOverride?: string; normalize?: boolean
@@ -22,23 +24,27 @@ type Params = {
   setAppliedConfig: (text: string) => void
   setStatusMessage: (text: string | null) => void
   resetPendingSensitivityChanges: () => void
+  finalizeDraft?: () => string
 }
 
 // The editor baseline is the saved file. Only Apply changes the runtime.
-export function useProfileLibrary({ resetConfigHistory, configText, setConfigText, setAppliedConfig, setStatusMessage, resetPendingSensitivityChanges }: Params) {
+export function useProfileLibrary({ resetConfigHistory, configText, setConfigText, setAppliedConfig, setStatusMessage, resetPendingSensitivityChanges, finalizeDraft }: Params) {
   const { t } = useTranslation()
   const [libraryProfiles, setLibraryProfiles] = useState<string[]>([])
   const [isLibraryLoading, setIsLibraryLoading] = useState(false)
   const [editedLibraryNames, setEditedLibraryNames] = useState<Record<string, string>>({})
   const [currentLibraryProfile, setCurrentLibraryProfile] = useState<string | null>(null)
   const [activeProfilePath, setActiveProfilePath] = useState('')
-  const [runtimeConfig, setRuntimeConfig] = useState<string | null>(null)
-  const [appliedProfileName, setAppliedProfileName] = useState<string | null>(null)
+  const [applied, setApplied] = useState<{ name: string | null; text: string | null; revision: number }>({ name: null, text: null, revision: 0 })
   const drafts = useRef(new Map<string, string>())
   const savedContents = useRef(new Map<string, string>())
   const selection = useRef(0)
-  const editor = useRef({ configText, currentLibraryProfile })
-  editor.current = { configText, currentLibraryProfile }
+  const appliedRevision = useRef(0)
+  const recordApplied = useCallback((name: string | null, text: string) => {
+    setApplied({ name, text, revision: ++appliedRevision.current })
+  }, [])
+  const editor = useRef({ configText, currentLibraryProfile, finalizeDraft })
+  editor.current = { configText, currentLibraryProfile, finalizeDraft }
 
   const report = (message: string, error = false) => {
     setStatusMessage(message)
@@ -64,8 +70,9 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
   const selectProfile = useCallback((profile: NamedProfile, discardPrevious = false) => {
     const previous = editor.current
     if (previous.currentLibraryProfile) {
+      const draft = previous.finalizeDraft?.() ?? previous.configText
       if (discardPrevious) drafts.current.delete(previous.currentLibraryProfile)
-      else if (previous.configText !== savedContents.current.get(previous.currentLibraryProfile)) drafts.current.set(previous.currentLibraryProfile, previous.configText)
+      else if (draft !== savedContents.current.get(previous.currentLibraryProfile)) drafts.current.set(previous.currentLibraryProfile, draft)
       else drafts.current.delete(previous.currentLibraryProfile)
     }
     resetPendingSensitivityChanges()
@@ -99,34 +106,45 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     const focus = () => { void refreshCleanEditor() }
     window.addEventListener('focus', focus)
     const unsubscribe = desktopBridge.onAppliedProfileChanged(profile => {
-      setAppliedProfileName(profile.name)
-      setRuntimeConfig(profile.content)
+      recordApplied(profile.name, profile.content)
       if (editor.current.currentLibraryProfile === profile.name) void refreshCleanEditor()
     })
     return () => { disposed = true; window.removeEventListener('focus', focus); unsubscribe() }
-  }, [selectProfile])
+  }, [selectProfile, recordApplied])
   // The library and the active profile have both answered once: Home can
   // tell a first run (nothing to edit) from a library still loading.
   const [libraryReady, setLibraryReady] = useState(false)
   useEffect(() => {
+    let disposed = false
     const request = selection.current
+    const revision = appliedRevision.current
     const listed = refreshLibraryProfiles().catch(() => [])
     const active = desktopBridge.getActiveProfile().then(profile => {
-      if (!profile) return
-      setAppliedProfileName(profile.name)
+      if (disposed || !profile || revision !== appliedRevision.current) return
       // The active profile is what the mapper was started with, so the state
       // button can say "✓ Applied" from launch rather than "Apply Wardogs".
-      setRuntimeConfig(current => current ?? profile.content)
+      setApplied({ name: profile.name, text: profile.content, revision })
       if (selection.current === request) selectProfile(profile)
     }).catch(() => {})
-    void Promise.all([listed, active]).then(() => setLibraryReady(true))
+    void Promise.all([listed, active]).then(() => { if (!disposed) setLibraryReady(true) })
+    return () => { disposed = true }
   }, [refreshLibraryProfiles, selectProfile])
+
+  const followAppliedProfile = useCallback(async (name: string, canFollow: () => boolean) => {
+    if (editor.current.currentLibraryProfile === name || !canFollow()) return
+    const request = ++selection.current
+    const profile = await desktopBridge.loadLibraryProfile(name).catch(() => null)
+    if (profile && request === selection.current && canFollow()) {
+      selectProfile({ ...profile, path: `profiles-library/${profile.name}.txt` })
+    }
+  }, [selectProfile])
 
   const handleLoadProfileFromLibrary = async (name: string, discardPrevious = false) => {
     const request = ++selection.current
     const profile = await desktopBridge.loadLibraryProfile(name)
     if (!profile) { report(t('messages.loadProfileFailed'), true); return null }
-    if (request === selection.current) selectProfile({ ...profile, path: `profiles-library/${profile.name}.txt` }, discardPrevious)
+    if (request !== selection.current) return null
+    selectProfile({ ...profile, path: `profiles-library/${profile.name}.txt` }, discardPrevious)
     return profile.content
   }
   const finishSave = (name: string | null, text: string, source: string) => {
@@ -161,8 +179,7 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
         (profileName ? `profiles-library/${profileName}.txt` : activeProfilePath)
       await desktopBridge.applyProfile(path, text)
       if (path) setActiveProfilePath(path)
-      setRuntimeConfig(text)
-      setAppliedProfileName(profileName)
+      recordApplied(profileName, text)
       if (!options?.quiet) report(t('messages.profileApplied', { profileName: profileName ?? t('app.profileSummary.unsavedProfile') }))
       return true
     } catch (error) {
@@ -184,14 +201,16 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     if (!created) { report(t('messages.createProfileFailed'), true); return null }
     let profile = created
     // The wizard's draft (console v2): header, the base it's built on, its game.
-    if (draft?.text) {
-      const text = serializeConfig(parseConfigText(ensureHeaderLines(draft.text)))
+    if (draft?.text || draft?.processName) {
+      let source = draft.text ?? created.content
+      if (draft.processName && !readGameMeta(source)) source = setGameMeta(source, { name: draft.processName, processName: draft.processName, exePath: draft.exePath })
+      const text = serializeConfig(parseConfigText(ensureHeaderLines(source)))
       const saved = await desktopBridge.saveLibraryProfile(created.name, text)
       if (!saved) { report(t('messages.createProfileFailed'), true); return null }
       profile = { ...created, content: text }
     }
     if (draft?.processName) {
-      const rule = await desktopBridge.saveAutoloadRule(draft.processName, profile.name, { exePath: draft.exePath, autoApply: draft.autoApply })
+      const rule = await associateNewConfiguration(draft.processName, profile.name, draft.exePath, draft.autoApply, draft.slot)
       if (!rule) report(t('messages.associateProfileFailed', { profileName: profile.name, game: `${draft.processName}.exe` }), true)
       window.dispatchEvent(new Event('jsm:associations-changed'))
     }
@@ -217,20 +236,22 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
       setCurrentLibraryProfile(result.name)
       setActiveProfilePath(result.path)
     }
-    if (appliedProfileName === name) setAppliedProfileName(result.name)
+    setApplied(previous => previous.name === name ? { ...previous, name: result.name } : previous)
     await refreshLibraryProfiles()
     report(t('messages.profileRenamed', { name: result.name }))
+    return result.name
   }
   const handleDeleteLibraryProfile = async (name: string) => {
     const result = await desktopBridge.deleteLibraryProfile(name)
-    if (!result.success) { report(t('messages.deleteProfileInUse'), true); return }
+    if (!result.success) { report(result.error || t('messages.deleteProfileFailed'), true); return }
     drafts.current.delete(name)
     savedContents.current.delete(name)
     const names = await refreshLibraryProfiles()
     if (name === editor.current.currentLibraryProfile) {
       // Do not preserve the deleted editor as a draft.
       editor.current.currentLibraryProfile = null
-      if (names[0]) await handleLoadProfileFromLibrary(names[0])
+      const next = applied.name && names.includes(applied.name) ? applied.name : names[0]
+      if (next) await handleLoadProfileFromLibrary(next)
       else { setCurrentLibraryProfile(null); setConfigText(''); setAppliedConfig(''); setActiveProfilePath('') }
     }
     // System States 17g: say where the file went, not just that it is gone.
@@ -340,7 +361,8 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
   }
   return {
     libraryProfiles, isLibraryLoading, libraryReady, editedLibraryNames, currentLibraryProfile, activeProfilePath,
-    appliedProfileName, runtimeConfig, refreshLibraryProfiles, applyConfig, saveConfig, handleLoadProfileFromLibrary,
+    appliedProfileName: applied.name, appliedRevision: applied.revision, runtimeConfig: applied.text,
+    refreshLibraryProfiles, applyConfig, saveConfig, handleLoadProfileFromLibrary, followAppliedProfile,
     handleLibraryProfileNameChange: (name: string, value: string) => setEditedLibraryNames(prev => ({ ...prev, [name]: value })),
     handleCreateProfile, handleRenameProfile, handleDeleteLibraryProfile, handleImportProfile, handleImportSteamLayout, handleCopyActiveProfile, handleSaveAsCopy,
   }

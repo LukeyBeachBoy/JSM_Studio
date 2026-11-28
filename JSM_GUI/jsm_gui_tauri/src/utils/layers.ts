@@ -247,7 +247,7 @@ function parseLayerEntries(text: string) {
   for (const line of defaultLayer(text).split(/\r?\n/)) {
     const overlay = line.match(/^\s*#\s*@overlay\s+(\S+)\s+(.*)$/i)
     if (overlay) { entries[`# @overlay ${overlay[1]}`] = overlay[2]; continue }
-    const match = line.match(/^\s*((?:#\s*@(label|icon|overlay)\s+)?[^=#]+?)\s*=\s*(.*)$/i)
+    const match = line.match(/^\s*((?:#\s*@(label|icon|overlay|gyro-curve)\s+)?[^=#]+?)\s*=\s*(.*)$/i)
     if (!match || (line.trimStart().startsWith('#') && !match[2])) continue
     entries[match[1].trim().replace(/\s*([,+])\s*/g, '$1')] = match[3].trim()
   }

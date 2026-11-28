@@ -73,7 +73,7 @@ export type ParsedConfig = {
 }
 
 /** `# @label RT1 = Reload`, `# @icon RT1 = lucide:refresh-cw`, `# @overlay ...` */
-const ANNOTATION = /^\s*#\s*@(label|icon|overlay|layer|controller|controller-pad)\b/i
+const ANNOTATION = /^\s*#\s*@(label|icon|overlay|layer|controller|controller-pad|gyro-curve)\b/i
 
 const SECTION_HEADERS: Record<SectionKey, string> = {
   gyro_behavior: '# Gyro Behavior',

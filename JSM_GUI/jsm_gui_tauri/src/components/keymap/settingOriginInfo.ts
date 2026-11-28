@@ -20,6 +20,7 @@ export type OriginInfo = {
   reset: (() => void) | null
   disabled: boolean
   editSource: (() => void) | null
+  layoutOptions: (() => void) | null
 }
 
 const has = (entries: Readonly<Record<string, string>>, key: string) => Object.prototype.hasOwnProperty.call(entries, key)
@@ -73,6 +74,8 @@ export function useSettingOriginInfo(setting?: string): OriginInfo | null {
     resetLabel: context.layer ? 'Use Default' : 'Use the base',
     reset: canReset && context.reset ? () => context.reset?.(setting) : null,
     disabled: Boolean(context.disabled),
+    layoutOptions: kind === 'inherited' && source === 'Shared game layout' && !context.layer && context.sourceTargets?.[setting] === '' && context.sharedLayoutOptions
+      ? () => context.sharedLayoutOptions?.(setting) : null,
     editSource: !own && !context.layer && context.editSource && context.sourceTargets && has(context.sourceTargets, setting)
       ? () => context.editSource?.(setting) : null,
   }

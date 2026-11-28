@@ -5,6 +5,7 @@ import { isQueuedGyroAction, type BindingCommand, type BindingCommandPatch, type
 import { getVirtualControllerOptions, toVirtualControllerToken, type VirtualControllerType } from '../../utils/virtualController'
 import { keyDisplayName } from '../../utils/keyNames'
 import { loadConfigBindingValue } from '../../utils/loadConfigBinding'
+import { AdvancedDisclosure } from '../AdvancedDisclosure'
 import { LayerUsageContext } from '../LayerBar'
 import { layerHue, layerSlot, visibleOverrideKeys, type LayerVerb } from '../../utils/layers'
 import { layerRemovalValue, parseLayerRemoval } from '../../utils/layerBinding'
@@ -454,7 +455,13 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
             </> })
           })}</div>}
           {!results && category === 'Mouse' && <div className="action-grid">{choices.Mouse.map(choice => choiceButton(choice))}</div>}
-          {!results && category === 'Keyboard' && <div className="action-keyboard">{[...MAIN_ROWS, ...NAV_ROWS.filter(row => row.length)].map((row, i) => <div className="action-key-row" key={i}>{row.map(keyButton)}</div>)}<details><summary>{t('pickers.extraFKeys', 'Extra F-keys')}</summary><p className="action-picker-note">{t('pickers.extraFKeysNote', 'F13–F24 are free for shortcuts no game uses.')}</p>{EXTENDED_FUNCTION_ROWS.map((row, i) => <div className="action-key-row" key={i}>{row.map(keyButton)}</div>)}</details></div>}
+          {!results && category === 'Keyboard' && <div className="action-keyboard">
+            {[...MAIN_ROWS, ...NAV_ROWS.filter(row => row.length)].map((row, i) => <div className="action-key-row" key={i}>{row.map(keyButton)}</div>)}
+            <AdvancedDisclosure label={t('pickers.extraFKeys', 'Extra F-keys')} defaultOpen={/^F(1[3-9]|2[0-4])$/.test(command.outputValue)}>
+              <p className="action-picker-note">{t('pickers.extraFKeysNote', 'F13–F24 are free for shortcuts no game uses.')}</p>
+              {EXTENDED_FUNCTION_ROWS.map((row, i) => <div className="action-key-row" key={i}>{row.map(keyButton)}</div>)}
+            </AdvancedDisclosure>
+          </div>}
           {!results && category === 'Numpad' && <div className="action-numpad">{NUMPAD_ROWS.map((row, i) => <div className="action-key-row" key={i}>{row.map(keyButton)}</div>)}</div>}
           {/* Volume, media and Print Screen are outputs like any other (1f). */}
           {!results && category === 'System' && <div className="action-grid action-grid--tiles">{choices.System.map(choice => choiceButton(choice, { className: 'action-choice action-tile', content: <><BindingIconArt value={choice.icon} size={20} /><span>{choice.label}</span></> }))}</div>}

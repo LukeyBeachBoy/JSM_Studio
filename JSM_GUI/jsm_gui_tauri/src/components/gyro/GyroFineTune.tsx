@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { SubPage, FineTune, stepGroup } from '../ui/console'
 import { isVirtualStickTarget } from '../../utils/virtualStickSettings'
-import type { GyroGroup, GyroSub } from '../../utils/gyroRoutes'
+import { aimResponse, type GyroGroup, type GyroSub } from '../../utils/gyroRoutes'
 import { useGyro, PadActions } from './GyroContext'
 import { useSpeedGroup, useSteadinessGroup, useDirectionGroup, useTiltGroup, useRumbleGroup } from './groups'
-import { SpeedAdvanced, type SpeedPart } from './SpeedAdvanced'
+import { useSensitivityAxes } from './SensitivityAxes'
+import { SpeedAdvanced } from './SpeedAdvanced'
 import { MatchFullTurn } from './MatchFullTurn'
 import { SteadinessAdvanced, type SteadinessPart } from './SteadinessAdvanced'
 import { DirectionAdvanced } from './DirectionAdvanced'
@@ -45,10 +46,12 @@ export function GyroFineTune({ open, onClose, trail, group, onGroup, initialSub,
   const replaceTop = (sub: GyroSub) => setStack(previous => [...previous.slice(0, -1), sub])
 
   const tiltHeld = gyro.held ? 'Tilt has its own mode shift (Tilt ▸ Mode shift).' : undefined
-  const groups = [useSpeedGroup(push), useSteadinessGroup(push), useDirectionGroup(push), useTiltGroup(push, tiltHeld, onTiltWhileHolding), useRumbleGroup()]
+  const rumble = useRumbleGroup(open && group === 'rumble' && stack.length === 0)
+  const axes = useSensitivityAxes()
+  const groups = [useSpeedGroup(push, axes), useSteadinessGroup(push), useDirectionGroup(push), useTiltGroup(push, tiltHeld, onTiltWhileHolding), rumble]
   const output = (gyro.get('GYRO_OUTPUT') ?? 'MOUSE').toUpperCase()
   const fineTrail = [...trail, 'Fine-tune']
-  const tryIt = gyro.callbacks.onTryIt
+  const tryIt = group === 'rumble' ? rumble.test : gyro.callbacks.onTryIt
   const labelOf = (id: string) => groups.find(item => item.id === id)?.label ?? ''
 
   const renderSub = (sub: GyroSub, index: number) => {
@@ -56,10 +59,10 @@ export function GyroFineTune({ open, onClose, trail, group, onGroup, initialSub,
     const subTrail = [...fineTrail, labelOf(group)]
     switch (sub.view) {
       case 'speed-advanced':
-        return <SpeedAdvanced key={index} open onClose={close} trail={[...fineTrail, 'Sensitivity']} part={(sub.part ?? 'speeds') as SpeedPart}
+        return <SpeedAdvanced axes={axes} key={index} open onClose={close} trail={[...fineTrail, aimResponse]} part={sub.part ?? 'speeds'}
           onPart={part => replaceTop({ view: 'speed-advanced', part })} onMatchTurn={() => push({ view: 'match-turn' })} />
       case 'match-turn':
-        return <MatchFullTurn key={index} open onClose={close} trail={[...fineTrail, 'Sensitivity']} />
+        return <MatchFullTurn key={index} open onClose={close} trail={[...fineTrail, aimResponse]} />
       case 'steadiness-advanced':
         return <SteadinessAdvanced key={index} open onClose={close} trail={[...fineTrail, 'Filters']} part={(sub.part ?? 'smoothing') as SteadinessPart}
           onPart={part => replaceTop({ view: 'steadiness-advanced', part })} />
@@ -80,7 +83,7 @@ export function GyroFineTune({ open, onClose, trail, group, onGroup, initialSub,
   return <>
     <SubPage open={open} onClose={onClose} trail={trail} title="Fine-tune" stepLabel="Group" backLabel={gyro.held ? 'Back' : 'Back to Gyro'}
       onStep={direction => onGroup(stepGroup(groups, group, direction) as GyroGroup)}
-      hints={tryIt ? [{ button: 'X', label: 'Try it' }] : undefined}
+      hints={tryIt ? [{ button: 'X', label: group === 'rumble' ? rumble.testLabel : 'Try it' }] : undefined}
       where={`${fineTrail.join(' · ')} · ${labelOf(group)}`}>
       {(() => {
         const page = (

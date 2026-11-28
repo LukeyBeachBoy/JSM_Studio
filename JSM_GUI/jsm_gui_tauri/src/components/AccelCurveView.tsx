@@ -245,7 +245,13 @@ export function AccelCurveView(props: AccelCurveViewProps) {
     : inherits
       ? { ...numbers(other), minSens: minOut, maxSens: maxOut, ownRange: { min: own.minThreshold, max: own.maxThreshold } }
       : { ...own, minSens: minOut, maxSens: maxOut }
-  const steadying = side === 'gyro' ? { cutoff: gyro.values.cutoffSpeed ?? 0, recovery: gyro.values.cutoffRecovery ?? 0, floor: gyro.values.steadyingFloorX ?? 0, enabled: (gyro.values.steadyingFloorX ?? 0) > 0 || (gyro.values.steadyingFloorY ?? 0) > 0 } : undefined
+  const steadyingOn = gyro.values.steadying !== 'OFF'
+  const steadying = side === 'gyro' ? {
+    cutoff: gyro.values.cutoffSpeed ?? 0,
+    recovery: steadyingOn ? gyro.values.cutoffRecovery ?? 0 : 0,
+    floor: gyro.values.steadyingFloorX ?? 0,
+    enabled: steadyingOn && ((gyro.values.steadyingFloorX ?? 0) > 0 || (gyro.values.steadyingFloorY ?? 0) > 0),
+  } : undefined
   params.steadying = steadying
   if (secondary && steadying) Object.assign(secondary, { steadying: { ...steadying, floor: gyro.values.steadyingFloorY ?? gyro.values.steadyingFloorX ?? 0 } })
   const curveType = params.curveType as AccelCurveType
@@ -253,7 +259,7 @@ export function AccelCurveView(props: AccelCurveViewProps) {
   // The speed axis ends a little past where the curve settles, on a round
   // number; "Full range" shows the whole span the rows allow.
   const floor = side === 'gyro' ? 20 : 400
-  const fitRaw = Math.max(floor, (steadying?.recovery ?? 0) * 1.25, accelCurveSettleSpeed(params) * 1.25, own.minThreshold * 1.5, (curveType === 'LINEAR' || inherits ? own.maxThreshold : 0) * 1.2)
+  const fitRaw = Math.max(floor, (steadying?.cutoff ?? 0) * 1.25, (steadying?.recovery ?? 0) * 1.25, accelCurveSettleSpeed(params) * 1.25, own.minThreshold * 1.5, (curveType === 'LINEAR' || inherits ? own.maxThreshold : 0) * 1.2)
   const xMax = niceCeil(range === 'wide' ? Math.max(fitRaw, model.wideRange) : fitRaw)
   const speedSnap = Math.max(side === 'gyro' ? 0.1 : 1, niceStep(xMax, 200))
   const outSnap = niceStep(Math.max(maxOut, minOut, 0.5), 100)

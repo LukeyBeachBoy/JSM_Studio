@@ -51,8 +51,8 @@ const expected = speed => {
       window.dispatchEvent(new CustomEvent('jsm:gyro-route', { detail: gyroRouteForKey('MAX_GYRO_THRESHOLD') }))
     })
     await top(page).locator('.curve-plot__curve').waitFor()
-    await top(page).locator('[data-steadying-summary]').filter({ hasText: /Steadying floor: 2× horizontal \/ 2× vertical/ }).waitFor()
-    await top(page).locator('[data-steadying-summary]').filter({ hasText: /Smooth S-shaped transition/ }).waitFor()
+    await top(page).locator('[data-steadying-summary]').filter({ hasText: /Starting sensitivity of 2× horizontal \/ 2× vertical/ }).waitFor()
+    await top(page).locator('[data-steadying-summary]').filter({ hasText: /Steadying ends at 5 °\/s/ }).waitFor()
     // Compare every rendered SVG point with an independent equation, not a redraw-only assertion.
     const readings = await top(page).locator('.curve-plot').evaluate(host => {
       const frame = host.querySelector('.curve-plot__frame')
@@ -79,7 +79,7 @@ const expected = speed => {
     // Drag bubble reports the editable curve value (5x), rather than the effective floor (2x).
     const handle = top(page).locator('.curve-plot__handle[data-handle="min"]')
     const box = await handle.boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down()
-    await top(page).locator('.curve-plot__bubble[data-tone="handle"]').getByText(/Curve minimum · 0.0 °\/s → 5×/).waitFor()
+    await top(page).locator('.curve-plot__bubble[data-tone="handle"]').getByText(/Slow-turn sensitivity · 0.0 °\/s → 5×/).waitFor()
     await page.mouse.up(); await page.mouse.move(0, 0)
     for (const theme of ['dark', 'light']) {
       await page.evaluate(async theme => {

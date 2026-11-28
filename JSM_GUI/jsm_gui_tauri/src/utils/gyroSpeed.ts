@@ -1,4 +1,5 @@
 import { removeKeymapEntry, updateKeymapEntry } from './keymap'
+import { isSteadyingOn } from './gyroSteadiness'
 import { readVirtualSetting } from './virtualStickSettings'
 import {
   GYRO_ACCEL_DEFAULTS,
@@ -73,9 +74,20 @@ export function readGyroSpeed(text: string, prefix = ''): GyroSpeedState {
   const minSens = readPair(text, 'MIN_GYRO_SENS', prefix)
   const maxSens = readPair(text, 'MAX_GYRO_SENS', prefix)
   const curveSet = CURVE_KEYS.some(key => readVirtualSetting(text, key, prefix) !== undefined)
-  const mode: 'static' | 'accel' = gyroSens ? 'static' : curveSet ? 'accel' : 'static'
-  const min: Pair = minSens ?? [GYRO_OUTPUT_DEFAULTS.minSens, GYRO_OUTPUT_DEFAULTS.minSens]
-  const max: Pair = maxSens ?? [GYRO_OUTPUT_DEFAULTS.maxSens, GYRO_OUTPUT_DEFAULTS.maxSens]
+  // GYRO_SENS sets both endpoints. A layer or controller can override either
+  // endpoint later without being able to remove the inherited GYRO_SENS line.
+  let minAfterStatic = false, maxAfterStatic = false
+  if (gyroSens && (minSens || maxSens)) {
+    for (const match of text.matchAll(/^\s*([^#=\s]+)\s*=/gm)) {
+      const key = match[1].toUpperCase()
+      if (key === prefix + 'GYRO_SENS') { minAfterStatic = false; maxAfterStatic = false }
+      if (key === prefix + 'MIN_GYRO_SENS') minAfterStatic = true
+      if (key === prefix + 'MAX_GYRO_SENS') maxAfterStatic = true
+    }
+  }
+  const mode: 'static' | 'accel' = gyroSens && !minAfterStatic && !maxAfterStatic ? 'static' : curveSet ? 'accel' : 'static'
+  const min: Pair = (minAfterStatic ? minSens : gyroSens ?? minSens) ?? [GYRO_OUTPUT_DEFAULTS.minSens, GYRO_OUTPUT_DEFAULTS.minSens]
+  const max: Pair = (maxAfterStatic ? maxSens : gyroSens ?? maxSens) ?? [GYRO_OUTPUT_DEFAULTS.maxSens, GYRO_OUTPUT_DEFAULTS.maxSens]
   const staticPair: Pair = gyroSens ?? maxSens ?? [1, 1]
   const base = mode === 'static' ? staticPair[0] : min[0]
   const baseY = mode === 'static' ? staticPair[1] : min[1]
@@ -86,6 +98,21 @@ export function readGyroSpeed(text: string, prefix = ''): GyroSpeedState {
     maxThreshold: readNumber(text, 'MAX_GYRO_THRESHOLD', GYRO_OUTPUT_DEFAULTS.maxThreshold, prefix),
     curve: normalizeAccelCurveType(readVirtualSetting(text, 'ACCEL_CURVE', prefix)),
   }
+}
+
+export function sensitivityCaption(speed: GyroSpeedState) {
+  const example = 'At 2×, a 10° controller turn moves a calibrated camera 20°.'
+  return speed.mode === 'static'
+    ? `${example} Steadying can reduce this within your chosen speed range.`
+    : speed.base > 0 ? `${example} This sets slow-turn sensitivity and scales fast-turn sensitivity with it.`
+    : `${example} Raise this from zero to set slow-turn sensitivity.`
+}
+
+export function upperTurnSpeedLabel(curve: string, borrowed: boolean) {
+  if (borrowed) return 'End of borrowed speed range'
+  if (curve === 'QUADRATIC' || curve === 'JUMP') return 'Speed above acceleration start'
+  if (curve === 'LINEAR') return 'Fast-turn sensitivity reached at'
+  return 'Upper speed for curve sharing'
 }
 
 /** The curve the mapper evaluates for left/right (or up/down), with its shape. */
@@ -129,12 +156,13 @@ export function effectiveGyroCurveParams(text: string, rootText = text, axis: 'x
       ownRange: { min: speed.minThreshold, max: speed.maxThreshold },
     }
   }
+  const steadyingOn = isSteadyingOn(text)
   const floor = readPair(text, 'GYRO_STEADYING_FLOOR') ?? [0, 0]
   return { ...params, steadying: {
     cutoff: readNumber(text, 'GYRO_CUTOFF_SPEED', 0),
-    recovery: readNumber(text, 'GYRO_CUTOFF_RECOVERY', 0),
+    recovery: steadyingOn ? readNumber(text, 'GYRO_CUTOFF_RECOVERY', 0) : 0,
     floor: floor[axis === 'x' ? 0 : 1],
-    enabled: floor.some(value => value > 0),
+    enabled: steadyingOn && floor.some(value => value > 0),
   } }
 }
 
@@ -155,7 +183,21 @@ export function writeTurnSpeed(text: string, value: number, prefix = '', readTex
   return writePair(text, 'MIN_GYRO_SENS', [value, value], prefix)
 }
 
-/** Up/down speeds follow left/right (the "Separate up/down speeds" toggle off). */
+/** Scale one axis and its fast endpoint while editing separate sensitivities. */
+export function writeAxisTurnSpeed(text: string, value: number, axis: 0 | 1, readText: string) {
+  const state = readGyroSpeed(readText)
+  const low: Pair = state.mode === 'static' ? [state.base, state.baseY] : [...state.min]
+  const before = low[axis]
+  low[axis] = value
+  if (state.mode === 'static') return writePair(text, 'GYRO_SENS', low)
+  const next = writePair(text, 'MIN_GYRO_SENS', low)
+  if (before <= 0) return next
+  const high: Pair = [...state.max]
+  high[axis] *= value / before
+  return writePair(next, 'MAX_GYRO_SENS', high)
+}
+
+/** Link the active sensitivity endpoints to their horizontal values. */
 export function joinVerticalSpeeds(text: string, prefix = '', readText = text) {
   const state = readGyroSpeed(readText, prefix)
   if (state.mode === 'static') return writePair(text, 'GYRO_SENS', [state.base, state.base], prefix)
@@ -188,6 +230,51 @@ export function detectSpeedUp(text: string, prefix = ''): SpeedUpPreset | 'custo
 }
 
 const removeAll = (text: string, keys: readonly string[], prefix: string) => keys.reduce((next, key) => removeKeymapEntry(next, prefix + key), text)
+
+// This comment travels with the profile. While Custom is selected the ordinary
+// mapper assignments are the source of truth. Park just those assignments when
+// leaving Custom, so other settings can still be edited while trying a preset.
+export const customCurveKey = (held: string | null) => `# @gyro-curve ${held ?? 'DEFAULT'}`
+const speedKeys = ['GYRO_SENS', ...CURVE_KEYS]
+const isSpeedLine = (line: unknown): line is string =>
+  typeof line === 'string' && !/[\r\n]/.test(line) && speedKeys.includes(line.match(/^\s*(\w+)\s*=/)?.[1].toUpperCase() ?? '')
+
+function restoreCustomCurve(text: string, saved: string | undefined) {
+  if (!saved) return text
+  try {
+    const lines: unknown = JSON.parse(saved)
+    if (Array.isArray(lines) && lines.every(isSpeedLine)) {
+      return [...text.split(/\r?\n/).filter(line => !isSpeedLine(line)), ...lines].join('\n')
+    }
+  } catch { /* A malformed backup leaves the current curve available to edit. */ }
+  return text
+}
+
+export function selectedSpeedUp(text: string, held: string | null) {
+  return readVirtualSetting(text, customCurveKey(held)) === 'active' ? 'custom' : detectSpeedUp(text)
+}
+
+export function selectSpeedUp(text: string, choice: SpeedUpPreset | 'custom', effective: string, held: string | null) {
+  const key = customCurveKey(held)
+  const current = selectedSpeedUp(effective, held)
+  if (choice === current) return text
+  if (choice === 'custom') {
+    const next = restoreCustomCurve(text, readVirtualSetting(effective, key))
+    return updateKeymapEntry(next, key, ['active'])
+  }
+  let next = text
+  if (current === 'custom') {
+    const lines = text.split(/\r?\n/).filter(isSpeedLine)
+    next = updateKeymapEntry(next, key, [JSON.stringify(lines).replace(/#/g, '\\u0023')])
+  }
+  next = applySpeedUp(next, choice, '', effective)
+  // An inherited nonlinear shape would otherwise come back as soon as its
+  // override is removed. Both built-in acceleration curves are linear.
+  if (choice !== 'off' && readVirtualSetting(effective, 'ACCEL_CURVE') !== undefined) {
+    next = updateKeymapEntry(next, 'ACCEL_CURVE', ['LINEAR'])
+  }
+  return next
+}
 
 /** Off goes back to one speed (GYRO_SENS) at the turn speed; Gentle / Strong write a linear curve from it. */
 export function applySpeedUp(text: string, preset: SpeedUpPreset, prefix = '', readText = text) {
@@ -228,7 +315,7 @@ export function setCurveType(text: string, type: AccelCurveType | 'OFF', prefix 
 }
 
 export const CURVE_WORDS: Record<AccelCurveType | 'OFF', string> = {
-  OFF: 'One speed at every turn speed',
+  OFF: 'Constant sensitivity before steadying',
   LINEAR: 'Rises evenly from the slow point to the fast point',
   NATURAL: 'Rises quickly, then levels off',
   POWER: 'Eases in along a power law',

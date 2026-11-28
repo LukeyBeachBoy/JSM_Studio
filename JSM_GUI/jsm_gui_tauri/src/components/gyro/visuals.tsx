@@ -209,20 +209,18 @@ export function RotationDiagram({ turn, tilt, lean, live }: { turn: string; tilt
 
 /** Rumble: a dial notched every `interval` degrees, the needle at how far you have turned. */
 export function RumbleDial({ interval, turned, off, label }: { interval: number; turned: number; off: boolean; label: string }) {
-  const cx = 210, cy = 200, r = 150
-  const span = 240
-  const step = Math.max(1, interval)
-  const notches = Math.min(72, Math.floor(span / step))
-  const needle = ((turned % span) + span) % span
-  const at = (deg: number, radius: number) => { const a = ((-210 + deg) * Math.PI) / 180; return [cx + radius * Math.cos(a), cy + radius * Math.sin(a)] }
-  const [nx, ny] = at(needle, r - 18)
+  const cx = 155, cy = 130, r = 109
+  const intervalDegrees = Math.max(0.1, interval)
+  const step = intervalDegrees * Math.max(1, Math.ceil(360 / (72 * intervalDegrees)))
+  const at = (deg: number, radius: number) => { const a = ((deg - 90) * Math.PI) / 180; return [cx + radius * Math.cos(a), cy + radius * Math.sin(a)] }
+  const [nx, ny] = at(turned % 360, r - 14)
   return <svg className={styles.graph} viewBox="0 0 420 260" role="img" aria-label={label}>
-    <path className={styles.dialTrack} d={`M${at(0, r).join(' ')} A${r} ${r} 0 1 1 ${at(span, r).join(' ')}`} />
-    {Array.from({ length: notches + 1 }, (_, i) => { const [x1, y1] = at(i * step, r - 8); const [x2, y2] = at(i * step, r + 8); return <path key={i} className={off ? styles.alt : styles.notch} d={`M${x1} ${y1} L${x2} ${y2}`} /> })}
+    <circle className={styles.dialTrack} cx={cx} cy={cy} r={r} />
+    {Array.from({ length: Math.ceil(360 / step) }, (_, i) => { const [x1, y1] = at(i * step, r - 6); const [x2, y2] = at(i * step, r + 6); return <path key={i} className={off ? styles.alt : styles.notch} d={`M${x1} ${y1} L${x2} ${y2}`} /> })}
     <path className={styles.needle} d={`M${cx} ${cy} L${nx} ${ny}`} />
     <circle className={styles.hub} cx={cx} cy={cy} r={10} />
-    <text className={styles.dialValue} x={cx + 60} y={cy - 10}>{fmt(interval)}°</text>
-    <text className={styles.markLabel} x={cx + 60} y={cy + 12}>between clicks</text>
+    <text className={styles.dialValue} x={290} y={cy - 4}>{fmt(interval)}°</text>
+    <text className={styles.markLabel} x={290} y={cy + 18}>between clicks</text>
   </svg>
 }
 

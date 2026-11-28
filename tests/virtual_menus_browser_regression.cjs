@@ -1,3 +1,4 @@
+const { adjustField } = require('./adjust_field_helper.cjs')
 // Menus (console v2, MenuEditor + MenuEditorMore). Isolated renderer: the mocks
 // never reach a controller or the mapper. Proves on the new screens what the
 // old editor did: start from nothing (now the Kit's templates), name a menu,
@@ -85,9 +86,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     // Shape and count: Grid keeps its columns stepper; fewer slices drops the last ones.
     await menusPage.getByRole('radio', { name: /Grid/ }).click()
     const slices = menusPage.getByRole('slider', { name: 'Zones', exact: true })
-    await slices.focus(); await page.keyboard.press('ArrowLeft')
+    await adjustField(slices, 'ArrowLeft')
     const columns = menusPage.getByRole('slider', { name: 'Columns', exact: true })
-    await columns.focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft')
+    await adjustField(columns, 'ArrowLeft', 2)
     text = await save()
     assert.match(catalog(text), /^DEFINE menu1 TOUCH 7 5 0\.2$/m)
 
@@ -107,7 +108,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await capture.waitFor({ state: 'detached' })
     const picks = details.getByRole('listbox', { name: 'When it picks' })
     assert.equal(await details.getByRole('button', { name: /^Confirm button/ }).count(), 0, 'no confirm row until it picks on a press')
-    await picks.focus(); await page.keyboard.press('ArrowRight')
+    await adjustField(picks, 'ArrowRight')
     assert.match(await picks.innerText(), /On a press/)
     assert.equal(await details.getByRole('button', { name: /^Confirm button/ }).count(), 1, 'confirm applies when it picks on a press')
     text = await save()

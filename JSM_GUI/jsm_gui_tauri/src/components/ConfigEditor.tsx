@@ -11,8 +11,9 @@ type ConfigEditorProps = {
   onChange: (value: string) => void
   onApply: () => void
   onCancel: () => void
-  /** Select this line and bring it into view; the nonce repeats a jump to the same line. */
-  focusLine?: { line: number; nonce: number } | null
+  readOnly?: boolean
+  /** Select the record, or its value when linked from Review. */
+  focusLine?: { line: number; nonce: number; valueKey?: string } | null
 }
 
 export function ConfigEditor({
@@ -24,7 +25,7 @@ export function ConfigEditor({
   onChange,
   onApply,
   onCancel,
-  focusLine,
+  focusLine, readOnly,
 }: ConfigEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   useEffect(() => {
@@ -34,7 +35,21 @@ export function ConfigEditor({
     const index = Math.min(Math.max(0, focusLine.line - 1), Math.max(0, lines.length - 1))
     const start = lines.slice(0, index).reduce((total, text) => total + text.length + 1, 0)
     textarea.focus()
-    textarea.setSelectionRange(start, start + (lines[index]?.length ?? 0))
+    const line = lines[index] ?? ''
+    let selectionStart = 0, selectionEnd = line.length
+    if (focusLine.valueKey) {
+      const quotedKey = JSON.stringify(focusLine.valueKey)
+      const property = line.indexOf(quotedKey)
+      const entry = property >= 0 ? line.slice(property + quotedKey.length).match(/^\s*:\s*("(?:\\.|[^"\\])*"|true|false)/) : null
+      if (entry) {
+        selectionEnd = property + quotedKey.length + entry[0].length
+        selectionStart = selectionEnd - entry[1].length
+      } else {
+        const assignment = line.match(/^.*?=\s*/)
+        if (assignment) selectionStart = assignment[0].length
+      }
+    }
+    textarea.setSelectionRange(start + selectionStart, start + selectionEnd)
     const lineHeight = parseFloat(getComputedStyle(textarea).lineHeight) || 20
     textarea.scrollTop = Math.max(0, index * lineHeight - textarea.clientHeight / 3)
   }, [focusLine])
@@ -42,9 +57,9 @@ export function ConfigEditor({
     <section className={`${styles.configPanel} config-panel`}>
       <label>
         {label}
-        <textarea ref={textareaRef} value={value} onChange={(e) => onChange(e.target.value)} rows={12} disabled={disabled} />
+        <textarea ref={textareaRef} value={value} onChange={(e) => onChange(e.target.value)} rows={12} readOnly={readOnly} disabled={disabled} />
       </label>
-      <SectionActions
+      {!readOnly && <SectionActions
         standalone
         className={`${styles.configActions} config-actions`}
         hasPendingChanges={hasPendingChanges}
@@ -52,7 +67,7 @@ export function ConfigEditor({
         onApply={onApply}
         onCancel={onCancel}
         applyDisabled={disabled}
-      />
+      />}
     </section>
   )
 }

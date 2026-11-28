@@ -3,7 +3,7 @@ import { ModeCards, OpenRow, ValueRow } from '../ui/console'
 import { AddModeshiftSheet } from '../keymap/AddModeshiftSheet'
 import { SettingOrigin } from '../SettingOrigin'
 import { parseGyroActivation, writeGyroActivation, gyroConditions, type GyroActivationMode } from '../../utils/gyroActivation'
-import { readGyroSpeed, writeTurnSpeed } from '../../utils/gyroSpeed'
+import { readGyroSpeed, sensitivityCaption, writeTurnSpeed } from '../../utils/gyroSpeed'
 import { gyroDeflectionEnabled } from '../../utils/gyroDeflectionSettings'
 import { isVirtualStickTarget } from '../../utils/virtualStickSettings'
 import { useGyro } from './GyroContext'
@@ -124,17 +124,17 @@ export function GyroFront({ onFineTune, onWhenOn, onCalibrate, onMatchTurn }: Pr
             hints={`A:${combined ? 'Open' : 'Change button'};${stepHints}`} data={{ 'data-hold-button': '' }} onOpen={pickHold} disabled={gyro.locked} />}
           <ValueRow hero label="Real-world sensitivity (RWS)" setting={speed.mode === 'static' ? 'GYRO_SENS' : 'MIN_GYRO_SENS'} value={Number(speed.base.toFixed(2))} min={0} max={30} step={0.1} fineStep={0.01}
             format={value => `${Number(value.toFixed(2))}×`} disabled={speedReason ?? gyro.locked}
-            caption="Real-world sensitivity is camera rotation ÷ controller rotation. With matching game calibration, 4× maps a 90° controller turn to a 360° camera turn."
+            caption={sensitivityCaption(speed)}
             onChange={value => gyro.setText(previous => writeTurnSpeed(previous, value, '', gyro.text))}
             onReset={() => gyro.setText(previous => writeTurnSpeed(previous, 1, '', gyro.text))}
             onX={tryIt ? { label: 'Try it in Test', run: tryIt } : undefined} extraHints={stepHints}
             data={{ 'data-setting': 'GYRO_SENS' }} />
           <OpenRow label="Recalibrate gyro" hint={`Correct sensor drift · set it down for ${gyro.num('GYRO_CALIBRATION_TIME', 5)}\u00a0s`} value="Run" onOpen={onCalibrate} hints={`A:Run;${stepHints}`} />
-          <OpenRow label="Real-world calibration" hint="Calibrate mouse output so RWS matches camera rotation" onOpen={onMatchTurn}
+          <OpenRow label="Real-world calibration" hint="Measure a full turn in your game to match camera movement to your gyro sensitivity." onOpen={onMatchTurn}
             value={gyro.get('REAL_WORLD_CALIBRATION') ? 'Configured' : undefined}
             disabled={output !== 'MOUSE' ? 'Only while gyro sends the mouse: a stick’s speed is its game turn rate (Fine-tune ▸ Direction ▸ Stick settings).' : undefined}
             hints={`A:Start;${stepHints}`} />
-          <OpenRow label="Fine-tune" hint="Sensitivity, acceleration, filters, gyro space, tilt and rumble" onOpen={onFineTune} hints={`A:Open;${stepHints}`} data={{ 'data-gyro-fine-tune': '' }} />
+          <OpenRow label="Fine-tune" hint="Sensitivity, acceleration, steadying, filters, direction, tilt and rumble" onOpen={onFineTune} hints={`A:Open;${stepHints}`} data={{ 'data-gyro-fine-tune': '' }} />
         </div>
       </div>
 

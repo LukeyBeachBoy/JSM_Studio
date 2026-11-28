@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { desktopBridge, type ConfigSlots, type ConfigSlot, type SlotHotkey } from '../platform/desktopBridge'
 import type { TelemetryDevice } from '../hooks/useTelemetry'
-import { useSlots, updateSlots } from '../hooks/useSlots'
+import { slotLabel, useSlots, updateSlots } from '../hooks/useSlots'
 import { showToast } from '../utils/toast'
 import { requestValueEntry } from '../nav/textEntry'
 import { controllerModelKey, controllerLayoutModels, controllerVariantLabel, controllerLayoutDevice } from '../utils/controllerLayouts'
@@ -15,7 +15,7 @@ import { HoldInputPicker } from './HoldInputPicker'
 import styles from './Slots.module.css'
 
 const hotkeyText = (hotkey: SlotHotkey) => hotkey.buttons.map(button => button === 'MOUSE_BACK' ? 'Mouse Back' : button === 'MOUSE_FORWARD' ? 'Mouse Forward' : inputDisplayName(button, hotkey.controllerModel?.startsWith('type-24') ? 'steam' : 'generic')).join(' + ') || 'No hotkey'
-const slotLabel = (slot: ConfigSlot) => slot.name.trim().toLowerCase() === `slot ${slot.id}` ? `Slot ${slot.id}` : `Slot ${slot.id} · ${slot.name}`
+
 const hotkeysOf = (slot: ConfigSlot): SlotHotkey[] => [slot, ...(slot.additionalHotkeys ?? [])]
 const controllerName = (model: string | null) => model ? controllerVariantLabel(controllerLayoutDevice(model)) : 'Any controller'
 const slotHotkeyText = (slot: ConfigSlot) => {
@@ -95,15 +95,20 @@ export function SlotsPage({ devices, currentName }: { devices?: TelemetryDevice[
   }
   if (!config) return <p>Reading slots…</p>
   const edited = config.slots.find(slot => slot.id === editing)
+  const setupReason = !currentName ? 'Open a game configuration to assign to the Gaming slot.'
+    : !profiles.includes('Desktop') ? 'Create a configuration named Desktop to use this shortcut.' : undefined
   return <div className={styles.page} data-slots-page>
     <SwitchRow label="Configuration slots" hint="Keep several configurations ready and switch between them globally." on={config.enabled} pending={busy} onChange={enabled => void commit({ ...config, enabled })} />
-    <SwitchRow label="Show slot-change confirmation" hint="Briefly show the selected slot and configuration in the bottom-right corner of the screen." on={config.showNotifications !== false} pending={busy} onChange={showNotifications => void commit({ ...config, showNotifications })} />
-    {!config.enabled && <button type="button" className="button button--primary" disabled={busy || !currentName || !profiles.includes('Desktop')} onClick={() => {
-      const model = controllerModelKey(devices?.find(device => device.type === 25) ?? devices?.[0]) || null
-      void commit({ ...config, enabled: true, activeSlot: 1, slots: config.slots.map(slot => slot.id === 1
-        ? { ...slot, name: 'Gaming', profileName: currentName ?? null, buttons: ['MOUSE_BACK', 'UP'], controllerModel: model }
-        : slot.id === 2 ? { ...slot, name: 'Desktop', profileName: 'Desktop', buttons: ['MOUSE_BACK', 'DOWN'], controllerModel: model } : slot) })
-    }}>Set up Gaming + Desktop · Mouse Back + Up / Down</button>}
+    <SwitchRow label="Show slot-change confirmation" hint="Show a toast when you switch slots or a game loads a different configuration into a slot." on={config.showNotifications !== false} pending={busy} onChange={showNotifications => void commit({ ...config, showNotifications })} />
+    {!config.enabled && <div className={styles.setup}>
+      <button type="button" className="button button--primary" disabled={busy || Boolean(setupReason)} aria-describedby={setupReason ? 'slots-setup-reason' : undefined} onClick={() => {
+        const model = controllerModelKey(devices?.find(device => device.type === 25) ?? devices?.[0]) || null
+        void commit({ ...config, enabled: true, activeSlot: 1, slots: config.slots.map(slot => slot.id === 1
+          ? { ...slot, name: 'Gaming', profileName: currentName ?? null, buttons: ['MOUSE_BACK', 'UP'], controllerModel: model }
+          : slot.id === 2 ? { ...slot, name: 'Desktop', profileName: 'Desktop', buttons: ['MOUSE_BACK', 'DOWN'], controllerModel: model } : slot) })
+      }}>Set up Gaming + Desktop · Mouse Back + Up / Down</button>
+      {setupReason && <p id="slots-setup-reason" className={styles.note}>{setupReason}</p>}
+    </div>}
     <div className={styles.cards}>
       {config.slots.map(slot => <section className={styles.card} key={slot.id} data-slot-card={slot.id} data-active={config.enabled && config.activeSlot === slot.id}>
         <h2>{slotLabel(slot)}{config.enabled && config.activeSlot === slot.id ? ' · active' : ''}</h2>
@@ -122,7 +127,7 @@ export function SlotsPage({ devices, currentName }: { devices?: TelemetryDevice[
     </div>
     <details className={styles.explanation}><summary>How hotkeys and automatic switching work</summary>
     <p className={styles.note}>A hotkey fires once when all its inputs are held. Press them in any order and take as long as you need. Holding just the first input keeps its normal bindings and Hold to swap available.</p>
-    <p className={styles.note}>Each controller can have its own hotkey for the same slot. Choose a controller below, then choose its inputs. Your other controllers’ hotkeys stay saved.</p>
+    <p className={styles.note}>Each controller can have its own hotkey for the same slot. Choose a hotkey controller in the slot, then select Choose hotkey to set its inputs. Your other controllers’ hotkeys stay saved.</p>
     <p className={styles.note}>Auto-apply updates its chosen slot. It switches the live configuration only when that slot is active. Other slots keep their configurations, so Desktop stays available and Gaming remembers the last game.</p>
     </details>
     <p className={styles.note}>Hold to swap can share a slot hotkey’s first input. For example, hold Quick Access for your tools, then add D-pad Up or Down to switch slots. The full slot hotkey takes priority.</p>

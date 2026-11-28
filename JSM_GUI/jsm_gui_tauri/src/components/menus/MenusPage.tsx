@@ -20,7 +20,8 @@ import { BindingSheetBody } from '../keymap/binding/BindingSheet'
 import { Sheet } from '../ui/Sheet'
 import { ModeCards, OpenRow, SubPage, ValueRow } from '../ui/console'
 import { Icon, type IconName } from '../icons/Icon'
-import { MoreChip } from '../modes/MoreChip'
+import { Menu } from '../ui/Menu'
+import chipStyles from '../modes/MoreChip.module.css'
 import { MenuDetails } from './MenuDetails'
 import { MenuPositionPage } from './MenuPositionPage'
 import { menuSlotApi } from './menuSlotApi'
@@ -48,6 +49,8 @@ export const MENU_TEMPLATES: Template[] = [
 ]
 
 type Props = {
+  review?: import('../../utils/configChanges').ConfigChange | null
+  onReviewOpened?: () => void
   /** Default, as the menus read it (imports resolved). */
   text: string
   /** Writes Default, whichever mode is being edited (D16). */
@@ -63,7 +66,7 @@ type Props = {
   showReason?: string | null
 }
 
-export function MenusPage({ text, setText, configName, deviceType, sample, initialMenuId, layers = [], onShowInGame, showReason }: Props) {
+export function MenusPage({ text, setText, configName, deviceType, sample, initialMenuId, review, onReviewOpened, layers = [], onShowInGame, showReason }: Props) {
   const { t } = useTranslation()
   const family = controllerVisualFamily(deviceType)
   const catalog = useMemo(() => readVirtualMenus(text), [text])
@@ -72,7 +75,8 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
   const [slot, setSlot] = useState(0)
   const [editProblem, setEditProblem] = useState<string | null>(null)
   const [sheet, setSheet] = useState<null | 'action' | 'name' | 'icon' | 'center'>(null)
-  const [details, setDetails] = useState<null | 'opened' | 'more'>(null)
+  const [details, setDetails] = useState<null | 'opened' | 'more' | 'delete'>(null)
+  const [actionsFor, setActionsFor] = useState<string | null>(null)
   const [positioning, setPositioning] = useState<null | 'one' | 'all'>(null)
   const [creating, setCreating] = useState(false)
   const preview = useRef<HTMLDivElement>(null)
@@ -90,7 +94,9 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
   const output = analyzeVirtualControllerConfig(text)
   const openers = useMemo(() => menuOpeners(text, layers), [text, layers])
   const live = sample?.devices?.flatMap(device => device.status?.virtualMenus ?? []).find(state => state.id === menu?.id && state.open)
-  const telemetryKnown = !!sample?.devices?.some(device => device.status?.virtualMenus !== undefined)
+  const highlighted = live?.selected ?? slotIndex
+  const highlightedCentre = centre && highlighted === menu?.actions.length
+  const highlightedAction = highlightedCentre ? menu?.centerAction : menu?.actions[highlighted]
 
   const update = (next: VirtualMenu[]) => {
     const problem = virtualMenuProblem(next)
@@ -104,6 +110,17 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
   const setCount = (count: number) => { if (menu) change({ columns: Math.min(menu.columns, count), actions: Array.from({ length: count }, (_, index) => menu.actions[index] ?? { binding: 'NONE', label: '', icon: '' }) }) }
   const setType = (type: MenuType) => { if (menu && type !== menu.type) change({ type, actions: type === 'RADIAL' && menu.actions.length === 1 ? [...menu.actions, { binding: 'NONE', label: '', icon: '' }] : menu.actions }) }
   const enableOutput = () => setText(previous => previous + '\nVIRTUAL_CONTROLLER = XBOX\n')
+
+  useEffect(() => {
+    if (!review || menu?.id !== review.menuId || !menu) return
+    const field = review.menuField ?? 'menu'
+    setDetails(field === 'opened' ? 'opened' : ['name', 'deadzone'].includes(field) ? 'more' : null)
+    setPositioning(field === 'position' ? 'one' : null)
+    setSheet(null)
+    if (field.startsWith('slot:')) setSlot(Number(field.slice(5)))
+    if (field === 'center') setSlot(menu.actions.length)
+    onReviewOpened?.()
+  }, [review, menu?.id])
 
   const create = (template: Template) => {
     if (catalog.problem || catalog.menus.length >= MAX_MENUS) return
@@ -184,7 +201,7 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
       if (button === 'Y' && target?.closest('[data-menu-preview]')) { event.preventDefault(); setSheet('name') }
       else if (button === 'Y' && target?.closest('[data-menu-id]')) {
         const found = catalog.menus.find(item => item.id === target.closest<HTMLElement>('[data-menu-id]')?.dataset.menuId)
-        if (found) { event.preventDefault(); renameMenu(found) }
+        if (found) { event.preventDefault(); setActionsFor(found.id) }
       }
       else if (button === 'X' && menu && onShowInGame && !showReason) { event.preventDefault(); onShowInGame(menu.id) }
     }
@@ -237,11 +254,7 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
   // The empty state (Kit: "Empty state · Menus tab, nothing made yet").
   if (!catalog.menus.length && !catalog.problem) return (
     <div className={styles.page} data-virtual-menus-page="" data-empty="">
-      <section className={styles.emptyState} aria-label="Start a menu">
-        <p>Virtual menus are reusable wheels, grids and strips opened by a button or attached to an input. Trackpad “Zones you bind” belong to the pad and are edited on Trackpads; their on-screen overlay is separate.</p>
-        <p>Hold a button, point at what you want, let go. Good for weapons, emotes and build items. Start from a shape:</p>
-        <TemplateCards onPick={create} deviceType={deviceType} />
-      </section>
+      <TemplateCards onPick={create} deviceType={deviceType} />
       {editProblem && <p role="alert" className={styles.alert}>{editProblem}</p>}
     </div>
   )
@@ -256,14 +269,23 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
           const openedIn = (openers.get(item.id) ?? []).find(opener => opener.layer)
           const attachment = item.attachments[0]
           return <div key={item.id} className="more-host" style={{ position: 'relative' }}><button type="button" className={styles.railItem} data-menu-id={item.id} aria-current={menu?.id === item.id ? 'true' : undefined}
-            data-hints={`A:Edit;Y:Rename;${showHint}LT/RT:Menu;B:Back`} data-caption={`${item.name} · ${behaviourSentence(item, deviceType)}`}
-            onClick={() => { setSelected(item.id); requestAnimationFrame(() => preview.current?.focus()) }} onFocus={() => setSelected(item.id)}>
+            data-hints={`A:Edit;Y:Menu actions;${showHint}LT/RT:Menu;B:Back`} data-caption={`${item.name} · ${behaviourSentence(item, deviceType)}`}
+            onClick={() => { setSelected(item.id); requestAnimationFrame(() => preview.current?.focus()) }} onFocus={() => setSelected(item.id)}
+            onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setActionsFor(item.id) }}>
             <b>{item.name}</b>
             <span>
               {openedIn && <><span className={styles.modeTag} style={{ '--mode-hue': hue(openedIn) } as CSSProperties} aria-hidden="true" />{openedIn.layer!.name} · </>}
               {openedIn ? sourceName(attachment).toLowerCase() : sourceName(attachment)} · {openedIn ? item.actions.length : unitOf(item.type, item.actions.length)}
             </span>
-          </button><MoreChip label={`Rename ${item.name}`} /></div>
+          </button>
+            <Menu open={actionsFor === item.id} onOpenChange={open => setActionsFor(open ? item.id : null)}
+              ariaLabel={`Actions for ${item.name}`} width={240} trigger={<button type="button" className={chipStyles.chip}>⋯</button>}
+              items={[
+                ...(onShowInGame ? [{ label: 'Show in game', disabled: !!showReason, onSelect: () => onShowInGame(item.id) }] : []),
+                { label: 'Rename', onSelect: () => renameMenu(item) },
+                { label: 'Delete…', icon: <Icon name="remove" size={16} />, onSelect: () => { setSelected(item.id); setDetails('delete') } },
+              ]} />
+          </div>
         })}
         <button type="button" className={`${styles.railItem} ${styles.newMenu}`} aria-disabled={catalog.menus.length >= MAX_MENUS || !!catalog.problem ? 'true' : undefined}
           data-reason={catalog.menus.length >= MAX_MENUS ? 'A configuration holds up to 16 menus' : catalog.problem ? 'Fix the menu catalogue in the source first' : undefined}
@@ -294,13 +316,15 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
                 livePoint={live?.cursor ? { x: live.cursor.x * 2 - 1, y: live.cursor.y * 2 - 1 } : null} maxHeight={310} managedFocus
                 onSelect={command => { setSlot(Number(command.split(':')[1])); preview.current?.focus() }} />
             </div>
-            <p className={styles.previewCaption}>{isCentre ? 'Centre' : `Slice ${slotIndex + 1} of ${menu.actions.length}`} · {action?.label || describeBinding(action?.binding ?? '', t) || 'Nothing yet'}{!telemetryKnown && ' · Saved layout'}</p>
+            <p className={styles.previewCaption}>{live && 'Live · '}{highlightedAction
+              ? `${highlightedCentre ? 'Centre' : `Slice ${highlighted + 1} of ${menu.actions.length}`} · ${highlightedAction.label || describeBinding(highlightedAction.binding, t) || 'Nothing yet'}`
+              : 'No slice selected'}</p>
           </div>
           <div className={styles.kinds}>
             {KINDS.map(kind => {
               const reason = kind.type === 'HOTBAR' && menu.attachments.some(a => a.navigation === 'JOYSTICK_CURSOR') ? 'A cursor needs a wheel or a grid: set Stick moves to Straight to a slice first'
                 : kind.type !== 'HOTBAR' && menu.attachments.some(a => a.source === 'DPAD' || a.source === 'ABXY') ? 'The D-pad and face buttons only step a hotbar: remove those controls first' : undefined
-              return <button key={kind.type} type="button" className={styles.kind} role="radio" aria-checked={menu.type === kind.type} data-current={menu.type === kind.type ? 'true' : undefined}
+              return <button key={kind.type} type="button" className={styles.kind} data-review-field={menu.type === kind.type ? 'type' : undefined} role="radio" aria-checked={menu.type === kind.type} data-current={menu.type === kind.type ? 'true' : undefined}
                 aria-disabled={reason ? 'true' : undefined} data-reason={reason} data-hints={reason ? 'B:Back' : `A:Use ${TYPE_LABEL[kind.type]};${showHint}LT/RT:Menu;B:Back`}
                 data-caption={`${TYPE_LABEL[kind.type]} · ${TYPE_CAPTION[kind.type]}`} onClick={() => { if (!reason) setType(kind.type) }}>
                 <span className={styles.kindArt} aria-hidden="true"><Icon name={kind.icon} size={40} /></span><b>{TYPE_LABEL[kind.type]}</b>
@@ -334,7 +358,7 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
           hints={`A:Open;${showHint}LT/RT:Menu;B:Back`} />
         <section className={styles.look} aria-label="Look">
           <span className={styles.eyebrow}>Look</span>
-          <ValueRow label="Size" value={menu.placement.size} min={120} max={1600} step={10} format={value => `${value} px`} onChange={size => presentation({ size })} />
+          <ValueRow data={{ 'data-review-field': 'look' }} label="Size" value={menu.placement.size} min={120} max={1600} step={10} format={value => `${value} px`} onChange={size => presentation({ size })} />
           <ValueRow label="Slice name size" value={menu.placement.labelFontSize ?? 18} min={8} max={40} step={1} format={value => `${value} px`} onChange={labelFontSize => presentation({ labelFontSize })} />
           <ValueRow label="Key size" value={menu.placement.outputFontSize ?? menu.placement.fontSize} min={8} max={40} step={1} format={value => `${value} px`} onChange={outputFontSize => presentation({ outputFontSize })} />
         </section>
@@ -364,11 +388,7 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
       {menu && positioning && <MenuPositionPage menu={menu} menus={catalog.menus} all={positioning === 'all'} onAll={() => setPositioning('all')}
         onChange={(id, patch) => update(catalog.menus.map(item => item.id === id ? { ...item, placement: { ...item.placement, ...patch } } : item))} onClose={() => setPositioning(null)} />}
       {creating && <SubPage open onClose={() => setCreating(false)} trail={['Menus']} title="New menu">
-        <section className={styles.emptyState} aria-label="Start a menu">
-          <p>Virtual menus are reusable wheels, grids and strips opened by a button or attached to an input. Trackpad “Zones you bind” belong to the pad and are edited on Trackpads; their on-screen overlay is separate.</p>
-        <p>Hold a button, point at what you want, let go. Good for weapons, emotes and build items. Start from a shape:</p>
-          <TemplateCards onPick={create} deviceType={deviceType} />
-        </section>
+        <TemplateCards onPick={create} deviceType={deviceType} />
       </SubPage>}
       <span hidden data-config-name={configName} />
     </div>
@@ -378,17 +398,27 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
 function TemplateCards({ onPick, deviceType }: { onPick: (template: Template) => void; deviceType?: number }) {
   const art = (template: Template) => {
     const sample = template.build('preview', template.label)
-    // The well wears the theme's tokens (the kit's art well is one dark colour).
-    return <span className={styles.templateArt}><MenuPreview menu={namedMenuOverlay({ ...sample, placement: { ...sample.placement, size: 150, labelFontSize: 16, outputFontSize: 16, ...(template.key === 'empty' ? { showLabels: false, showKeys: false } : {}) } })} aspect={sample.type === 'HOTBAR' ? 5 : 1} maxHeight={150} /></span>
+    const hotbar = sample.type === 'HOTBAR'
+    const preview = namedMenuOverlay({ ...sample, placement: {
+      ...sample.placement, size: hotbar ? 360 : 150, labelFontSize: 16, outputFontSize: 16,
+      showLabels: false, showKeys: template.key !== 'empty',
+    } })
+    return <span className={styles.templateArt} data-hotbar={hotbar || undefined}>
+      <MenuPreview fill menu={preview} aspect={hotbar ? 5 : 1} maxHeight={150} />
+    </span>
   }
-  return <ModeCards options={MENU_TEMPLATES.map(template => ({ value: template.key, label: template.label, caption: deviceType === 25 && template.key === 'quick' ? '4 big slices on the thumbstick' : template.caption, art: art(template) }))} value=""
+  return <section className={styles.emptyState} aria-label="Start a menu">
+    <p>Hold a button, point at what you want, let go. Choose a starting shape.</p>
+    <ModeCards options={MENU_TEMPLATES.map(template => ({ value: template.key, label: template.label, caption: deviceType === 25 && template.key === 'quick' ? '4 big slices on the thumbstick' : template.caption, art: art(template) }))} value=""
     onChange={key => { const template = MENU_TEMPLATES.find(item => item.key === key); if (template) onPick(template) }} useLabel={card => card.value === 'empty' ? 'Start empty' : `Start a ${card.label.toLowerCase()}`} />
+    <p className={styles.templateNote}>To bind zones directly on a trackpad, open Trackpads and choose “Zones you bind”.</p>
+  </section>
 }
 
 /** A count changed with ◂ ▸ ("Slices ◂ 8 ▸ · 2 to 25"). */
 function Stepper({ label, value, min, max, caption, onChange }: { label: string; value: number; min: number; max: number; caption: string; onChange: (value: number) => void }) {
   const step = (by: number) => { const next = Math.min(max, Math.max(min, value + by)); if (next !== value) onChange(next) }
-  return <div className={styles.stepper} tabIndex={0} role="slider" aria-label={label} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} data-arrows="horizontal"
+  return <div className={styles.stepper} data-review-field={label === 'Columns' ? 'columns' : 'count'} tabIndex={0} role="slider" aria-label={label} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} data-arrows="horizontal"
     data-hints="MOVE:Change;A:Type a number;B:Back" data-caption={`${label} · ${caption}`}
     onKeyDown={event => {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); step(event.key === 'ArrowRight' ? 1 : -1) }

@@ -1,0 +1,7 @@
+{
+    "backup":  "C:\\Users\\luker\\code\\JSM_Studio\\tools\\overlay-hdmi-fix\\hisense-144hz-override-before-removal-20261020-215225.reg",
+    "removedKey":  "HKLM\\SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\HEC85ED\\5\u0026946a438\u00262\u0026UID4352\\Device Parameters\\EDID_OVERRIDE",
+    "restoreCommand":  "reg.exe import \"C:\\Users\\luker\\code\\JSM_Studio\\tools\\overlay-hdmi-fix\\hisense-144hz-override-before-removal-20261020-215225.reg\"",
+    "success":  true,
+    "driverRestarted":  false
+}

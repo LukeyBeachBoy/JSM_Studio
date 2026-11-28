@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
-import { desktopBridge, type ConfigSlots } from '../platform/desktopBridge'
+import { desktopBridge, type ConfigSlot, type ConfigSlots } from '../platform/desktopBridge'
 import { showToast } from '../utils/toast'
+
+export const slotLabel = (slot: ConfigSlot) => slot.name.trim().toLowerCase() === `slot ${slot.id}` ? `Slot ${slot.id}` : `Slot ${slot.id} · ${slot.name}`
 
 let current: ConfigSlots | null = null
 let started = false

@@ -1,7 +1,7 @@
-import { ModeCards, OpenRow, SegmentedRow, SettingRows, ValueRow, type FineTuneGroup } from '../ui/console'
+import { ModeCards, OpenRow, SegmentedRow, SettingRows, type FineTuneGroup } from '../ui/console'
 import { useState } from 'react'
 import { HAPTIC_EFFECT_CHOICES } from '../../utils/hapticBindings'
-import { previewHaptic } from '../../utils/hapticPreview'
+import { useRumblePreview } from './useRumblePreview'
 import { gyroDeflectionEnabled } from '../../utils/gyroDeflectionSettings'
 import { isVirtualStickTarget, writeVirtualSetting } from '../../utils/virtualStickSettings'
 import { gyroConditions, parseTiltActivation, writeGyroActivation, writeTiltActivation, type GyroActivationMode } from '../../utils/gyroActivation'
@@ -9,16 +9,17 @@ import { useTranslation } from 'react-i18next'
 import { formatStickModeLabel } from '../../constants/sticks'
 import { TILT_LABELS, TiltAngleVisual } from './TiltSettings'
 import { defaultHoldInput, inputName } from './inputs'
-import { applySpeedUp, detectSpeedUp, effectiveGyroCurveParams, readGyroSpeed, writeTurnSpeed, type SpeedUpPreset } from '../../utils/gyroSpeed'
+import { applySpeedUp, selectedSpeedUp, selectSpeedUp, effectiveGyroCurveParams, readGyroSpeed, sensitivityCaption, writeAxisTurnSpeed, writeTurnSpeed, type SpeedUpPreset } from '../../utils/gyroSpeed'
 import {
   ANGLE_SNAP_ON, CLICK_DAMPEN_ON, RUMBLE_LABELS, RUMBLE_PRESETS, STEADINESS_LABELS,
   applySteadiness, detectRumble, detectSteadiness, readSteadiness, type RumblePreset, type SteadinessPreset,
 } from '../../utils/gyroPresets'
 import { readSteadyingSettings, steadinessStats, smoothingSimulation } from '../../utils/gyroSteadiness'
 import { SmoothingComparison } from './SmoothingComparison'
-import type { GyroSub } from '../../utils/gyroRoutes'
+import { aimResponse, type GyroSub } from '../../utils/gyroRoutes'
 import { useGyro, KeyNumberRow, KeyChoiceRow, SwitchRow, VisualTitle, RowLabel, Note } from './GyroContext'
-import { SpeedResponse, StatTiles, RotationDiagram, RumbleDial, liveOmega, liveGyro, useTurned, useModel, useLiveSweep } from './visuals'
+import { SpeedResponse, StatTiles, RotationDiagram, RumbleDial, liveOmega, liveGyro, useModel, useLiveSweep } from './visuals'
+import { AxisSensitivity, AxisToggle, type SensitivityAxes } from './SensitivityAxes'
 import { SteadyingRows } from './SteadyingRows'
 import { OutputArt, SpaceArt, EffectArt, type SpaceKind } from './art'
 import styles from './Gyro.module.css'
@@ -50,45 +51,53 @@ export function useOutputReasons() {
 }
 
 // ---- Speed.
-export function useSpeedGroup(open: Open): FineTuneGroup {
+export function useSpeedGroup(open: Open, axes: SensitivityAxes): FineTuneGroup {
   const gyro = useGyro()
   const reasons = useOutputReasons()
   const speed = readGyroSpeed(gyro.text)
-  const preset = detectSpeedUp(gyro.text)
+  const preset = selectedSpeedUp(gyro.text, gyro.held)
   const params = effectiveGyroCurveParams(gyro.text, gyro.rootText)
   const vertical = effectiveGyroCurveParams(gyro.text, gyro.rootText, 'y')
   const secondary = speed.separateY || params.steadying?.floor !== vertical.steadying?.floor ? vertical : undefined
   const presets: Exclude<SpeedUpPreset, 'off'>[] = ['gentle', 'strong']
-  const changed = gyro.changed('GYRO_SENS', 'MIN_GYRO_SENS', 'MAX_GYRO_SENS', 'MIN_GYRO_THRESHOLD', 'MAX_GYRO_THRESHOLD', 'ACCEL_CURVE', 'GYRO_STEADYING_FLOOR', 'GYRO_CUTOFF_SPEED', 'GYRO_CUTOFF_RECOVERY')
+  const changed = gyro.changed('GYRO_SENS', 'MIN_GYRO_SENS', 'MAX_GYRO_SENS', 'MIN_GYRO_THRESHOLD', 'MAX_GYRO_THRESHOLD', 'ACCEL_CURVE', 'GYRO_STEADYING', 'GYRO_STEADYING_FLOOR', 'GYRO_CUTOFF_SPEED', 'GYRO_CUTOFF_RECOVERY')
+  const changeTurnSpeed = (axis: 0 | 1, value: number) => gyro.setText(previous => axes.separate
+    ? writeAxisTurnSpeed(previous, value, axis, gyro.text)
+    : writeTurnSpeed(previous, value, '', gyro.text))
+  const resetTurnSpeed = (axis: 0 | 1) => {
+    if (gyro.held) ['GYRO_SENS', 'MIN_GYRO_SENS', 'MAX_GYRO_SENS'].forEach(gyro.reset)
+    else changeTurnSpeed(axis, 1)
+  }
   const presetLabel = { off: 'Off', gentle: 'Gentle', strong: 'Strong', custom: 'Custom' }[preset]
   return {
-    id: 'speed', label: 'Sensitivity', changed,
-    status: changed ? `Changed: ${fmtX(speed.base)}${preset !== 'off' ? ` · ${presetLabel}` : ''}` : `All default · ${fmtX(speed.base)}`,
-    description: 'Real-world sensitivity is camera rotation divided by controller rotation. A sensitivity curve can vary that ratio with turn speed.',
+    id: 'speed', label: aimResponse, changed,
+    status: `${fmtX(speed.base)} · ${preset === 'off' ? 'Acceleration off' : presetLabel + ' acceleration'}`,
+    description: 'Sensitivity (×) sets how far your aim moves per degree you turn. Acceleration changes it with controller speed (°/s). Steadying can reduce it across a turn-speed range you choose.',
     content: <>
-      <ValueRow hero label="Real-world sensitivity (RWS)" setting={gyro.held ? undefined : speed.mode === 'static' ? 'GYRO_SENS' : 'MIN_GYRO_SENS'} value={Number(speed.base.toFixed(2))}
-        min={0} max={30} step={0.1} fineStep={0.01} format={fmtX} disabled={reasons.speed ?? gyro.locked}
-        caption="Real-world sensitivity is camera rotation ÷ controller rotation. With matching game calibration, 4× maps a 90° controller turn to a 360° camera turn."
-        onChange={value => gyro.setText(previous => writeTurnSpeed(previous, value, '', gyro.text))}
-        // Held: back to following the normal speed. Otherwise the mapper's 1×.
-        onReset={gyro.held ? () => ['GYRO_SENS', 'MIN_GYRO_SENS', 'MAX_GYRO_SENS'].forEach(gyro.reset) : () => gyro.setText(previous => writeTurnSpeed(previous, 1, '', gyro.text))}
-        onX={gyro.callbacks.onTryIt ? { label: 'Try it', run: gyro.callbacks.onTryIt } : undefined}
-        data={{ 'data-setting': 'GYRO_SENS' }} />
-      <SegmentedRow label="Acceleration" hint="Slow movements stay precise; fast flicks travel further."
+      <RowLabel>Sensitivity</RowLabel>
+      <AxisSensitivity title="Real-world sensitivity (RWS)" hint={sensitivityCaption(speed)} separate={axes.separate} max={30}
+        setting={gyro.held ? undefined : speed.mode === 'static' ? 'GYRO_SENS' : 'MIN_GYRO_SENS'} disabled={reasons.speed ?? gyro.locked}
+        horizontal={{ label: 'Real-world sensitivity (RWS), horizontal', value: speed.base, onChange: v => changeTurnSpeed(0, v), onReset: () => resetTurnSpeed(0), data: { 'data-setting': 'GYRO_SENS' } }}
+        vertical={{ label: 'Real-world sensitivity (RWS), vertical', value: speed.baseY, onChange: v => changeTurnSpeed(1, v), onReset: () => resetTurnSpeed(1), data: { 'data-setting': 'GYRO_SENS' } }}
+        onX={gyro.callbacks.onTryIt ? { label: 'Try it', run: gyro.callbacks.onTryIt } : undefined} />
+      <AxisToggle axes={axes} disabled={reasons.speed ?? gyro.locked} />
+      <RowLabel>Acceleration</RowLabel>
+      <SegmentedRow label="Acceleration preset" hint="Keep slow movements precise and make quick flicks turn farther."
         value={preset} disabled={reasons.speed ?? gyro.locked}
         options={[
-          { value: 'off', label: 'Off', caption: `${fmtX(speed.base)} at every speed` },
+          { value: 'off', label: 'Off', caption: `${fmtX(speed.base)} before steadying` },
           { value: 'gentle', label: 'Gentle', caption: `Up to ${fmtX(speed.base * 1.5)} past 75 °/s` },
           { value: 'strong', label: 'Strong', caption: `Up to ${fmtX(speed.base * 2.5)} past 50 °/s` },
-          { value: 'custom', label: 'Custom', caption: 'Your own curve: Advanced ▸ has its numbers' },
+          { value: 'custom', label: 'Custom', caption: 'Your curve stays saved while you try presets. Open Advanced to edit it.' },
         ]}
-        onChange={value => { if (value === 'custom') open({ view: 'speed-advanced', part: 'speeds' }); else gyro.setText(previous => applySpeedUp(previous, value as SpeedUpPreset, '', gyro.text)) }}
+        onChange={value => gyro.setText(previous => selectSpeedUp(previous, value as SpeedUpPreset | 'custom', gyro.text, gyro.held))}
         data={{ 'data-setting': 'ACCEL_CURVE' }} />
-      <SteadyingRows rangeDisabled={reasons.filters} floorDisabled={reasons.filters ?? reasons.deflectionOnly} />
-      <OpenRow label="Real-world calibration (RWC)" hint="Calibrate mouse output so RWS matches camera rotation" value="Start"
+      <OpenRow label="Advanced" hint="Edit sensitivity, acceleration thresholds and curve shape, steadying, or calibration." onOpen={() => open({ view: 'speed-advanced' })} />
+      <SteadyingRows axes={axes.starting} rangeDisabled={reasons.filters} floorDisabled={reasons.filters ?? reasons.deflectionOnly} />
+      <RowLabel>Calibration</RowLabel>
+      <OpenRow label="Real-world calibration (RWC)" hint="Measure a full turn in your game so the camera turns as far as your sensitivity setting predicts." value="Start"
         disabled={reasons.output !== 'MOUSE' ? 'Only while gyro sends the mouse: a stick’s speed is its game turn rate.' : undefined}
         onOpen={() => open({ view: 'match-turn' })} hints="A:Start;B:Back" />
-      <OpenRow label="Advanced" hint="Sensitivity and acceleration thresholds, curve shape and game calibration" onOpen={() => open({ view: 'speed-advanced' })} />
     </>,
     visual: <>
       <VisualTitle title="How your aim responds" live={liveOmega(gyro.sample) === null ? '—' : `${Math.round(liveOmega(gyro.sample) ?? 0)} °/s`} />
@@ -114,26 +123,26 @@ export function useSteadinessGroup(open: Open): FineTuneGroup {
   const smoothingActive = settings.oneEuro || (settings.smoothThreshold > 0 && settings.smoothTime > 0 && (settings.decay || settings.smoothTime * 1000 >= settings.tickMs * 2))
   const click = gyro.num('GYRO_CLICK_DAMPEN', 0)
   const snap = gyro.num('GYRO_ANGLE_SNAP', 0)
-  const changed = gyro.changed('GYRO_CUTOFF_SPEED', 'GYRO_CUTOFF_RECOVERY', 'GYRO_STEADYING_FLOOR', 'GYRO_SMOOTH_THRESHOLD', 'GYRO_SMOOTH_TIME', 'GYRO_SMOOTHING_DECAY', 'GYRO_CLICK_DAMPEN', 'GYRO_ANGLE_SNAP', 'GYRO_ANGLE_SNAP_EASE', 'DECEL_BRAKE_STRENGTH', 'DECEL_BRAKE_THRESHOLD', 'TRACKBALL_DECAY', 'ONE_EURO_MIN_CUTOFF', 'ONE_EURO_SPEED_COEFF')
+  const changed = gyro.changed('GYRO_SMOOTH_THRESHOLD', 'GYRO_SMOOTH_TIME', 'GYRO_SMOOTHING_DECAY', 'GYRO_CLICK_DAMPEN', 'GYRO_ANGLE_SNAP', 'GYRO_ANGLE_SNAP_EASE', 'DECEL_BRAKE_STRENGTH', 'DECEL_BRAKE_THRESHOLD', 'TRACKBALL_DECAY', 'ONE_EURO_MIN_CUTOFF', 'ONE_EURO_SPEED_COEFF')
   const label = preset === 'custom' ? 'Custom' : STEADINESS_LABELS[preset]
-  const extras = [click > 0 && !reasons.deflection ? 'click steady' : '', snap > 0 && !reasons.deflection ? `snap ${snap}°` : '', settings.oneEuro ? 'adaptive' : ''].filter(Boolean)
-  const presetCaption = (name: SteadinessPreset) => name === 'off' ? 'No smoothing or jitter cutoff' : `Smooth below ${applyValues(name).GYRO_SMOOTH_THRESHOLD} °/s · ignore below ${applyValues(name).GYRO_CUTOFF_SPEED} °/s`
+  const extras = [click > 0 && !reasons.deflection ? 'click damping' : '', snap > 0 && !reasons.deflection ? `snap ${snap}°` : '', settings.oneEuro ? 'adaptive' : ''].filter(Boolean)
+  const presetCaption = (name: SteadinessPreset) => name === 'off' ? 'Smoothing off' : `Smooth below ${applyValues(name).GYRO_SMOOTH_THRESHOLD} °/s`
   return {
     id: 'steadiness', label: 'Filters', changed,
     status: changed ? `Changed: ${[label, ...extras].join(' · ')}` : 'All default',
-    description: 'Steadying reduces sensitivity at low speeds. Smoothing averages motion over time to reduce jitter, with some delay.',
+    description: 'Smoothing averages recent motion to reduce jitter and can add delay. Adjust the gyro cutoff and slow-turn sensitivity under Aim response.',
     content: <>
-      <SegmentedRow label="Steady small movements" hint="Changes are live while you’re here." value={preset} disabled={reasons.filters ?? gyro.locked}
+      <SegmentedRow label="Smoothing preset" hint="Changes are live while you’re here." value={preset} disabled={reasons.filters ?? gyro.locked}
         options={[...(['off', 'light', 'medium', 'heavy'] as const).map(name => ({ value: name, label: STEADINESS_LABELS[name], caption: presetCaption(name) })),
-          { value: 'custom', label: 'Custom', caption: `Your own numbers: smooth below ${values.GYRO_SMOOTH_THRESHOLD} °/s, ignore below ${values.GYRO_CUTOFF_SPEED} °/s` }]}
+          { value: 'custom', label: 'Custom', caption: `Smooth below ${values.GYRO_SMOOTH_THRESHOLD} °/s` }]}
         onChange={value => { if (value === 'custom') open({ view: 'steadiness-advanced', part: 'smoothing' }); else gyro.setText(previous => applySteadiness(previous, value as SteadinessPreset, Boolean(gyro.held))) }}
         onX={gyro.callbacks.onTryIt ? { label: 'Try it', run: gyro.callbacks.onTryIt } : undefined}
         data={{ 'data-setting': 'GYRO_SMOOTH_THRESHOLD' }} />
-      <SwitchRow label="Click damping" hint="Pressing a trackpad won’t nudge your aim" on={click > 0} setting="GYRO_CLICK_DAMPEN"
+      <SwitchRow label="Click damping" hint="Reduces aim movement while you press a trackpad." on={click > 0} setting="GYRO_CLICK_DAMPEN"
         disabled={reasons.filters ?? reasons.deflectionOnly ?? gyro.locked}
         onChange={next => gyro.set('GYRO_CLICK_DAMPEN', next ? CLICK_DAMPEN_ON : 0)}
         onReset={gyro.get('GYRO_CLICK_DAMPEN') !== undefined ? () => gyro.reset('GYRO_CLICK_DAMPEN') : undefined} />
-      <SwitchRow label="Angle snapping" hint="Nearly level sweeps come out perfectly level" on={snap > 0} setting="GYRO_ANGLE_SNAP"
+      <SwitchRow label="Angle snapping" hint="Guides near-horizontal or near-vertical turns onto that axis." on={snap > 0} setting="GYRO_ANGLE_SNAP"
         disabled={reasons.filters ?? reasons.deflectionOnly ?? gyro.locked}
         onChange={next => gyro.set('GYRO_ANGLE_SNAP', next ? ANGLE_SNAP_ON : 0)}
         onReset={gyro.get('GYRO_ANGLE_SNAP') !== undefined ? () => gyro.reset('GYRO_ANGLE_SNAP') : undefined} />
@@ -142,7 +151,7 @@ export function useSteadinessGroup(open: Open): FineTuneGroup {
     visual: <>
       <VisualTitle title={livePaths ? 'Motion smoothing comparison' : 'Smoothing example'} live={livePaths && !tracePaused ? `${Number((liveOmega(gyro.sample) ?? 0).toFixed(1))} °/s` : undefined} />
       <SmoothingComparison frames={livePaths ?? example} live={Boolean(livePaths)} active={smoothingActive} paused={tracePaused} onPause={livePaths ? () => setTracePaused(value => !value) : undefined} />
-      <p className={styles.visualCaption}>{livePaths ? 'Recent controller samples replayed with the current smoothing and One Euro settings.' : 'No live mapped motion is available. These traces use simulated input with the current smoothing and One Euro settings.'} This preview excludes sensitivity, deadzone, snapping and braking.</p>
+      <p className={styles.visualCaption}>{livePaths ? 'Recent controller samples replayed with the current smoothing and One Euro settings.' : 'No live mapped motion is available. These traces use simulated input with the current smoothing and One Euro settings.'} This preview excludes sensitivity, acceleration, steadying, snapping and braking.</p>
       <StatTiles tiles={[
         { label: 'Wobble while still', value: stats.wobbleCut > 0.005 ? `−${Math.round(stats.wobbleCut * 100)}%` : 'Untouched', tone: stats.wobbleCut > 0.005 ? 'good' : undefined },
         { label: 'Delay on slow aim', value: stats.slowDelayMs <= settings.tickMs * 1.5 ? 'None' : ms(stats.slowDelayMs) },
@@ -190,7 +199,7 @@ export function useDirectionGroup(open: Open): FineTuneGroup {
     description: 'What the gyro moves, and which way.',
     content: <>
       <RowLabel>Sends</RowLabel>
-      <ModeCards columns={4} value={output} onChange={setOutput} useLabel={card => `Use ${card.label}`}
+      <ModeCards setting="GYRO_OUTPUT" columns={4} value={output} onChange={setOutput} useLabel={card => `Use ${card.label}`}
         options={[
           { value: 'MOUSE', label: 'Mouse', caption: 'Turn speed moves it', art: <OutputArt kind="MOUSE" /> },
           { value: 'LEFT_STICK', label: 'Left stick', caption: 'For pad games', art: <OutputArt kind="LEFT_STICK" /> },
@@ -220,7 +229,7 @@ export function useDirectionGroup(open: Open): FineTuneGroup {
         hint={stick ? 'Camera speed or hold-the-angle, game turn rate, deadzone and curve fixes, stick mixing, virtual pad' : 'For Left stick or Right stick'}
         disabled={stick ? undefined : 'Choose Left stick or Right stick first.'} onOpen={() => open({ view: 'stick' })} data={{ 'data-stick-settings': '' }} />
       <RowLabel>Gyro space</RowLabel>
-      <ModeCards columns={3} value={space} onChange={value => gyro.set('GYRO_SPACE', value !== 'LOCAL' || gyro.held || (spaceRaw && !gyro.changed('GYRO_SPACE')) ? value : '')}
+      <ModeCards setting="GYRO_SPACE" columns={3} value={space} onChange={value => gyro.set('GYRO_SPACE', value !== 'LOCAL' || gyro.held || (spaceRaw && !gyro.changed('GYRO_SPACE')) ? value : '')}
         useLabel={card => `Use ${card.label}`}
         options={SPACES.map(item => ({ value: item.value, label: item.label, caption: item.caption, art: <SpaceArt kind={item.value} />, unavailable: gyro.locked }))} />
       <Note>{spaceRaw === '' ? 'Default. ' : ''}{spaceInfo?.help}</Note>
@@ -238,7 +247,7 @@ export function useDirectionGroup(open: Open): FineTuneGroup {
         <SwitchRow label="Invert left/right" hint="Turn left, aim goes right" on={invertX} setting="GYRO_AXIS_X" disabled={gyro.locked}
           onChange={next => gyro.set('GYRO_AXIS_X', next ? 'INVERTED' : 'STANDARD')}
           onReset={gyro.get('GYRO_AXIS_X') !== undefined ? () => gyro.reset('GYRO_AXIS_X') : undefined} />
-        <SwitchRow label="Invert up/down" hint="Like a flight stick" on={invertY} setting="GYRO_AXIS_Y" disabled={gyro.locked}
+        <SwitchRow label="Invert up/down" hint="Tilt the front of the controller up to aim down." on={invertY} setting="GYRO_AXIS_Y" disabled={gyro.locked}
           onChange={next => gyro.set('GYRO_AXIS_Y', next ? 'INVERTED' : 'STANDARD')}
           onReset={gyro.get('GYRO_AXIS_Y') !== undefined ? () => gyro.reset('GYRO_AXIS_Y') : undefined} />
       </div>
@@ -249,35 +258,35 @@ export function useDirectionGroup(open: Open): FineTuneGroup {
 // ---- Rumble.
 const EFFECT_LABEL: Record<string, string> = { TICK: 'Tick', CLICK: 'Click', TONE: 'Tone', RUMBLE: 'Rumble', SWEEP: 'Sweep', PULSE: 'Pulse', TAP: 'Tap', OFF: 'Silent' }
 
-export function useRumbleGroup(): FineTuneGroup {
+export function useRumbleGroup(active: boolean) {
   const gyro = useGyro()
   const strength = gyro.num('GYRO_HAPTIC_INTENSITY', 0)
   const interval = gyro.num('GYRO_HAPTIC_INTERVAL', 15)
   const effect = (gyro.get('GYRO_HAPTIC_EFFECT') ?? 'TICK').toUpperCase()
   const side = (gyro.get('GYRO_HAPTIC_SIDE') ?? '3').trim()
   const preset = detectRumble(strength)
-  const turned = useTurned(gyro.sample)
-  const sideName = side === '1' ? 'left pad' : side === '2' ? 'right pad' : 'both pads'
-  const feel = () => previewHaptic(effect, Math.max(strength, preset === 'off' ? 50 : strength), side === '1' ? 'left' : side === '2' ? 'right' : 'both')
-  const notSteam = gyro.devices?.[0] && gyro.devices[0].type !== 24 ? 'Rumble while aiming uses the Steam Controller’s haptic pads; this controller doesn’t have them.' : undefined
+  const pad = side === '1' ? 'left' : side === '2' ? 'right' : 'both'
+  const preview = useRumblePreview(gyro.sample, active, gyro.locked, effect, strength, interval, pad)
+  const testLabel = preview.testing ? 'Stop movement test' : 'Test as you turn'
+  const target = effect === 'RUMBLE' ? 'back motor' : pad === 'both' ? 'both pads' : `${pad} pad`
+  const pulseDescription = `${EFFECT_LABEL[effect] ?? 'Pulse'} every ${interval}° · ${target}`
   // Silent last, as the design lists them.
   const effects = [...HAPTIC_EFFECT_CHOICES.map(String).filter(value => value !== 'OFF'), 'OFF']
   if (!effects.includes(effect)) effects.push(effect)
   return {
+    test: preview.unavailable ? undefined : preview.toggle, testLabel,
     id: 'rumble', label: 'Rumble', changed: gyro.changed('GYRO_HAPTIC_INTENSITY', 'GYRO_HAPTIC_INTERVAL', 'GYRO_HAPTIC_EFFECT', 'GYRO_HAPTIC_SIDE'),
     status: strength > 0 ? `${preset === 'custom' ? 'Custom' : RUMBLE_LABELS[preset]} · ${strength}% · every ${interval}°` : 'Off',
     description: 'Feel a click as you turn, like the notches on a dial.',
     content: <SettingRows data-gyro-rotation-feedback="">
-      {notSteam && <Note tone="warn">{notSteam}</Note>}
       <SegmentedRow label="Rumble while aiming" hint={strength > 0 ? `${strength}%` : 'Off'} value={preset} disabled={gyro.locked}
-        options={[...(['off', 'light', 'medium', 'strong'] as const).map(name => ({ value: name, label: RUMBLE_LABELS[name], caption: name === 'off' ? 'No clicks' : `${RUMBLE_PRESETS[name]}% · X feels it` })),
-          { value: 'custom', label: 'Custom', caption: `${strength}% · A types a strength` }]}
+        options={[...(['off', 'light', 'medium', 'strong'] as const).map(name => ({ value: name, label: RUMBLE_LABELS[name], caption: name === 'off' ? 'No clicks' : `${RUMBLE_PRESETS[name]}%` })),
+          { value: 'custom', label: 'Custom', caption: `${strength}% · Set the percentage under Strength` }]}
         onChange={value => { if (value !== 'custom') gyro.set('GYRO_HAPTIC_INTENSITY', RUMBLE_PRESETS[value as RumblePreset]) }}
-        onX={{ label: 'Feel it', run: feel }}
         data={{ 'data-setting': 'GYRO_HAPTIC_INTENSITY' }} />
-      <KeyNumberRow k="GYRO_HAPTIC_INTENSITY" label="Strength" fallback={0} min={0} max={100} step={5} fineStep={1} format={value => (value > 0 ? `${value}%` : 'Off')} onX={{ label: 'Feel it', run: feel }} />
+      <KeyNumberRow k="GYRO_HAPTIC_INTENSITY" label="Strength" hint="Controls the intensity of each pulse. At 0%, gyro rumble is off." fallback={0} min={0} max={100} step={5} fineStep={1} format={value => (value > 0 ? `${value}%` : 'Off')} />
       <RowLabel>Feels like</RowLabel>
-      <ModeCards columns={4} value={effect} onChange={value => gyro.set('GYRO_HAPTIC_EFFECT', value)} useLabel={card => `Use ${card.label}`}
+      <ModeCards setting="GYRO_HAPTIC_EFFECT" columns={4} value={effect} onChange={value => gyro.set('GYRO_HAPTIC_EFFECT', value)} useLabel={card => `Use ${card.label}`}
         options={effects.map(value => ({ value, label: EFFECT_LABEL[value] ?? 'Imported firmware effect', art: <EffectArt effect={value} />, unavailable: gyro.locked }))} />
       <Note>Rumble uses the back motor. Pulse and Tap play at a fixed strength.</Note>
       <KeyNumberRow k="GYRO_HAPTIC_INTERVAL" label="Pulse every" hint="How far you turn between clicks" fallback={15} min={0.1} max={3600} step={1} fineStep={0.1} format={value => `${value}°`} />
@@ -285,10 +294,15 @@ export function useRumbleGroup(): FineTuneGroup {
         options={[{ value: '1', label: 'Left pad' }, { value: '2', label: 'Right pad' }, { value: '3', label: 'Both' }]} />
     </SettingRows>,
     visual: <>
-      <VisualTitle title="What you’ll feel" live={`turned ${Math.round(Math.abs(turned.degrees))}°`} />
-      <RumbleDial interval={interval} turned={turned.degrees} off={strength <= 0} label={`One ${EFFECT_LABEL[effect] ?? 'pulse'} every ${interval}° · ${sideName}`} />
-      <p className={styles.visualCaption}>{strength > 0 ? `One ${EFFECT_LABEL[effect] ?? 'pulse'} every ${interval}° · ${sideName}` : 'Off: turn on a strength to feel the clicks.'}</p>
-      <button type="button" className={styles.feelButton} onClick={feel} data-hints="A:Feel it;B:Back">Feel it on the controller</button>
+      <VisualTitle title="Movement preview" live={gyro.sample?.devices?.[0]?.status ? `turned ${Math.round(preview.degrees)}°` : undefined} />
+      <RumbleDial interval={interval} turned={preview.degrees} off={!!preview.unavailable} label={preview.unavailable ?? pulseDescription} />
+      <p className={styles.visualCaption} role="status">{preview.unavailable ?? (preview.testing
+        ? `Turn the controller to feel a pulse every ${interval}°.` : pulseDescription)}</p>
+      <div className={styles.rumbleTests}>
+        <button type="button" disabled={!!preview.unavailable} aria-pressed={preview.testing} onClick={preview.toggle}
+          data-hints={`A:${testLabel};B:Back`}>{testLabel}</button>
+        <button type="button" disabled={!!preview.unavailable} onClick={preview.once} data-hints="A:Play one pulse;B:Back">Play one pulse</button>
+      </div>
     </>,
   }
 }

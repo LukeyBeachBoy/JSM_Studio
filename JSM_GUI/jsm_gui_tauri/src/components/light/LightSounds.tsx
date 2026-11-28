@@ -123,7 +123,7 @@ function LightSoundsBody({ onClose, text, onChange, layers, onChangeDocument, de
             <span className={styles.callout} style={{ color: shown }}>Light · {colourName(previewing ?? saved ?? null) === 'Default' ? `Default (${colourName(defaultColor)})` : colourName(previewing ?? saved)} · {brightness}%</span>
             <ControllerMarks device={device} width={430} marks={[{ command: 'HOME', color: shown, ring: true }]} label={`Controller light ${colourName(shown)}`} />
           </div>
-          <div ref={strip} className={styles.colourPanel} tabIndex={0} role="listbox" aria-label="Light bar color" data-arrows="horizontal" data-autofocus=""
+          <div data-setting="LIGHT_BAR" ref={strip} className={styles.colourPanel} tabIndex={0} role="listbox" aria-label="Light bar color" data-arrows="horizontal" data-autofocus=""
             aria-activedescendant={`light-swatch-${index}`}
             data-hints={`MOVE:Preview;A:${swatches[index] === 'custom' ? 'Custom colour' : 'Keep colour'};Y:Back to Default`}
             data-caption="Controller light colour · Default follows Settings ▸ Controller."

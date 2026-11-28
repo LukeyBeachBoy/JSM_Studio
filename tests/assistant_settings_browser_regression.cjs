@@ -81,7 +81,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await page.evaluate(() => window.dispatchEvent(new Event('jsm:open-assistant')));
     await assistant.waitFor();
     await page.waitForFunction(() => document.activeElement?.closest('[data-assistant-page]'));
-    await assistant.getByRole('listitem').filter({ hasText: 'Put reload on a back button' }).click();
+    await assistant.getByRole('button', { name: 'Put reload on a back button' }).click();
     await assistant.getByText(/L5 is free, so reload goes there/).waitFor();
     assert.match(await assistant.getByLabel('What changes').innerText(), /unchanged/, 'what the change leaves alone is shown too');
     await shot('proposal');

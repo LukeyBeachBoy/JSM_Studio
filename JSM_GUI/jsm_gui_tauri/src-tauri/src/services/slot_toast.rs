@@ -9,7 +9,7 @@ const HEIGHT: f64 = 112.0;
 const MARGIN: f64 = 20.0;
 #[derive(Clone, Serialize)]
 #[serde(rename_all="camelCase")]
-pub struct Payload { revision: u64, id: u8, name: String, profile_name: String }
+pub struct Payload { revision: u64, id: u8, name: String, profile_name: String, autoloaded: bool, active: bool }
 #[derive(Default)]
 struct ToastState { revision: u64, ready: bool, pending: Option<Payload> }
 static STATE: Mutex<ToastState> = Mutex::new(ToastState { revision: 0, ready: false, pending: None });
@@ -55,16 +55,16 @@ fn present(app: &AppHandle, payload: &Payload) {
         });
     });
 }
-pub fn notify(app: &AppHandle, slot: &super::slots::Slot) {
+pub fn notify(app: &AppHandle, slot: &super::slots::Slot, autoloaded: bool) {
     let app_for_ui=app.clone();let slot=slot.clone();
     let _=app.run_on_main_thread(move || {
         // The preference may have changed while this action was queued.
         let config=super::slots::get();
-        if !config.enabled || !config.show_notifications {return;}
+        if !config.enabled || !config.show_notifications || !config.slots.iter().any(|current| current.id == slot.id && current.profile_name == slot.profile_name) {return;}
         let payload={
             let Ok(mut state)=STATE.lock() else {return};
             state.revision=state.revision.wrapping_add(1);
-            let payload=Payload {revision:state.revision,id:slot.id,name:slot.name,profile_name:slot.profile_name.unwrap_or_default()};
+            let payload=Payload {revision:state.revision,id:slot.id,name:slot.name,profile_name:slot.profile_name.unwrap_or_default(),autoloaded,active:config.active_slot == slot.id};
             state.pending=Some(payload.clone());payload
         };
         if let Err(error)=ensure(&app_for_ui) {eprintln!("Slot confirmation: {error}");return;}

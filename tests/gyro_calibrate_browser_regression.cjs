@@ -43,10 +43,10 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     const row = label => screen.locator('[role="slider"]').filter({ hasText: new RegExp('^' + label) }).first()
     const time = row('Measure for')
     assert.match(await time.getAttribute('aria-valuetext'), /^Default · /)
-    await time.focus(); await page.keyboard.press('ArrowRight')
+    await time.press('Enter'); await page.keyboard.press('ArrowRight')
     assert.equal(await time.getAttribute('aria-valuetext'), '5.5 s')
     const delay = row('Wait before measuring')
-    await delay.focus(); await page.keyboard.press('ArrowRight')
+    await delay.press('Enter'); await page.keyboard.press('ArrowRight')
     assert.equal(await delay.getAttribute('aria-valuetext'), '0.5 s')
     // The auto-calibration switch is global, and the firmware's own re-centring has a way to Settings.
     assert.equal(await screen.locator('[role="switch"]').first().getAttribute('data-setting'), 'AUTO_CALIBRATE_GYRO')

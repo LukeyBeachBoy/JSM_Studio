@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { desktopBridge, type AutoloadFallback, type AutoloadRule, type GlobalChord, type LibraryProfileMeta } from '../platform/desktopBridge'
 import { buildLibraryGraph, copyName, setBaseInclude, type LibraryGraph } from '../utils/libraryGraph'
 import { SHIPPED_BASES, type BuiltinBase } from '../utils/presetBases'
@@ -31,13 +31,14 @@ export function useLibraryGraph(libraryProfiles: string[], refreshKey: unknown =
   const [meta, setMeta] = useState<Record<string, LibraryProfileMeta>>({})
   const [loading, setLoading] = useState(true)
   const listKey = libraryProfiles.join('\n')
+  const latestRead = useRef(0)
 
   const readTexts = useCallback(async (names: string[]) => {
     const entries = await Promise.all(names.map(async name => {
       const profile = await desktopBridge.loadLibraryProfile(name).catch(() => null)
       return [name, profile?.content ?? null] as const
     }))
-    setTexts(Object.fromEntries(entries.filter(([, text]) => text !== null)) as Record<string, string>)
+    return Object.fromEntries(entries.filter(([, text]) => text !== null)) as Record<string, string>
   }, [])
 
   const readRules = useCallback(async () => {
@@ -52,19 +53,25 @@ export function useLibraryGraph(libraryProfiles: string[], refreshKey: unknown =
   }, [])
 
   const reload = useCallback(async () => {
+    const request = ++latestRead.current
     const names = libraryProfiles
-    const [metaList] = await Promise.all([
+    const [metaList, contents] = await Promise.all([
       desktopBridge.listLibraryProfileMeta().catch(() => [] as LibraryProfileMeta[]),
       readTexts(names),
       readRules(),
     ])
+    if (request !== latestRead.current) return
+    setTexts(contents)
     setMeta(Object.fromEntries(metaList.map(entry => [entry.name, entry])))
     setLoading(false)
   // The list is the dependency; listKey stands for it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listKey, readTexts, readRules])
 
-  useEffect(() => { void reload() }, [reload, refreshKey])
+  useEffect(() => {
+    void reload()
+    return () => { latestRead.current++ }
+  }, [reload, refreshKey])
   useEffect(() => { void desktopBridge.listBuiltinBases().then(list => { if (list.length) setBuiltinBases(list) }).catch(() => {}) }, [])
   useEffect(() => {
     const read = () => void readRules()
@@ -97,3 +104,12 @@ export async function changeBase(name: string, basePath: string | null): Promise
 
 /** Tell every Library view to read the files again (after a save elsewhere). */
 export const libraryChanged = () => window.dispatchEvent(new Event('jsm:library-changed'))
+
+/** A game can own many configurations but its executable has one launch rule. */
+export async function associateNewConfiguration(processName: string, name: string, exePath: string | undefined, autoApply: boolean, slot?: number) {
+  if (!autoApply) {
+    const rules = await desktopBridge.listAutoloadRules()
+    if (rules.some(rule => rule.processName.toLowerCase() === processName.toLowerCase())) return true
+  }
+  return Boolean(await desktopBridge.saveAutoloadRule(processName, name, { exePath, autoApply, slot }))
+}

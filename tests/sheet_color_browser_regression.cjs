@@ -44,6 +44,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     assert.notEqual(picked, '34c759')
     await editor.getByRole('slider', { name: 'Hue', exact: true }).focus()
     const hue = Number(await editor.getByRole('slider', { name: 'Hue', exact: true }).inputValue())
+    await press('S')
     await press('RIGHT')
     assert.equal(Number(await editor.getByRole('slider', { name: 'Hue', exact: true }).inputValue()), hue + 1)
     await hex.fill('123abc')
@@ -55,7 +56,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     assert.equal(await light.getByRole('option', { name: 'Custom', exact: true }).evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(18, 58, 188)')
     assert.match(await light.innerText(), /Saved: #123ABC/i)
     // ◂ ▸ previews each colour; A keeps it; Y goes back to Default.
-    await swatches.focus()
+    await swatches.press('Enter')
     await page.keyboard.press('ArrowRight')
     assert.match(await light.innerText(), /Previewing on your controller/)
     // Y is a pad button here (the strip has no keyboard Y): N is Y on the mock pad.

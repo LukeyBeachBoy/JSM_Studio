@@ -1,3 +1,4 @@
+import { ADJUSTABLE_FIELD } from '../hooks/useKeyboardNav'
 import { inputContent } from '../components/glyphs/InputText'
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -131,6 +132,10 @@ function readHints(): CapsuleContent {
   if (document.body.dataset.bindingCapture === 'true') return { hints: [], message: 'Press a key… Esc to cancel' }
   if (document.body.dataset.padListening === 'true') return { hints: [], message: document.body.dataset.padListeningMessage ?? 'Press any button to jump to its row · Esc cancels' }
   const active = document.activeElement as HTMLElement | null
+  if (active?.matches('[data-advanced-disclosure] > summary')) {
+    const open = active.closest('details')?.open
+    return { hints: withHome(withStepping([{ button: 'A', label: open ? 'Collapse' : 'Expand' }, { button: 'B', label: open ? 'Collapse' : 'Back' }])) }
+  }
   const menu = active?.closest('[role="menu"]')
   if (menu) {
     return { hints: [
@@ -153,6 +158,16 @@ function readHints(): CapsuleContent {
     return { hints: [{ button: 'A', label: 'Type' }, { button: 'B', label: 'Leave field' }], message: 'A opens the on-screen keyboard' }
   }
   const declared = active?.closest<HTMLElement>('[data-hints]')?.dataset.hints
+  if (active?.matches(ADJUSTABLE_FIELD)) {
+    const hints = parseHints(declared ?? '')
+    const others = hints.filter(hint => hint.button !== 'A' && hint.button !== 'MOVE' && hint.button !== 'B')
+    const primary = hints.find(hint => hint.button === 'A')
+    const back = hints.find(hint => hint.button === 'B')
+    return { hints: withHome(withStepping(adjusting
+      ? [hints.find(hint => hint.button === 'MOVE') ?? { button: 'MOVE', label: 'Adjust' },
+        primary ?? { button: 'A', label: 'Done' }, ...others, { button: 'B', label: 'Done' }]
+      : [{ button: 'A', label: 'Adjust' }, ...others, ...(back ? [back] : [])])) }
+  }
   if (declared) return { hints: withHome(withStepping(parseHints(declared))) }
   const dialog = document.querySelector('.modal-overlay, [data-focus-trap="true"]')
   if (dialog) return { hints: [{ button: 'MOVE', label: 'Move' }, { button: 'A', label: 'Select' }, { button: 'B', label: 'Close' }] }
@@ -223,12 +238,14 @@ export function HintCapsule({ width, family, controller: connected, override, wh
     document.addEventListener('focusin', update)
     document.addEventListener('focusout', update)
     document.addEventListener('keyup', update)
+    document.addEventListener('toggle', update, true)
     window.addEventListener('jsm:interaction-hint', update)
     return () => {
       cancelAnimationFrame(frame)
       document.removeEventListener('focusin', update)
       document.removeEventListener('focusout', update)
       document.removeEventListener('keyup', update)
+      document.removeEventListener('toggle', update, true)
       window.removeEventListener('jsm:interaction-hint', update)
     }
   }, [])

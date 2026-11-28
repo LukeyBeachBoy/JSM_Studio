@@ -10,7 +10,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await page.addInitScript(() => {
       const catalog = 'DEFINE cursor RADIAL 25 25 .2\n' + Array.from({ length: 25 }, (_, i) => `ACTION cursor ${i + 1} ${i % 9 + 1}`).join('\n') + '\nSOURCE cursor RSTICK HOLD L ACTIVATION_RELEASE NONE NONE JOYSTICK_CURSOR'
       const reveal = new URLSearchParams(location.search).get('reveal') || 'touch'
-      const presentation = '\nPRESENTATION cursor ' + JSON.stringify({ name: 'Cursor', placement: { reveal }, actions: [] })
+      const testing = new URLSearchParams(location.search).has('testDraft')
+      const presentation = '\nPRESENTATION cursor ' + JSON.stringify({ name: 'Cursor', placement: { reveal, size: testing ? 840 : 360 }, actions: testing ? [{ label: 'Unsaved slice', icon: '' }] : [] })
       const profile = 'VIRTUAL_MENUS = HEX:' + [...new TextEncoder().encode(catalog + presentation)].map(byte => byte.toString(16).padStart(2, '0')).join('')
       const callbacks = new Map(), listeners = new Map(); let next = 1
       window.__TAURI_INTERNALS__ = {
@@ -19,7 +20,12 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
         invoke: async (command, args) => {
           if (command === 'plugin:event|listen') { listeners.set(args.handler, args.event); return args.handler }
           if (command === 'plugin:event|unlisten') { listeners.delete(args.eventId); return }
-          if (command === 'get_active_profile') return { path: 'test.txt', content: profile }
+          if (command === 'get_active_profile') {
+            if (testing && args?.forOverlay) return { path: 'profiles-library/applied-preview.txt', content: profile }
+            return { path: 'test.txt', content: testing ? 'RESET_MAPPINGS' : profile }
+          }
+          if (testing && command === 'get_latest_telemetry_sample') return { activeProfile: 'profiles-library/Game.txt' }
+          if (testing && command === 'read_config_file') return 'RESET_MAPPINGS'
           if (command === 'load_appearance_preferences') return {}
           if (command === 'overlay_workarea') return { x: 0, y: 0, width: 400, height: 400 }
           return null
@@ -63,6 +69,13 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
         assert.equal(await page.locator('[data-visible="true"]').count() > 0, expected, JSON.stringify({ reveal, open, navigating, selected }))
       }
     }
+    await page.goto((process.env.JSM_TEST_URL || 'http://127.0.0.1:1421') + '/overlay.html?testDraft')
+    await page.waitForFunction(() => !!window.__emitMenu)
+    await page.waitForFunction(() => {
+      window.__emitMenu(0, { x: .5, y: .1 })
+      return document.querySelector('[data-visible="true"]')?.textContent.includes('Unsaved slice')
+    })
+    console.log('PASS: overlay renders unsaved menu during Show in game even when telemetry names a saved profile')
     console.log('PASS: real overlay activation/navigation/highlight visibility matrix and Never')
     assert.deepEqual(errors, [])
     console.log('PASS: gameplay overlay joystick cursor, shared trackpad dot, native selection, neutral preview, direct mode and closed-menu hiding')

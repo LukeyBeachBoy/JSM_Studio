@@ -36,7 +36,7 @@ const SPILL = 6
 // ringTarget (nav/navBox.ts): the element that wears the ring -- a setting row
 // with one pad stop rings as a whole. The D-pad measures moves by the same box.
 
-type Box = { x: number; y: number; w: number; h: number; r: number }
+type Box = { x: number; y: number; w: number; h: number; radii: number[] }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const easeOut = (t: number) => 1 - (1 - t) ** 3
@@ -84,12 +84,15 @@ export function FocusGlide() {
       if (!element.isConnected) return null
       const rect = element.getBoundingClientRect()
       if (!rect.width || !rect.height) return null
-      return { x: rect.left, y: rect.top, w: rect.width, h: rect.height, r: Number.parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0 }
+      const style = getComputedStyle(element)
+      const radii = [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius]
+      return { x: rect.left, y: rect.top, w: rect.width, h: rect.height, radii: radii.map(radius => Number.parseFloat(radius) || 0) }
     }
 
     const draw = (box: Box, element: HTMLElement) => {
       // Clip to the control's scroll area, letting the glow spill a little.
       const area = element.parentElement?.closest<HTMLElement>(CLIP)?.getBoundingClientRect()
+      const radius = box.radii.map(value => `${value.toFixed(1)}px`).join(' ')
       let clip = 'none'
       let hidden = false
       if (area) {
@@ -97,16 +100,16 @@ export function FocusGlide() {
         const bottom = box.y + box.h - area.bottom, right = box.x + box.w - area.right
         hidden = top >= box.h || left >= box.w || bottom >= box.h || right >= box.w
         if (top > -SPILL || left > -SPILL || bottom > -SPILL || right > -SPILL) {
-          clip = `inset(${Math.max(-SPILL, top)}px ${Math.max(-SPILL, right)}px ${Math.max(-SPILL, bottom)}px ${Math.max(-SPILL, left)}px round ${box.r}px)`
+          clip = `inset(${Math.max(-SPILL, top)}px ${Math.max(-SPILL, right)}px ${Math.max(-SPILL, bottom)}px ${Math.max(-SPILL, left)}px round ${radius})`
         }
       }
-      const key = `${box.x.toFixed(1)},${box.y.toFixed(1)},${box.w.toFixed(1)},${box.h.toFixed(1)},${box.r.toFixed(1)},${clip},${hidden}`
+      const key = `${box.x.toFixed(1)},${box.y.toFixed(1)},${box.w.toFixed(1)},${box.h.toFixed(1)},${radius},${clip},${hidden}`
       if (key === written) return
       written = key
       node.style.transform = `translate(${box.x}px, ${box.y}px)`
       node.style.width = `${box.w}px`
       node.style.height = `${box.h}px`
-      node.style.borderRadius = `${box.r}px`
+      node.style.borderRadius = radius
       node.style.clipPath = clip
       node.dataset.clipped = hidden ? 'true' : 'false'
     }
@@ -128,7 +131,10 @@ export function FocusGlide() {
       } else if (from) {
         const t = Math.min(1, (now - glideStart) / GLIDE_MS)
         const e = easeOut(t)
-        drawn = { x: lerp(from.x, live.x, e), y: lerp(from.y, live.y, e), w: lerp(from.w, live.w, e), h: lerp(from.h, live.h, e), r: lerp(from.r, live.r, e) }
+        drawn = {
+          x: lerp(from.x, live.x, e), y: lerp(from.y, live.y, e), w: lerp(from.w, live.w, e), h: lerp(from.h, live.h, e),
+          radii: from.radii.map((start, i) => lerp(start, live.radii[i], e)),
+        }
         if (t >= 1) from = null
         draw(drawn, target)
       } else {

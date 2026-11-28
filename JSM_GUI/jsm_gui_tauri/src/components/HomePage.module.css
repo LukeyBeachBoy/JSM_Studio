@@ -2,8 +2,7 @@
    Quick tune), Your games and two doors in a 420px column on the right. 32/40px
    from the edges; the hint bar docks below. */
 .home {
-  height: 100%;
-  min-height: 0;
+  min-height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 420px;
   gap: var(--sp-7);
@@ -58,8 +57,11 @@
   line-height: 1;
   font-weight: var(--fw-bold);
   letter-spacing: -.02em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .summary { margin: 14px 0 0; font-size: var(--fs-label); line-height: 1.35; color: #c9d3dc; }
 
@@ -124,7 +126,7 @@
 .shelf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .cover, .tile {
   position: relative;
-  height: 150px;
+  min-height: 96px;
   min-width: 0;
   overflow: hidden;
   border: 0;
@@ -143,12 +145,22 @@
   background-position: center;
   text-align: left;
 }
+.coverGroup { position: relative; display: grid; min-width: 0; }
+.coverGroup .cover { padding-top: 38px; }
+.coverApply {
+  position: absolute; top: 6px; right: 6px; display: flex; align-items: center; gap: 4px;
+  min-height: 28px; padding: 3px 9px; border: 1px solid var(--line-2); border-radius: 8px;
+  color: var(--text-1); background: var(--surface-raised); font: inherit; font-size: var(--fs-hint); cursor: pointer;
+}
+.coverApply:hover { background: var(--surface-row-hover); }
+.coverApply:disabled { opacity: .55; cursor: default; }
 .cover::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, rgba(7, 12, 17, .78) 100%); }
-.coverIcon { position: absolute; top: 14px; left: 14px; }
+.coverIcon { position: relative; display: flex; margin-bottom: auto; }
+.coverIcon:not(:empty) { padding-bottom: var(--sp-1); }
 .coverText { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; color: #e8eef4; }
-.coverName { overflow: hidden; font-size: var(--fs-label); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.coverName { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-label); font-weight: var(--fw-semibold); }
 .coverNote { font-size: var(--fs-hint); color: #c9d3dc; }
-.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--surface-row); font-size: var(--fs-label); }
+.tile { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 56px; padding: var(--sp-2); background: var(--surface-row); font-size: var(--fs-label); }
 .tile:hover { background: var(--surface-row-hover); }
 .tile b { font-weight: var(--fw-semibold); }
 .tileNew { background: transparent; box-shadow: inset 0 0 0 2px var(--surface-control); color: var(--text-2); }
@@ -173,6 +185,7 @@
 .doorText b { font-size: var(--fs-label); font-weight: var(--fw-semibold); }
 .doorText span { font-size: var(--fs-hint); color: var(--text-3); }
 @media (max-width: 1279px) {
+  .cover { padding: 12px; }
   .actions { gap: 10px; }
   .actions > button { height: 60px; gap: 8px; font-size: 18px; border-radius: 14px; }
   .tuneTile { padding: 14px; gap: 8px; }
@@ -183,7 +196,6 @@
   .hero { min-height: 180px; flex-basis: 240px; padding: 24px; }
   .main { gap: 16px; }
   .name { font-size: 48px; }
-  .cover, .tile { height: 120px; }
   .door { padding: 14px 18px; }
 }
 
@@ -191,10 +203,25 @@
 .actions > button > svg, .actions > button > span { flex-shrink: 0; }
 @media (max-width: 1000px) {
   .home { grid-template-columns: minmax(0, 1fr) 280px; gap: var(--sp-4); padding: var(--sp-4); }
+  .shelf { gap: var(--sp-2); }
+  .coverGroup { grid-column: 1 / -1; }
+  .coverGroup .coverApply { top: 50%; transform: translateY(-50%); }
+  .shelf .cover { padding: 12px 82px 12px 12px; flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--sp-3); min-height: var(--row-h); }
+  .shelf .coverIcon { margin: 0; padding: 0; }
+  .shelf .coverIcon:empty { display: none; }
+  .shelf .tile { flex-direction: column; gap: var(--sp-1); }
+  .shelf .tile svg { width: 20px; height: 20px; }
   .actions > button { font-size: var(--fs-label); height: auto; min-height: 52px; padding: var(--sp-3); }
   .tuneGrid { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
   .tuneTile { gap: var(--sp-1); }
   .hero { min-height: 180px; padding: var(--sp-6); }
   .name { font-size: 40px; white-space: normal; overflow-wrap: anywhere; }
   .tuneWords { font-size: var(--fs-label); }
+}
+@media (max-width: 1000px) and (max-height: 700px) {
+  .hero { flex: 0 0 auto; min-height: 156px; padding: var(--sp-4); }
+  .heroMeta { margin-bottom: var(--sp-2); }
+  .summary { margin-top: var(--sp-2); }
+  .tuneGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tuneValueLine { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 }

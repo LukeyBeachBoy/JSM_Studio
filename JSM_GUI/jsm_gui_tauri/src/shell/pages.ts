@@ -55,7 +55,7 @@ export const DPAD_PAGE: PageMeta = page('dpad', 'app.nav.dpad', 'D-Pad', 'dpad',
 /** The Library (console v2, V6): your games' configurations, and which game
  *  launches which. Tabs on LB/RB. */
 export const LIBRARY_PAGES: PageMeta[] = [
-  page('configurations', 'app.nav.configurations', 'Games', 'library', 'studio', 'Every configuration and base in your config folder, and which one is live.', 'library'),
+  page('configurations', 'app.nav.configurations', 'Games', 'library', 'studio', 'Choose a game to see its configurations.', 'library'),
   page('bases', 'app.nav.bases', 'Bases', 'inherited', 'studio', 'Shared settings games are built on. Change a base and every game on it follows.', 'library'),
   page('associations', 'app.nav.associations', 'Auto-switch', 'associations', 'studio', 'Make a configuration live by itself when its game comes to the front.', 'library'),
 ]

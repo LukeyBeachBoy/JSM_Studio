@@ -18,6 +18,23 @@ const serializer=load('src/utils/configSerializer.ts')
 const params={curveType:'QUADRATIC',minSens:5,maxSens:21,minThreshold:0,maxThreshold:80,naturalVHalf:20,powerVRef:20,powerExponent:.5,sigmoidMid:20,sigmoidWidth:8,jumpTau:1.5}
 const near=(a,b)=>assert(Math.abs(a-b)<.0001,`${a} != ${b}`)
 const floor=(value,enabled=value>0)=>({...params,steadying:{cutoff:0,recovery:5,floor:value,enabled}})
+const { effectiveGyroCurveParams } = load('src/utils/gyroSpeed.ts')
+const dreamProfile = 'MIN_GYRO_SENS = 5 3\nMAX_GYRO_SENS = 21 6\nACCEL_CURVE = QUADRATIC\nMAX_GYRO_THRESHOLD = 80\nGYRO_CUTOFF_SPEED = 0.4\nGYRO_CUTOFF_RECOVERY = 5\n'
+for (const start of ['0', '2 1.5']) {
+ const tuned = dreamProfile + 'GYRO_STEADYING_FLOOR = ' + start
+ for (const axis of ['x', 'y']) {
+  const bypass = effectiveGyroCurveParams(tuned + '\nGYRO_STEADYING = OFF', tuned, axis)
+  const original = effectiveGyroCurveParams(tuned, tuned, axis)
+  const restored = effectiveGyroCurveParams(tuned + '\nGYRO_STEADYING = ON', tuned, axis)
+  for (const v of [0.2, 0.4, 0.41, 2, 5, 40, 80]) {
+   const expected = axis === 'x' ? 5 + 16 * (v / 80) ** 2 : 3 + 3 * (v / 80) ** 2
+   near(curves.accelSensitivityAt(v, bypass), v < 0.4 ? 0 : expected)
+   const noCutoff = {...original, steadying: {...original.steadying, cutoff: 0}}
+   near(curves.accelSensitivityAt(v, original), v < 0.4 ? 0 : curves.accelSensitivityAt(v, noCutoff))
+   near(curves.accelSensitivityAt(v, restored), curves.accelSensitivityAt(v, original))
+  }
+ }
+}
 near(curves.accelSensitivityAt(0,floor(2)),2)
 near(curves.accelSensitivityAt(1,floor(2)),2.1739048)
 near(curves.accelSensitivityAt(3,floor(2)),4.0630376)

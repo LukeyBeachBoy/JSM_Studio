@@ -47,11 +47,11 @@ export function DirectionAdvanced({ open, onClose, trail, onTilt, tiltUnavailabl
       hints={gyro.callbacks.onTryIt ? [{ button: 'X', label: 'Try it' }] : undefined}>
       <PadActions x={gyro.callbacks.onTryIt}><div className={styles.split} data-direction-advanced="">
         <section className={styles.splitRows}>
-          <p className={styles.note}>Which rotations count, and which controllers.</p>
           <RowLabel>Which rotations aim</RowLabel>
           <KeyChoiceRow k="MOUSE_X_FROM_GYRO_AXIS" label="Left/right aim comes from" fallback="Y" options={AXIS_OPTIONS} disabled={localOnly}
-            hint={local ? 'Pairs add together, so they can boost or cancel.' : 'Only when Gyro space is Local'} />
-          <KeyChoiceRow k="MOUSE_Y_FROM_GYRO_AXIS" label="Up/down aim comes from" fallback="X" options={AXIS_OPTIONS} disabled={localOnly} hint="Both only when Gyro space is Local" />
+            hint={local ? 'Yaw lets you aim by turning the controller left or right. Roll lets you lean it like a steering wheel.' : localOnly} />
+          <KeyChoiceRow k="MOUSE_Y_FROM_GYRO_AXIS" label="Up/down aim comes from" fallback="X" options={AXIS_OPTIONS} disabled={localOnly}
+            hint={local ? 'Choose Pitch to look up or down by tipping the front of the controller.' : localOnly} />
           <SegmentedRow label="Tilt activation" hint="When tilting counts; what it does is under Fine-tune ▸ Tilt" value={tiltMode} setting={tiltMode === 'hold_off' ? 'TILT_OFF' : 'TILT_ON'}
             disabled={tiltUnavailable ?? gyro.locked} data={{ 'data-setting': 'TILT_ON' }}
             options={[

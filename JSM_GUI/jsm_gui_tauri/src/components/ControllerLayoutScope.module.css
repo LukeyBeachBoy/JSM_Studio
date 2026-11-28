@@ -54,8 +54,6 @@
 .addLayout { padding-top: var(--sp-2); }
 .addLayout label { display: block; font-weight: 600; margin-bottom: 10px; }
 .addLayout > div { display: flex; gap: 10px; flex-wrap: wrap; }
-.addLayout select, .addLayout button { min-height: 42px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line-1); border-radius: var(--r-row); color: var(--text-1); background: var(--surface-control); font: inherit; }
-.addLayout button { background: var(--accent); color: var(--text-on-accent); font-weight: var(--fw-semibold); cursor: pointer; }
-.addLayout select:focus-visible, .addLayout button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.addLayout select { flex: 1; min-width: 160px; }
+.addLayout [role="combobox"] { flex: 1; min-width: 160px; }
+.addLayout .addAction { min-height: var(--row-h-compact); }
 .addLayout p { color: var(--text-3); line-height: 1.5; margin: 12px 0 0; }

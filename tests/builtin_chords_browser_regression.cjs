@@ -38,7 +38,8 @@ const {chromium}=require('C:/Users/luker/.cache/codex-runtimes/codex-primary-run
  await cards.nth(1).click();
  const picker=page.getByRole('dialog',{name:/Choose inputs to hold/});await picker.waitFor();
  assert.equal(await page.evaluate(()=>document.body.dataset.padListening==='true'),false,'Visual picking opens without listening');
- await picker.getByRole('combobox',{name:'Controller picture',exact:true}).selectOption('type-25');
+ await picker.getByRole('combobox',{name:'Controller picture',exact:true}).press('Enter');
+ await page.getByRole('option',{name:/Azeron Cyborg/}).first().press('Enter');
  await picker.locator('[data-command="JOY21"]').click();
  await page.waitForFunction(()=>window.testChords.find(c=>c.id==='photo').triggerGroups[0].includes('JOY21'));
  await picker.locator('[data-command="JOY21"]').click();

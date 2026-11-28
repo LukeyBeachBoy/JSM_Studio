@@ -50,7 +50,7 @@ const PROFILE = ['RESET_MAPPINGS', 'LEFT_TOUCHPAD_MODE = MOUSE', 'RIGHT_TOUCHPAD
     const own = (sub, name) => row(sub, new RegExp(`^${name} has its own feel`));
     const segment = (sub, column, label) => sub.locator(`[data-feel="${column}"] [role="radiogroup"][aria-label="${label}"]`);
     const chosen = async (sub, column, label) => (await segment(sub, column, label).locator('[data-current="true"]').innerText()).trim();
-    const step = async (target, key, count = 1) => { await target.focus(); for (let i = 0; i < count; i++) await page.keyboard.press(key); };
+    const { adjustField: step } = require('./adjust_field_helper.cjs');
     // A switch row (SummaryRow toggle): A adjusts, ◂ ▸ choose Off / On, A keeps.
     const isOn = async target => (await target.locator('.summary-row__value').innerText()).trim() === 'On';
     const flip = async target => { const on = await isOn(target); await target.focus(); await page.keyboard.press('Enter'); await page.keyboard.press(on ? 'ArrowLeft' : 'ArrowRight'); await page.keyboard.press('Enter'); };

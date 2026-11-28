@@ -33,8 +33,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('jsm:navigate-page', { detail: 'gyro' })));
       const speed = page.locator('[data-setting="GYRO_SENS"]').first();
       await speed.waitFor();
-      await speed.focus();
-      await page.keyboard.press('ArrowRight');
+      await speed.press('Enter');
+      await speed.press('ArrowRight');
+      await speed.press('Escape');
       await page.waitForFunction(() => /^Unsaved/.test(document.querySelector('.titlebar .state-button')?.textContent ?? ''));
     };
     const saved = () => page.waitForFunction(() => /^Live/.test(document.querySelector('.titlebar .state-button')?.textContent ?? ''), null, { timeout: 8000 });

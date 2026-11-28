@@ -12,7 +12,7 @@ import { AppIconImage } from './AppIconImage'
 import { MoreSheet } from './library/LibrarySheets'
 import styles from './AssociationsPage.module.css'
 import lib from './library/Library.module.css'
-import { useSlots } from '../hooks/useSlots'
+import { slotLabel, useSlots } from '../hooks/useSlots'
 import { Select } from './ui/Select'
 
 type AssociationsPageProps = {
@@ -128,9 +128,11 @@ export function AssociationsPage({ libraryProfiles, autoloadEnabled, runtimeBusy
     const picked = await desktopBridge.pickExecutable().catch(() => null)
     if (!picked) return
     const stem = processStemOf(picked)
-    if (!same(stem, rule.processName)) await desktopBridge.deleteAutoloadRule(rule.processName)
-    const saved = await desktopBridge.saveAutoloadRule(stem, rule.profileName ?? appliedProfileName ?? libraryProfiles[0], { exePath: picked, autoApply: !rule.paused })
-    if (!saved) showToast('Couldn’t change the app.', 'error')
+    const saved = await desktopBridge.saveAutoloadRule(stem, rule.profileName ?? appliedProfileName ?? libraryProfiles[0], { exePath: picked, autoApply: !rule.paused, slot: rule.slot ?? undefined })
+    if (!saved) { showToast('Couldn’t change the app.', 'error'); return }
+    if (!same(stem, rule.processName) && !(await desktopBridge.deleteAutoloadRule(rule.processName)).success) {
+      showToast('The new app was saved. Remove the old app from Auto-switch.', 'error')
+    }
     changed()
   }
 
@@ -168,7 +170,7 @@ export function AssociationsPage({ libraryProfiles, autoloadEnabled, runtimeBusy
     <div className={lib.lwgLayout} aria-busy={loading || undefined}>
       <div className={lib.page} ref={listRef}>
         <div className={lib.master} data-hints="A:Turn on / off;B:Home">
-          <span><b>Switch configurations automatically</b><small>{autoloadEnabled ? 'When an app below comes to the front, its configuration goes live.' : 'Off: the one you make live stays until you change it'}</small></span>
+          <span><b>Switch configurations automatically</b><small>{autoloadEnabled ? slots?.enabled ? 'Each game updates its destination slot when it comes to the front. Slot 1 is the default.' : 'When an app below comes to the front, its configuration goes live.' : 'Off: the one you make live stays until you change it'}</small></span>
           <Switch on={autoloadEnabled} label="Switch configurations automatically" disabled={runtimeBusy} onChange={onAutoloadEnabledChange} />
         </div>
 
@@ -188,12 +190,12 @@ export function AssociationsPage({ libraryProfiles, autoloadEnabled, runtimeBusy
                   </button>
                   <span className={lib.loads}>loads<span className={lib.loadsChip}>{rule.kind === 'profile' && rule.profileName ? <>{swatch(rule.profileName)}{rule.profileName}{rule.missingProfile ? ' (missing)' : ''}</> : 'Custom'}</span></span>
                   <Switch on={!rule.paused} label={`Auto-switch for ${exeName(rule.processName)}`} disabled={runtimeBusy} onChange={on => void setPaused(rule, !on)} />
-                  {slots?.enabled && rule.profileName && <Select ariaLabel={`${exeName(rule.processName)} destination slot`} value={String(rule.slot ?? 1)} disabled={runtimeBusy}
-                    options={slots.slots.map(slot => ({ value: String(slot.id), label: `Slot ${slot.id} · ${slot.name}` }))}
+                  {slots?.enabled && rule.profileName && <label className={lib.ruleDestination}>Destination slot<Select ariaLabel={`${exeName(rule.processName)} destination slot`} value={String(rule.slot ?? 1)} disabled={runtimeBusy}
+                    options={slots.slots.map(slot => ({ value: String(slot.id), label: slotLabel(slot) }))}
                     onValueChange={value => { void desktopBridge.saveAutoloadRule(rule.processName, rule.profileName!, { slot: Number(value) }).then(saved => {
                       if (!saved) throw new Error('Could not save the destination slot')
                       setRules(previous => previous.map(item => item.processName === saved.processName ? saved : item))
-                    }).catch(error => showToast(String(error), 'error')) }} />}
+                    }).catch(error => showToast(String(error), 'error')) }} /></label>}
                   {live && <p className={lib.appHint}>{slots?.enabled ? `Updates Slot ${rule.slot ?? 1} when this game is in front. Goes live when that slot is active.` : 'Goes live when this game is in front.'}</p>}
                 </li>
               )
@@ -280,7 +282,7 @@ export function AssociationsPage({ libraryProfiles, autoloadEnabled, runtimeBusy
             { key: 'toggle', icon: 'apply', label: moreFor.paused ? 'Turn on' : 'Turn off', note: moreFor.paused ? 'Goes live when it comes to the front' : 'Keeps its art; doesn’t go live', run: () => { setMoreFor(null); void setPaused(moreFor, !moreFor.paused) } },
             { key: 'exe', icon: 'folder', label: 'Change the app', note: 'Browse for its .exe', run: () => void changeExe(moreFor) },
           ]}
-          remove={{ label: `Remove ${exeName(moreFor.processName)}`, body: <>{moreFor.profileName ? <><b>{moreFor.profileName}</b> no longer goes live when {exeName(moreFor.processName)} comes to the front. The configuration stays in your library.</> : `${exeName(moreFor.processName)} no longer runs anything when it comes to the front.`}</>, run: () => { const rule = moreFor; setMoreFor(null); void remove(rule) } }} />
+          remove={{ question: 'Remove auto-switch rule?', label: 'Remove', body: <>{moreFor.profileName ? <><b>{moreFor.profileName}</b> no longer goes live when {exeName(moreFor.processName)} comes to the front. The configuration stays in your library.</> : `${exeName(moreFor.processName)} no longer runs anything when it comes to the front.`}</>, run: () => { const rule = moreFor; setMoreFor(null); void remove(rule) } }} />
       )}
       <Sheet open={addOpen} onClose={() => setAddOpen(false)} eyebrow="Library · Auto-switch" title="Add app" description="Pick one that’s running, or browse for an .exe. It loads the configuration with its name, or the live one; A on it changes that."
         hints={[{ button: 'A', label: 'Add' }, { button: 'B', label: 'Back' }]} width={560}>

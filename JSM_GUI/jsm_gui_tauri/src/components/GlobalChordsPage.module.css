@@ -63,7 +63,6 @@
 .pickerColumns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-5); }
 .pickerColumns section { min-width: 0; }
 .pictureController { display: flex; flex-direction: column; gap: var(--sp-2); }
-.pictureController select { padding: 12px; color: var(--text-1); background: var(--surface-row); border: 1px solid var(--line-1); border-radius: var(--r-card); font: inherit; }
 .mousePicker { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-4); }
 .mousePicker svg { flex: 0 0 125px; width: 125px; }
 .mousePicker [role='button'] { cursor: pointer; }

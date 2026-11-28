@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { padCurveSpeed } from '../../hooks/useTelemetry'
 import type { ButtonDefinition } from '../../keymap/schema'
 import { SubPage, FineTune, AdvancedParts, ModeCards, OpenRow, SegmentedRow, ValueRow, stepGroup, type FineTuneGroup } from '../ui/console'
 import { SummaryRow } from '../ui/SummaryRow'
@@ -94,11 +95,13 @@ export function TrackpadFineTune(props: Props) {
       ownRange: { min: accel?.minThreshold ?? TOUCHPAD_ACCEL_DEFAULTS.minThreshold, max: accel?.maxThreshold ?? TOUCHPAD_ACCEL_DEFAULTS.maxThreshold },
     } : {}),
   })
+  const previewSpeed = padCurveSpeed(page.liveDevice?.status, side === 'right' ? 'right' : 'left', sens, sensY)
+  const restRadius = readNumber(text, 'TOUCHPAD_REST_RADIUS', 0)
   const movement = readNumber(text, 'TOUCHPAD_MOVEMENT_THRESHOLD', 0)
   const speedGroup: FineTuneGroup = {
     id: 'speed', label: 'Sensitivity & acceleration', title: 'Sensitivity & acceleration', description: 'How far the cursor goes for a swipe, and whether fast swipes go further.',
     status: !isMouse ? 'Used when this pad is a mouse' : `${isSet(text, `${P}TOUCHPAD_SENS`) ? `${sens.toFixed(2)}×` : 'Default speed'} · ${accelPreset === 'off' ? 'acceleration off' : accelPreset === 'gyro' ? 'same curve as gyro' : `${accelPreset} acceleration`}`,
-    changed: isSet(text, `${P}TOUCHPAD_SENS`, 'TOUCHPAD_ACCEL_MIN_GAIN', 'TOUCHPAD_ACCEL_MAX_GAIN', 'TOUCHPAD_ACCEL_CURVE', 'ACCEL_CURVE_LINK', 'TOUCHPAD_MOVEMENT_THRESHOLD', 'TOUCHPAD_ACCELERATION'),
+    changed: isSet(text, `${P}TOUCHPAD_SENS`, 'TOUCHPAD_ACCEL_MIN_GAIN', 'TOUCHPAD_ACCEL_MAX_GAIN', 'TOUCHPAD_ACCEL_CURVE', 'ACCEL_CURVE_LINK', 'TOUCHPAD_MOVEMENT_THRESHOLD', 'TOUCHPAD_REST_RADIUS', 'TOUCHPAD_ACCELERATION'),
     content: <>
       {!isMouse && <Note>{name} isn’t set to Mouse, so these only apply once it is.</Note>}
       <ValueRow hero label="Sensitivity" setting={`${P}TOUCHPAD_SENS`} value={sens} min={0} max={10} step={0.05} fineStep={0.01} format={value => `${value.toFixed(2)}×`}
@@ -111,11 +114,14 @@ export function TrackpadFineTune(props: Props) {
           else if (found) writeChoice(setText, { ACCEL_CURVE_LINK: link === 'TOUCHPAD_USES_GYRO' ? null : page.accel?.link ?? null, TOUCHPAD_ACCEL_CURVE: found.curve === 'LINEAR' ? null : found.curve, TOUCHPAD_ACCEL_MIN_GAIN: found.minGain === 1 ? null : found.minGain, TOUCHPAD_ACCEL_MAX_GAIN: found.maxGain === 1 ? null : found.maxGain }, { TOUCHPAD_ACCEL_CURVE: 'LINEAR', TOUCHPAD_ACCEL_MIN_GAIN: 1, TOUCHPAD_ACCEL_MAX_GAIN: 1 })
           else setAdvanced('curve')
         }} />
+      <ValueRow label="Resting thumb radius" hint="Ignore small shifts when your thumb lands or rests. Slide past this distance to start moving." setting="TOUCHPAD_REST_RADIUS"
+        value={restRadius} min={0} max={100} step={2} fineStep={1} format={value => value ? `${value} pad px` : 'Off'}
+        onChange={value => writeKey(setText, 'TOUCHPAD_REST_RADIUS', value)} onReset={() => writeKey(setText, 'TOUCHPAD_REST_RADIUS', null)} />
       <ValueRow label="Movement threshold" hint="Ignore a thumb creeping slower than this" setting="TOUCHPAD_MOVEMENT_THRESHOLD" value={movement} min={0} max={500} step={5} format={value => value === 0 ? 'Off' : `${value} px/s`}
         onChange={value => writeKey(setText, 'TOUCHPAD_MOVEMENT_THRESHOLD', value || null)} onReset={() => writeKey(setText, 'TOUCHPAD_MOVEMENT_THRESHOLD', null)} />
       <OpenRow label="Advanced" hint="Vertical sensitivity, legacy acceleration, curve type, speed thresholds, gain range and curve linking" onOpen={() => setAdvanced('vertical')} />
     </>,
-    visual: <AccelVisual speed={page.liveDevice?.status ? pad.speed ?? 0 : null} current={params()} presets={TOUCHPAD_ACCEL_PRESETS.map(item => ({ label: item.label, params: params(item) }))} />,
+    visual: <AccelVisual speed={previewSpeed ?? null} current={params()} presets={TOUCHPAD_ACCEL_PRESETS.map(item => ({ label: item.label, params: params(item) }))} />,
   }
 
   // ---- Glide
@@ -479,7 +485,7 @@ function AccelVisual({ speed, current, presets }: { speed: number | null; curren
   const maxGain = Math.max(1, ...all.flatMap(params => [params.minSens, params.maxSens])) * 1.1
   const path = (p: AccelCurveParams) => Array.from({ length: 61 }, (_, index) => { const v = (index / 60) * top; return `${index ? 'L' : 'M'}${40 + (v / top) * 320},${190 - (accelSensitivityAt(v, p) / maxGain) * 160}` }).join(' ')
   return (
-    <VisualPanel title="Acceleration gain" chip={speed === null ? undefined : `live ${Math.round(speed)} px/s`} caption={`Curve gain before pad sensitivity and other mouse filters. Range: 0–${top} px/s; gain 0–${Number(maxGain.toFixed(2))}×.`}>
+    <VisualPanel title="Acceleration gain" chip={speed === null ? 'No live input' : speed === 0 ? 'Swipe to preview' : `${Math.round(speed)} px/s · ${accelSensitivityAt(speed, current).toFixed(2)}×`} caption={`Swipe this pad to preview gain at your edited sensitivity. The chart spans 0–${top} px/s and 0–${Number(maxGain.toFixed(2))}× gain.`}>
       <svg viewBox="0 0 380 220" role="img" aria-label={`Trackpad acceleration curve. Swipe speed from 0 to ${top} pixels per second; gain from 0 to ${Number(maxGain.toFixed(2))}.${speed === null ? '' : ` Live: ${Math.round(speed)} pixels per second, ${accelSensitivityAt(speed, current).toFixed(2)} times gain.`}`}>
         <path d="M40 30 V190 H360" stroke="var(--line-2)" strokeWidth="1.5" fill="none" />
         {presets.map(preset => <g key={preset.label}><path d={path(preset.params)} stroke="var(--text-2)" strokeWidth="1.5" strokeDasharray="4 4" fill="none" /><text x="356" y={190 - (accelSensitivityAt(top, preset.params) / maxGain) * 160 - 4} fill="var(--text-2)" fontSize="10" textAnchor="end">{preset.label}</text></g>)}

@@ -22,6 +22,14 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
+export const ADJUSTABLE_FIELD = ':is([data-arrows="horizontal"], [data-arrows="both"]):not([data-preview-navigation])'
+
+export function finishFieldAdjustment(target: EventTarget | null = document.activeElement) {
+  if (!(target instanceof HTMLElement) || !target.matches(ADJUSTABLE_FIELD) || target.dataset.adjusting !== 'true') return
+  delete target.dataset.adjusting
+  window.dispatchEvent(new Event('jsm:interaction-hint'))
+}
+
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'email', 'password', 'number', 'tel'])
 
 // Runs for every focusable on the page on every move, so it has to be cheap:
@@ -111,7 +119,7 @@ const ENTRY_SKIP_SELECTOR = '[data-nav-entry-skip], [role="toolbar"], .page-head
 export const pageEntryTarget = (items: HTMLElement[]) => items.find(element => !element.closest(ENTRY_SKIP_SELECTOR)) ?? items[0]
 
 const focusablesIn = (scope: ParentNode) =>
-  Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(element => !element.matches(NAV_SKIP_SELECTOR) && isVisible(element))
+  Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR + ', [data-nav-roving]')).filter(element => !element.matches(NAV_SKIP_SELECTOR) && isVisible(element))
 
 // Where focus was on the page being shown, for Down from the page tabs.
 // Forgotten when the page is left: a page always opens at its top.
@@ -352,6 +360,8 @@ export function useKeyboardNav({ onPageStep, onEscape, activePage, contentSelect
     update()
     const observer = new MutationObserver(() => {
       if (topmostOverlay() !== lastOverlay || (lastOverlay && !lastOverlay.isConnected)) update()
+      // A portalled Select owns focus until it returns to its trigger.
+      if (radixPopoverOpen()) return
       // Inline picker content can disappear while its enclosing sheet stays
       // mounted. Restore inside that sheet before another pad action arrives.
       const overlay = topmostOverlay()
@@ -410,6 +420,41 @@ export function useKeyboardNav({ onPageStep, onEscape, activePage, contentSelect
       return true
     }
 
+    // Console fields keep their shortcuts and pointer controls. Only deliberate
+    // adjustment hands horizontal input to their value handler.
+    const onFieldBlur = (event: FocusEvent) => finishFieldAdjustment(event.target)
+    const fieldKey = (event: KeyboardEvent) => {
+      const field = event.target
+      if (!(field instanceof HTMLElement) || field !== document.activeElement || !field.matches(ADJUSTABLE_FIELD) ||
+        event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || navigationSuspended() || radixPopoverOpen()) return
+      const adjusting = field.dataset.adjusting === 'true'
+      if (adjusting && ['[', ']', 'PageDown', 'PageUp'].includes(event.key)) {
+        finishFieldAdjustment(field)
+        return
+      }
+      const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+      const enter = event.key === 'Enter' || event.key === ' '
+      if (horizontal && !adjusting) {
+        move(event.key)
+      } else if (enter && !adjusting) {
+        if (!event.repeat && field.getAttribute('aria-disabled') !== 'true') {
+          field.dataset.adjusting = 'true'
+          window.dispatchEvent(new Event('jsm:interaction-hint'))
+        }
+      } else if (adjusting && (enter || event.key === 'Escape')) {
+        if (!event.repeat) {
+          finishFieldAdjustment(field)
+          // Keep the original action inside edit mode (e.g. exact number entry).
+          if (event.key === 'Enter' || (enter && field.matches('button'))) return
+        }
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        if (adjusting && field.dataset.arrows === 'both') return
+        if (adjusting) finishFieldAdjustment(field)
+        move(event.key)
+      } else return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
     const handler = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || navigationSuspended()) return
       if (radixPopoverOpen()) return
@@ -434,11 +479,15 @@ export function useKeyboardNav({ onPageStep, onEscape, activePage, contentSelect
       switch (event.key) {
         case 'Tab': {
           const overlay = topmostOverlay()
-          const items = focusablesIn(overlay ?? document.body)
+          // Help and other keyboard stops skipped by the spatial D-pad walk
+          // still belong to the Tab sequence, including inside a focus trap.
+          const items = Array.from((overlay ?? document.body).querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isVisible)
           const index = items.indexOf(document.activeElement as HTMLElement)
-          if (items.length && (index < 0 || (!event.shiftKey && index === items.length - 1) || (event.shiftKey && index === 0))) {
+          if (items.length) {
             event.preventDefault()
-            items[event.shiftKey ? items.length - 1 : 0].focus()
+            const next = index < 0 ? (event.shiftKey ? items.length - 1 : 0)
+              : (index + (event.shiftKey ? -1 : 1) + items.length) % items.length
+            items[next].focus()
           }
           return
         }
@@ -474,7 +523,7 @@ export function useKeyboardNav({ onPageStep, onEscape, activePage, contentSelect
         case 'ArrowRight': {
           const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
           if (isMultilineEntry || (isTextEntry && inputType !== 'number' && horizontal) || (usesArrowsNatively && horizontal)) return
-          if (move(event.key)) event.preventDefault()
+          if (move(event.key) || inputType === 'number' || inputType === 'range') event.preventDefault()
           return
         }
         default:
@@ -494,9 +543,16 @@ export function useKeyboardNav({ onPageStep, onEscape, activePage, contentSelect
       }
       move((event as CustomEvent<string>).detail)
     }
+    window.addEventListener('keydown', fieldKey, true)
+    document.addEventListener('focusout', onFieldBlur)
     window.addEventListener('jsm:navigate-direction', direction)
     window.addEventListener('keydown', handler)
-    return () => { window.removeEventListener('keydown', handler); window.removeEventListener('jsm:navigate-direction', direction) }
+    return () => {
+      window.removeEventListener('keydown', fieldKey, true)
+      document.removeEventListener('focusout', onFieldBlur)
+      window.removeEventListener('keydown', handler)
+      window.removeEventListener('jsm:navigate-direction', direction)
+    }
   }, [onPageStep, onEscape])
 
   return { modalOpen }
@@ -635,6 +691,16 @@ export function shellTarget(current: HTMLElement | null, key: string, remembered
 // freely.
 export function directionalTarget(current: HTMLElement, candidates: HTMLElement[], direction: string) {
   const horizontal = direction === 'ArrowLeft' || direction === 'ArrowRight'
+  const fineTune = horizontal && current.closest('[data-fine-tune]')
+  if (fineTune) {
+    const local = candidates.filter(candidate => fineTune.contains(candidate))
+    const content = current.closest('[data-nav-region="fine-tune-content"]')
+    if (content && direction === 'ArrowLeft') {
+      const neighbor = nearestIn(current, local.filter(candidate => content.contains(candidate)), direction, true)
+      return neighbor ?? local.find(candidate => candidate.matches('[data-nav-region="fine-tune-rail"] [aria-current="true"]'))
+    }
+    return nearestIn(current, local, direction)
+  }
   const region = horizontal ? null : current.closest<HTMLElement>('[data-nav-region]')
   if (region) {
     const inside = candidates.filter(candidate => candidate.closest('[data-nav-region]') === region)

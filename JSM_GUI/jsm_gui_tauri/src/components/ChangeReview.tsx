@@ -7,6 +7,12 @@ import { readVirtualMenus } from '../utils/virtualMenus'
 import { inputDefinitions, layerEntries, layerHue, layerSlot, layerVerbLabels, overrideInput, readableSetting, readLayers, type ConfigLayer } from '../utils/layers'
 import { inputDisplayName } from '../keymap/inputNames'
 import { describeBinding } from '../utils/bindingDescription'
+import { projectController } from '../utils/controllerLayouts'
+import { readGyroSpeed, upperTurnSpeedLabel } from '../utils/gyroSpeed'
+import { projectLayer } from '../utils/layers'
+import { normalizeAccelCurveLink } from '../utils/accelCurve'
+import { readVirtualSetting } from '../utils/virtualStickSettings'
+import { reviewDestination } from '../utils/reviewDestination'
 import { isGyroRouteKey } from '../utils/gyroRoutes'
 import type { ControllerVisualFamily } from '../utils/controllerStatus'
 import type { HistoryStep } from '../hooks/useConfigHistory'
@@ -33,16 +39,24 @@ const SETTING_NAMES: Record<string, string> = {
   LEFT_STICK_ROTATION: 'Left stick rotation', RIGHT_STICK_ROTATION: 'Right stick rotation',
   LEFT_STICK_RESTRICTOR_RING: 'Left stick restrictor ring', RIGHT_STICK_RESTRICTOR_RING: 'Right stick restrictor ring',
   LEFT_STICK_RESTRICTOR_RANGE: 'Left stick ring travel', RIGHT_STICK_RESTRICTOR_RANGE: 'Right stick ring travel',
-  GYRO_SENS: 'Turn speed', MIN_GYRO_SENS: 'Turn speed, slow', MAX_GYRO_SENS: 'Turn speed, fast', IN_GAME_SENS: 'Game sensitivity',
-  REAL_WORLD_CALIBRATION: 'Real-world calibration (RWC)', COUNTER_OS_MOUSE_SPEED: 'Ignore Windows pointer speed', IGNORE_OS_MOUSE_SPEED: 'Ignore Windows pointer speed',
+  GYRO_SENS: 'Real-world sensitivity (RWS)', MIN_GYRO_SENS: 'Slow-turn sensitivity', MAX_GYRO_SENS: 'Fast-turn sensitivity',
+  MIN_GYRO_THRESHOLD: 'Acceleration starts at', ACCEL_CURVE: 'Acceleration curve',
+  ACCEL_CURVE_LINK: 'Curve source', ACCEL_NATURAL_VHALF: 'Half-way speed', ACCEL_POWER_VREF: 'Reference speed', ACCEL_POWER_EXPONENT: 'Power exponent',
+  ACCEL_SIGMOID_MID: 'Midpoint', ACCEL_SIGMOID_WIDTH: 'Width', ACCEL_JUMP_TAU: 'Jump transition width', IN_GAME_SENS: 'In-game sensitivity',
+  GYRO_STEADYING: 'Use steadying', GYRO_CUTOFF_SPEED: 'Ignore turns slower than', GYRO_CUTOFF_RECOVERY: 'Full sensitivity returns at', GYRO_STEADYING_FLOOR: 'Starting sensitivity',
+  GYRO_SMOOTH_THRESHOLD: 'Smooth turns slower than', GYRO_SMOOTH_TIME: 'Smoothing time', GYRO_SMOOTHING_DECAY: 'Exponential smoothing',
+  GYRO_ANGLE_SNAP: 'Snap to an axis within', GYRO_ANGLE_SNAP_EASE: 'Angle snapping easing', GYRO_CLICK_DAMPEN: 'Click damping',
+  DECEL_BRAKE_STRENGTH: 'Braking strength', DECEL_BRAKE_THRESHOLD: 'Speed drop needed to brake', TRACKBALL_DECAY: 'Trackball slowdown',
+  REAL_WORLD_CALIBRATION: 'Calibration factor (RWC)', COUNTER_OS_MOUSE_SPEED: 'Ignore Windows pointer speed', IGNORE_OS_MOUSE_SPEED: 'Ignore Windows pointer speed',
   GYRO_ON: 'Gyro on while holding', GYRO_OFF: 'Gyro off while holding', HOLD_PRESS_TIME: 'Hold time', DBL_PRESS_WINDOW: 'Double-tap window', SIM_PRESS_WINDOW: 'Press together window',
   LIGHT_BAR: 'Controller light', LED_BRIGHTNESS: 'Light brightness', LEFT_TOUCHPAD_ROTATION: 'Left pad rotation', RIGHT_TOUCHPAD_ROTATION: 'Right pad rotation',
   RIGHT_TOUCHPAD_SENS: 'Right pad speed', LEFT_TOUCHPAD_SENS: 'Left pad speed', TOUCHPAD_SENS: 'Touchpad speed', VIRTUAL_CONTROLLER: 'Controller output',
 }
-const settingName = (key: string) => SETTING_NAMES[key] ?? readableSetting(key).replace(/\bsens\b/gi, 'sensitivity').replace(/\bmin\b/gi, 'minimum').replace(/\bmax\b/gi, 'maximum')
+export const settingName = (key: string) => SETTING_NAMES[key] ?? readableSetting(key).replace(/\bsens\b/gi, 'sensitivity').replace(/\bmin\b/gi, 'minimum').replace(/\bmax\b/gi, 'maximum').replace(/^./, first => first.toUpperCase())
 
 type Group = { id: string; label: string; order: number; hue?: string }
 const groupOf = (change: ConfigChange, layers: ConfigLayer[]): Group => {
+  if (change.key.startsWith('# @gyro-curve') && !change.layerId && !change.model) return { id: 'gyro', label: 'Gyro', order: 5 }
   if (change.kind === 'menu') return { id: 'menus', label: 'Menus', order: 6 }
   if (change.kind === 'order' || change.kind === 'layer' || change.kind === 'property') return { id: 'modes', label: 'Layers', order: 7 }
   if (change.kind === 'controller') return { id: `controller:${change.model}`, label: `Only for ${controllerModelLabel(change.model ?? '')}`, order: 9 }
@@ -62,8 +76,26 @@ export type ReviewRow = { name: string; input?: string; icon?: 'gyro' | 'menuLay
 
 /** One change, as a row reads it: what it is, before and after. */
 export function describeReviewChange(change: ConfigChange, from: string, to: string, layers: ConfigLayer[], family: ControllerVisualFamily, t: TFunction): ReviewRow {
+  const keyName = (key: string) => {
+    if (key !== 'MAX_GYRO_THRESHOLD') return settingName(key)
+    const doc = projectLayer(projectController(to, change.model ?? ''), change.layerId ?? '')
+    const prefix = change.key.slice(0, change.key.length - key.length)
+    const borrowed = normalizeAccelCurveLink(readVirtualSetting(doc, 'ACCEL_CURVE_LINK')) === 'GYRO_USES_TOUCHPAD'
+    return upperTurnSpeedLabel(readGyroSpeed(doc, prefix).curve, borrowed)
+  }
   const short = (command: string) => inputDisplayName(command, family)
   const layerName = (id: string) => layers.find(layer => layer.id.toUpperCase() === id.toUpperCase())?.name ?? 'a layer'
+  if (change.key.startsWith('# @gyro-curve ')) {
+    const curve = (line?: string) => {
+      if (!line) return 'Not set'
+      try {
+        const entries: string[] = JSON.parse(line.replace(/^# @gyro-curve [^=]+?=\s*/, ''))
+        const type = entries.find(entry => /^ACCEL_CURVE\s*=/.test(entry))?.split('=')[1].trim()
+        return type ? readableSetting(type) : 'Custom'
+      } catch { return 'Custom' }
+    }
+    return { name: 'Saved custom acceleration curve', icon: 'gyro', before: curve(change.before), after: curve(change.after), beforeUnset: change.before === undefined }
+  }
   if (change.kind === 'menu') {
     const field = change.menuField ?? ''
     const what = field === 'menu' ? 'Menu' : field.startsWith('slot:') ? `Slice ${Number(field.slice(5)) + 1}` : change.key
@@ -107,10 +139,15 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
       if (line === undefined) return 'Same as shared'
       const assignment = line.match(/^([^=#]+?)\s*=\s*(.*)$/)
       if (!assignment) return line.startsWith('# @') ? line.replace(/^#\s*@(label|icon)\s+[^=]*=\s*/, '') || 'No name' : line
+      const number = assignment[2].trim()
+      if (/^[-\d.]+$/.test(number)) {
+        if (/GYRO_SENS$/.test(assignment[1])) return `${number}×`
+        if (/GYRO_(THRESHOLD|CUTOFF_SPEED|CUTOFF_RECOVERY)$/.test(assignment[1])) return `${number} °/s`
+      }
       return describeValue(assignment[1].trim(), assignment[2], {}, t)
     }
-    const input = overrideInput(change.key)
-    return { name: input ? inputLong(input, family, t) : change.key.startsWith('@layer:') ? `${layerName(change.key.slice(7))} layer` : settingName(change.key), input: input ?? undefined, icon: input ? undefined : 'tuning', before: value(change.before), after: value(change.after), beforeUnset: change.before === undefined }
+    const input = isBinding(change.key) ? overrideInput(change.key) : null
+    return { name: input ? inputLong(input, family, t) : change.key.startsWith('@layer:') ? `${layerName(change.key.slice(7))} layer` : keyName(targetOf(change.key)), input: input ?? undefined, icon: input ? undefined : 'tuning', before: value(change.before), after: value(change.after), beforeUnset: change.before === undefined }
   }
   // An entry: Default's own, or a mode's override.
   const key = targetOf(change.key)
@@ -138,12 +175,13 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
     if (raw === undefined) return unset
     const value = raw.replace(/#.*$/, '').trim()
     if (/_SENS$/.test(key) && /^-?[\d.]+$/.test(value)) return `${value}×`
+    if (/GYRO_(THRESHOLD|CUTOFF_SPEED|CUTOFF_RECOVERY)$/.test(key) && /^[-\d.]+$/.test(value)) return `${value} °/s`
     if (/^(true|ON)$/i.test(value)) return 'On'
     if (/^(false|OFF|NONE)$/i.test(value)) return 'Off'
     if (/^x[0-9a-f]{6}$/i.test(value)) return `#${value.slice(1)}`
     return value.split(/\s+/).map(part => isInput(part) ? short(part) : part.replace(/_/g, ' ').toLowerCase()).join(' ').replace(/^./, c => c.toUpperCase())
   }
-  return { name: `${settingName(key)}${inMode}`, icon: isGyroRouteKey(key) || /GYRO/.test(key) ? 'gyro' : 'tuning', before: format(change.before), after: format(change.after), beforeUnset: change.before === undefined, modifier }
+  return { name: `${keyName(key)}${inMode}`, icon: isGyroRouteKey(key) || /GYRO/.test(key) ? 'gyro' : 'tuning', before: format(change.before), after: format(change.after), beforeUnset: change.before === undefined, modifier }
 }
 
 /** A step in the history, as a sentence: "Horn on RB in Vehicles", "Turn speed 2.3×". */
@@ -264,15 +302,16 @@ export function ChangeReview(props: Props) {
             <h2 className={styles.groupLabel}>{group.hue && <span className={styles.groupSwatch} aria-hidden="true" />}{group.label}<span className={styles.count}>{entries.length}</span></h2>
             {entries.map((change, index) => {
               const row = describeReviewChange(change, props.baseline, props.text, layers, props.family, t)
+              const breadcrumb = reviewDestination(change).trail.join(' › ')
               const label = `Revert ${row.name}${row.modifier ? ` ${row.modifier.toLowerCase()}` : ''}`
               return <button key={change.id} type="button" className={styles.row} data-change-id={change.id} data-autofocus={groupIndex === 0 && index === 0 ? 'true' : undefined}
                 data-hints={`A:Go to it;X:Revert;Y:Undo · redo;${changes.length ? 'MENU:Hold to save and make live;' : ''}B:Back`}
                 data-caption={`${row.name}${row.modifier ? ` · ${row.modifier}` : ''} · ${row.before} → ${row.after}`}
-                aria-label={`${row.name}${row.modifier ? `, ${row.modifier}` : ''}: ${row.before} to ${row.after}`}
+                aria-label={`${row.name}${row.modifier ? `, ${row.modifier}` : ''}: ${row.before} to ${row.after}. ${breadcrumb}`}
                 onClick={() => props.onGoTo?.(change)}>
                 <span className={styles.what}>
                   {row.input ? <span className={styles.glyph}><InputGlyph command={row.input} family={props.family} size={24} /></span> : row.icon ? <span className={styles.glyph}><Icon name={row.icon} size={20} /></span> : null}
-                  <span className={styles.name}><b>{inputContent(row.name)}</b>{row.modifier && <small>{inputContent(row.modifier)}</small>}</span>
+                  <span className={styles.name}><b>{inputContent(row.name)}</b><small className={styles.trail}>{breadcrumb}</small>{row.modifier && <small>{inputContent(row.modifier)}</small>}</span>
                 </span>
                 <span className={styles.values}>
                   <s className={styles.before} data-unset={row.beforeUnset ? 'true' : undefined}>{inputContent(row.before)}</s>

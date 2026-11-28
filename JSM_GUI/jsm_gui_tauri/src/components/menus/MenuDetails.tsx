@@ -11,8 +11,9 @@ import { MenuPositionScreen } from '../keymap/VirtualMenuLibrary'
 import { ButtonCapture } from '../modes/ButtonCapture'
 import { useDeleteGuard } from '../modes/deleteGuard'
 import { InputGlyph } from '../glyphs/InputGlyph'
+import { Dialog } from '../ui/Dialog'
 import { Icon } from '../icons/Icon'
-import { ACTIVATION_CAPTION, ACTIVATION_LABEL, NAVIGATION_CAPTION, NAVIGATION_LABEL, REVEAL_CAPTION, REVEAL_LABEL, selectionCaption, selectionLabel, SOURCE_CAPTION, menuSourceAvailable, menuSourceLabel, TYPE_LABEL } from './menuText'
+import { ACTIVATION_CAPTION, ACTIVATION_LABEL, NAVIGATION_CAPTION, NAVIGATION_LABEL, REVEAL_CAPTION, REVEAL_LABEL, selectionCaption, selectionLabel, SOURCE_CAPTION, menuSourceAvailable, menuSourceLabel, unitOf } from './menuText'
 import styles from './Menus.module.css'
 
 // A menu's two sub-pages (console v2, MenuEditorMore): "Opened by" -- how it
@@ -21,7 +22,7 @@ import styles from './Menus.module.css'
 // the wheel's centre, when it shows, position, delete). ◂ ▸ change a row's
 // value in place; Y removes the open set of controls.
 
-type Panel = 'opened' | 'more'
+type Panel = 'opened' | 'more' | 'delete'
 type Option = { value: string; label: string; caption?: string }
 
 /** A value changed with ◂ ▸ in place. */
@@ -83,8 +84,24 @@ function PreviewColumn({ menu, menus }: { menu: VirtualMenu; menus: VirtualMenu[
   </section>
 }
 
+function DeleteMenuChoices({ menu, onKeep, onDelete }: { menu: VirtualMenu; onKeep: () => void; onDelete: () => void }) {
+  return <>
+    <p id="menu-delete-description">Deleting this menu removes its {unitOf(menu.type, menu.actions.length)} and controls. Bindings that open it will stop working. Save the configuration to keep this change.</p>
+    <button type="button" className={styles.keep} data-keep="" data-autofocus="" data-modal-close data-hints="A:Keep it;B:Keep it" onClick={onKeep}><b>Keep it</b><small>Nothing changes.</small></button>
+    <button type="button" className={styles.deleteButton} data-delete="" data-hints="A:Delete;B:Keep it" onClick={onDelete}>Delete {menu.name}</button>
+  </>
+}
+
 export function MenuDetails(props: Props) {
-  return props.panel === 'more' ? <MorePage {...props} /> : <OpenedByPage {...props} />
+  if (props.panel === 'delete') return (
+    <Dialog role="alertdialog" descriptionId="menu-delete-description" width={440} title={`Delete ${props.menu.name}?`} onClose={props.onClose}
+      hints={[{ button: 'A', label: 'Choose' }, { button: 'B', label: 'Keep it' }]}>
+      <div className={styles.deleteChoices}>
+        <DeleteMenuChoices menu={props.menu} onKeep={props.onClose} onDelete={props.onDelete} />
+      </div>
+    </Dialog>
+  )
+  return props.panel === 'opened' ? <OpenedByPage {...props} /> : <MorePage {...props} />
 }
 
 /** Lands the pad on the page's own first control, then asks the footer to read it. */
@@ -160,7 +177,7 @@ function OpenedByPage({ menu, menus, deviceType, family, onChange, onClose }: Pr
           {attachment ? <>
             <span className={styles.eyebrow}>How it opens</span>
             <div className={styles.howCards} role="radiogroup" aria-label="How it opens">
-              {(['COMMAND', 'HOLD', 'TOGGLE', 'ALWAYS'] as const).map(value => <button key={value} type="button" role="radio" aria-checked={attachment.activation === value} className={styles.howCard}
+              {(['COMMAND', 'HOLD', 'TOGGLE', 'ALWAYS'] as const).map(value => <button key={value} type="button" role="radio" data-review-field={attachment.activation === value ? 'opened' : undefined} aria-checked={attachment.activation === value} className={styles.howCard}
                 data-current={attachment.activation === value ? 'true' : undefined} data-hints={`A:Use ${ACTIVATION_LABEL[value]};Y:Remove these controls;B:Back to the menu`}
                 data-caption={`${ACTIVATION_LABEL[value]} · ${ACTIVATION_CAPTION[value]}`}
                 onClick={() => changeAttachment({
@@ -226,7 +243,7 @@ function MorePage({ menu, menus, onChange, onRename, onEditCentre, onPositionAll
         <PreviewColumn menu={menu} menus={menus} />
         <section className={styles.detailPanel} data-panel="more" aria-label={`More · ${menu.name}`}>
           <header className={styles.panelHead}><h2>More</h2><span>{menu.name}</span></header>
-          <OpenRow label="Menu name" hint="On the rail, in pickers and the overlay" value={menu.name} onOpen={onRename} hints="A:Rename;B:Back to the menu" />
+          <OpenRow data={{ 'data-review-field': 'name' }} label="Menu name" hint="On the rail, in pickers and the overlay" value={menu.name} onOpen={onRename} hints="A:Rename;B:Back to the menu" />
           <span className={styles.eyebrow}>Text and icons</span>
           <ValueRow label="Slice name size" value={menu.placement.labelFontSize ?? 18} min={8} max={40} step={1} format={value => `${value} px`} onChange={labelFontSize => onChange({ placement: { ...menu.placement, labelFontSize } })} />
           <ValueRow label="Key size" value={menu.placement.outputFontSize ?? menu.placement.fontSize} min={8} max={40} step={1} format={value => `${value} px`} onChange={outputFontSize => onChange({ placement: { ...menu.placement, outputFontSize } })} />
@@ -247,7 +264,7 @@ function MorePage({ menu, menus, onChange, onRename, onEditCentre, onPositionAll
               <span className={styles.switch} data-on={menu.centerAction ? 'true' : undefined} aria-hidden="true"><span /></span>
             </button>
             {menu.centerAction && <OpenRow label="Centre does" hint="What the centre sends" value={menu.centerAction.label || 'Centre'} onOpen={onEditCentre} hints="A:Change action;B:Back to the menu" />}
-            <ValueRow label="Centre dead zone" hint="The dashed ring picks nothing" value={Math.round(menu.deadzone * 100)} min={menu.centerAction ? 5 : 0} max={99} step={1} format={value => `${value}%`} onChange={value => onChange({ deadzone: value / 100 })} />
+            <ValueRow data={{ 'data-review-field': 'deadzone' }} label="Centre dead zone" hint="The dashed ring picks nothing" value={Math.round(menu.deadzone * 100)} min={menu.centerAction ? 5 : 0} max={99} step={1} format={value => `${value}%`} onChange={value => onChange({ deadzone: value / 100 })} />
           </>}
           <span className={styles.eyebrow}>On screen</span>
           <StepRow label="Appears" value={menu.placement.reveal} options={reveal} onChange={value => onChange({ placement: { ...menu.placement, reveal: value as VirtualMenu['placement']['reveal'] } })} />
@@ -257,9 +274,7 @@ function MorePage({ menu, menus, onChange, onRename, onEditCentre, onPositionAll
             <span className={styles.stepText}><b><Icon name="remove" size={18} /> Delete this menu</b></span>
           </button> : <div ref={guard.ref} onKeyDown={guard.onKeyDown} className={styles.deletePanel} role="alertdialog" data-focus-trap="true" aria-label={`Delete ${menu.name}?`}>
             <b>Delete {menu.name}?</b>
-            <p>Its {menu.actions.length} {TYPE_LABEL[menu.type] === 'Grid' ? 'zones' : 'slices'} and controls go with it. Bindings that open it do nothing until it is made again. Nothing leaves the file until you save.</p>
-            <button type="button" className={styles.keep} data-keep="" data-modal-close data-hints="A:Keep it;B:Keep it" onClick={() => setDeleting(false)}><b>Keep it</b><small>Nothing changes.</small></button>
-            <button type="button" className={styles.deleteButton} data-delete="" data-hints="A:Delete;B:Keep it" onClick={onDelete}>Delete {menu.name}</button>
+            <DeleteMenuChoices menu={menu} onKeep={() => setDeleting(false)} onDelete={onDelete} />
           </div>}
         </section>
       </div>

@@ -27,6 +27,7 @@ export type ModeCard = {
 }
 
 type ModeCardsProps = {
+  setting?: string
   /** The question: "Left stick is for…". */
   label?: ReactNode
   /** Under the question: "◂ ▸ to compare · changes are live while you’re here". */
@@ -46,7 +47,7 @@ type ModeCardsProps = {
   hints?: string
 }
 
-export function ModeCards({ label, note, options, value, onChange, more, columns = 4, variant = 'picture', useLabel: actionLabel, className, hints }: ModeCardsProps) {
+export function ModeCards({ setting, label, note, options, value, onChange, more, columns = 4, variant = 'picture', useLabel: actionLabel, className, hints }: ModeCardsProps) {
   const extra = hints ? `;${hints}` : ''
   return (
     <section className={`${styles.wrap} ${className ?? ''}`.trim()} aria-label={typeof label === 'string' ? label : undefined}>
@@ -61,7 +62,7 @@ export function ModeCards({ label, note, options, value, onChange, more, columns
           const current = option.value === value
           return (
             <button key={option.value} type="button" role="radio" aria-checked={current} className={styles.card} data-variant={variant}
-              data-current={current ? 'true' : undefined} data-value={option.value} {...option.data}
+              data-current={current ? 'true' : undefined} data-setting={current ? setting : undefined} data-value={option.value} {...option.data}
               aria-disabled={option.unavailable ? 'true' : undefined} data-reason={option.unavailable} tabIndex={option.skipNavigation ? -1 : undefined}
               // The page's hints come last so its B ("Layout" on a front) wins over the default.
               data-hints={option.unavailable ? `B:Back${extra}` : `A:${actionLabel ? actionLabel(option) : `Use ${option.label}`};B:Back${extra}`}

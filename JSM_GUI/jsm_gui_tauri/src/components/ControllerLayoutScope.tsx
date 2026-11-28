@@ -9,6 +9,7 @@ import { readVirtualMenus } from '../utils/virtualMenus'
 import { describeBinding } from '../utils/bindingDescription'
 import { inputDisplayName } from '../keymap/inputNames'
 import { SubPage, OpenRow, SegmentedRow } from './ui/console'
+import { Select } from './ui/Select'
 import { InputGlyph } from './glyphs/InputGlyph'
 import { Icon } from './icons/Icon'
 import { ControllerMarks } from './modes/ControllerMarks'
@@ -122,9 +123,10 @@ function VariantPage({ onClose, text, effectiveText, configName, devices, model,
               <summary>Add another controller to this game config</summary>
             <section className={styles.addLayout} aria-label="Add controller layout">
               <label htmlFor="add-controller-model">Controller model</label>
-              <div><select id="add-controller-model" value={availableModels.includes(adding) ? adding : availableModels[0] ?? ''} onChange={event => setAdding(event.target.value)}>
-                {availableModels.map(key => <option key={key} value={key}>{controllerVariantLabel(deviceFor(key))}</option>)}
-              </select><button type="button" disabled={!availableModels.length} onClick={() => {
+              <div><Select id="add-controller-model" ariaLabel="Controller model" value={availableModels.includes(adding) ? adding : availableModels[0] ?? ''}
+                disabled={!availableModels.length} placeholder="All controller models added"
+                options={availableModels.map(key => ({ value: key, label: controllerVariantLabel(deviceFor(key)) }))} onValueChange={setAdding} />
+              <button type="button" className={`button button--primary ${styles.addAction}`} disabled={!availableModels.length} onClick={() => {
                 const key = availableModels.includes(adding) ? adding : availableModels[0]
                 if (!key) return
                 onModel(key); onChange(addControllerLayout(text, key)); setTarget(key)

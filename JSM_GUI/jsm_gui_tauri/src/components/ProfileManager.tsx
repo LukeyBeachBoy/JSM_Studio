@@ -3,7 +3,7 @@ import { desktopBridge, type AutoloadRule } from '../platform/desktopBridge'
 import { PAD_EVENT, type PadEventDetail } from '../nav/useControllerNavigation'
 import { requestValueEntry } from '../nav/textEntry'
 import { useLibraryGraph, duplicateConfiguration, libraryChanged } from '../hooks/useLibraryGraph'
-import { baseFromGame, baseLabel, BUILTIN_CHORD_NAME, libraryPath, meantToImport, type ConfigFacts } from '../utils/libraryGraph'
+import { baseFromGame, baseLabel, BUILTIN_CHORD_NAME, libraryPath, meantToImport, type ConfigFacts, type GameMeta } from '../utils/libraryGraph'
 import { includeDisplayName } from '../utils/configIncludes'
 import { ensureHeaderLines } from '../utils/config'
 import { parseConfigText, serializeConfig } from '../utils/configSerializer'
@@ -16,13 +16,17 @@ import { InputGlyph } from './glyphs/InputGlyph'
 import { ButtonGlyph } from './glyphs/ButtonGlyph'
 import { Icon } from './icons/Icon'
 import { BrandMark } from './BrandMark'
+import { AdvancedDisclosure } from './AdvancedDisclosure'
 import { Sheet } from './ui/Sheet'
 import { ConfigurationDialog } from './ConfigurationDialog'
+import { useGameGroups } from './library/useGameGroups'
+import { GameConfigurationSheet } from './library/GameConfigurationSheet'
 import { LibraryCover } from './library/LibraryCover'
 import { MoreSheet, BasePickerSheet, type MoreItem } from './library/LibrarySheets'
 import styles from './library/Library.module.css'
 import { landOn } from '../nav/landing'
 import { SlotAssignment } from './SlotsPage'
+import { useSlots } from '../hooks/useSlots'
 import { SubPage } from './ui/console'
 import { windowsSignInGuide } from '../utils/windowsSignInGuide'
 import steamFrontArt from '../assets/steam-controller-front.svg?raw'
@@ -63,6 +67,7 @@ type ProfileManagerProps = {
   onImportFromSteam: () => void
   onImportFile: (fileName: string, content: string) => void
   onChangeBase: (name: string, path: string | null) => Promise<void> | void
+  onGroupChange: (name: string, game: GameMeta | null) => Promise<void>
   /** The built-in Hold to swap configuration's dialog (Copy to make your own). */
   onOpenBuiltin: () => void
   /** The footer's "where" after "Library · Games". */
@@ -79,6 +84,7 @@ export function ProfileManager(props: ProfileManagerProps) {
   const data = useLibraryGraph(libraryProfiles, refreshKey)
   const { graph, texts, rules, fallback, chords, meta, builtinBases } = data
   const now = useClock()
+  const slots = useSlots()
   const [selected, setSelected] = useState<string | null>(null)
   const [configDirectory, setConfigDirectory] = useState<string | null>(null)
   useEffect(() => {
@@ -90,6 +96,7 @@ export function ProfileManager(props: ProfileManagerProps) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [baseFor, setBaseFor] = useState<string | null>(null)
   const [gameFor, setGameFor] = useState<string | null>(null)
+  const [linkFor, setLinkFor] = useState<string | null>(null)
   const [newBaseOpen, setNewBaseOpen] = useState(false)
   const [signInGuideOpen, setSignInGuideOpen] = useState(false)
   const signInText = texts['Windows Sign-in'] ?? ''
@@ -129,11 +136,15 @@ export function ProfileManager(props: ProfileManagerProps) {
   }
 
   const games = useMemo(() => {
-    const list = graph.games.filter(name => name !== desktopName)
+    const list = libraryProfiles.filter(name => name !== desktopName && name !== BUILTIN_CHORD_NAME && graph.configs[name] && (
+      !graph.isBase(name) || graph.configs[name].game || associationFor(rules, name)))
     const stamp = (name: string) => meta[name]?.modifiedAtMs ?? 0
     list.sort((a, b) => stamp(b) - stamp(a) || a.localeCompare(b))
     return desktopName ? [...list, desktopName] : list
-  }, [graph.games, desktopName, meta])
+  }, [graph, desktopName, meta, libraryProfiles, rules])
+  const { groups, unlinked } = useGameGroups(games, graph.configs, rules)
+  const [groupPicker, setGroupPicker] = useState<string | null>(null)
+  const choosingGroup = groups.find(group => group.key === groupPicker)
   const userBases = graph.bases.filter(name => name !== BUILTIN_CHORD_NAME)
   const presets = useMemo(() => {
     const seen = new Map<string, typeof builtinBases>()
@@ -153,8 +164,8 @@ export function ProfileManager(props: ProfileManagerProps) {
 
   useEffect(() => {
     const builtinCount = presets.length
-    onCount?.(view === 'games' ? `${games.length} ${games.length === 1 ? 'configuration' : 'configurations'}` : `${userBases.length} ${userBases.length === 1 ? 'base' : 'bases'} · ${builtinCount} built in`)
-  }, [view, games.length, userBases.length, presets.length, libraryProfiles, onCount])
+    onCount?.(view === 'games' ? `${groups.length} ${groups.length === 1 ? 'game' : 'games'} · ${games.length} ${games.length === 1 ? 'configuration' : 'configurations'}` : `${userBases.length} ${userBases.length === 1 ? 'base' : 'bases'} · ${builtinCount} built in`)
+  }, [view, groups.length, games.length, userBases.length, presets.length, libraryProfiles, onCount])
   useEffect(() => () => onCount?.(null), [onCount])
 
   // ---- Actions.
@@ -187,7 +198,7 @@ export function ProfileManager(props: ProfileManagerProps) {
     const loaders = graph.swappedFrom[name] ?? []
     const users = graph.usedBy[name] ?? []
     return <>
-      The file goes to the recycle bin.
+      <strong>{name}</strong> will move to the Recycle Bin. You can restore it from there.
       {rule ? <> <b>{exeFileName(rule.processName)}</b> will have nothing to load.</> : null}
       {users.length ? <> {users.join(', ')} {users.length === 1 ? 'is' : 'are'} built on it and will say the base is missing.</> : null}
       {loaders.length ? <> {loaders[0].by} swaps to it; that button will show as missing.</> : null}
@@ -202,6 +213,10 @@ export function ProfileManager(props: ProfileManagerProps) {
     return [
       { key: 'duplicate', icon: 'copy', label: 'Duplicate', note: 'A copy, opened to edit', run: () => void duplicate(name) },
       { key: 'rename', icon: 'details', label: 'Rename', run: () => rename(name) },
+      ...(!rule && groups.length && (!isBase || facts?.game) ? [{
+        key: 'group', icon: 'library' as const, label: 'Game group', note: groups.find(group => group.profiles.includes(name))?.name ?? 'None',
+        run: () => { setMoreFor(null); setLinkFor(name) },
+      }] : []),
       { key: 'base', icon: 'base', label: 'Change base', note: facts?.base ? baseLabel(facts.base, builtinBases) : 'Nothing', run: () => { setMoreFor(null); setBaseFor(name) } },
       ...(isBase ? [] : [{ key: 'game', icon: 'associations' as const, label: 'Auto-switch', note: rule ? exeFileName(rule.processName) : 'None', run: () => { setMoreFor(null); setGameFor(name) } }]),
       { key: 'folder', icon: 'folder', label: 'Show in folder', run: () => { setMoreFor(null); onShowInFolder() } },
@@ -243,6 +258,23 @@ export function ProfileManager(props: ProfileManagerProps) {
     <span className={styles.keys}>{keys.split(',').map((key, index) => <InputGlyph key={index} command={key.trim()} family={family} size={22} />)}</span>
   )
   const chordsFor = (name: string) => chords.filter(chord => chord.profilePath.replace(/\\/g, '/').toLowerCase() === libraryPath(name).toLowerCase())
+  const deleteUnavailable = (name: string) => {
+    if (name === 'Windows Sign-in') return 'Included with JSM Evolved'
+    if (name === appliedProfileName) return 'Make another configuration live first'
+    if (chordsFor(name).length) return 'Remove it from Hold to swap first'
+    const slot = slots?.slots.find(slot => slot.profileName === name)
+    if (slot) return `Choose another configuration for Slot ${slot.id} first`
+  }
+  const deleteAction = (name: string) => {
+    if (name === BUILTIN_CHORD_NAME) return null
+    const reason = deleteUnavailable(name)
+    return <button type="button" className={styles.act} aria-disabled={reason ? true : undefined}
+      data-hints={reason ? 'B:Home' : 'A:Delete configuration;B:Home'} onClick={() => {
+        if (!reason) { setConfirmDelete(true); setMoreFor(name) }
+      }}>
+      <Icon name="remove" size={20} />Delete configuration{reason && <small>{reason}</small>}
+    </button>
+  }
 
   // ---- Games.
   // An empty library (first run): a welcome instead of an empty shelf.
@@ -260,21 +292,24 @@ export function ProfileManager(props: ProfileManagerProps) {
   const shelfKey = items.join('\n')
   useEffect(() => {
     if (!importLanding || data.loading) return
-    const cover = pageRef.current?.querySelector<HTMLElement>(`[data-profile="${CSS.escape(importLanding)}"] button, button[data-profile="${CSS.escape(importLanding)}"]`)
+    const group = groups.find(group => group.profiles.includes(importLanding))
+    const cover = pageRef.current?.querySelector<HTMLElement>(group ? `[data-game-group="${CSS.escape(group.key)}"] button` : `[data-profile="${CSS.escape(importLanding)}"] button, button[data-profile="${CSS.escape(importLanding)}"]`)
     if (cover) { cover.focus(); setImportLanding(null) }
-  }, [importLanding, shelfKey, data.loading])
+  }, [importLanding, shelfKey, data.loading, groups])
   useEffect(() => {
     if (firstRun) return
     return landOn(pageRef.current, () => {
       const root = pageRef.current
       if (!root) return null
       const wanted = current ? root.querySelector<HTMLElement>(`[data-profile="${CSS.escape(current)}"] button, button[data-profile="${CSS.escape(current)}"]`) : null
-      return wanted ?? root.querySelector<HTMLElement>('[data-profile] button, button[data-profile], [data-builtin-base]')
+      const group = groups.find(group => current && group.profiles.includes(current))
+      return wanted ?? (group && root.querySelector<HTMLElement>(`[data-game-group="${CSS.escape(group.key)}"] button`)) ??
+        root.querySelector<HTMLElement>('[data-game-group] button, [data-profile] button, button[data-profile], [data-builtin-base]')
     })
   // Only when the shelf itself changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shelfKey, firstRun])
-  const compact = view === 'games' && (Object.values(graph.configs).some(facts => facts.swaps.length > 0) || Object.keys(graph.problems).length > 0)
+  const focusDetails = () => requestAnimationFrame(() => pageRef.current?.querySelector<HTMLButtonElement>('[data-profile-detail] [data-primary]')?.focus())
   const signInHelp = (name: string) => name === 'Windows Sign-in' ? <>
     <p className={styles.hint}>Off by default. Enable controller input in Settings → Startup → Windows sign-in; FakerInput must be installed separately. While enabled and JSM Evolved is running, enter your PIN yourself; it is never saved in this configuration. Quick Access + Y turns a supported Steam Controller off after you release both buttons.</p>
     <button type="button" className={styles.act} data-sign-in-reference="" data-hints="A:Button reference;B:Home" onClick={() => setSignInGuideOpen(true)}><Icon name="info" size={24} />Button reference</button>
@@ -296,27 +331,48 @@ export function ProfileManager(props: ProfileManagerProps) {
         if (file) onImportFile(file.name, await file.text())
         event.target.value = ''
       }} />
-      {!firstRun && <div className={styles.shelf} data-compact={compact ? 'true' : undefined} role="list" aria-label="Your games">
-        {games.map(game => {
-          const gameRule = ruleFor(game)
-          return (
-            <div key={game} role="listitem" className={styles.coverWrap} data-profile={game} data-editing={game === currentProfileName ? 'true' : undefined}>
-              <LibraryCover name={game} sub={coverSub(game)} live={liveState(game)} compact={compact} current={game === current}
-                steamAppId={graph.configs[game]?.game?.steamAppId} exePath={gameRule?.exePath} desktop={game === desktopName}
-                hints={liveState(game) === 'live' ? 'A:Edit;Y:More;B:Home' : 'A:Edit;X:Make live;Y:More;B:Home'}
-                onFocus={() => setSelected(game)} onClick={event => { setSelected(game); if (event.detail === 0) edit(game) }} onDoubleClick={() => edit(game)} />
-            </div>
-          )
-        })}
-        <div className={styles.newCover} role="listitem">
-          <button type="button" className={styles.newMain} data-hints="A:New for a game;B:Home" onClick={onNewConfiguration} onFocus={() => setSelected(null)}>
-            <span className={styles.newPlus} aria-hidden="true">+</span><b>New for a game</b>{!compact && <span>Or import from Steam or a file</span>}
-          </button>
-          <button type="button" className={styles.newSub} data-hints="A:Import from Steam;B:Home" onClick={onImportFromSteam}><Icon name="library" size={16} />Import from Steam</button>
-          <button type="button" className={styles.newSub} data-hints="A:Import a file;B:Home" onClick={() => importRef.current?.click()}><Icon name="source" size={16} />Import a file</button>
+      {!firstRun && <>
+        <div className={styles.libraryActions}>
+          <button type="button" className="button button--secondary" onClick={onNewConfiguration}><Icon name="add" size={16} />New for a game</button>
+          <button type="button" className="button button--ghost" onClick={onImportFromSteam}>Import from Steam</button>
+          <button type="button" className="button button--ghost" onClick={() => importRef.current?.click()}>Import a file</button>
         </div>
-      </div>}
-
+        {groups.length > 0
+          ? <div className={styles.gameGrid} role="list" aria-label="Your games">
+            {groups.map(group => {
+              const chosen = current && group.profiles.includes(current)
+              const member = chosen ? current : group.profiles.find(profile => liveState(profile)) ?? group.profiles[0]
+              const many = group.profiles.length > 1
+              return <div key={group.key} role="listitem" data-game-group={group.key} data-profile={many ? undefined : member} data-editing={member === currentProfileName ? 'true' : undefined}>
+                <LibraryCover name={group.name} sub={`${group.profiles.length} ${many ? 'configurations' : 'configuration'}`}
+                  live={group.profiles.includes(appliedProfileName ?? '') ? liveState(appliedProfileName!) : null}
+                  steamAppId={group.steamAppId} exePath={group.exePath} compact current={Boolean(chosen)}
+                hints={many ? 'A:Choose configuration;B:Home' : liveState(member) === 'live' ? 'A:Edit;Y:More;B:Home' : 'A:Edit;X:Make live;Y:More;B:Home'}
+                  onFocus={() => setSelected(member)} onClick={event => {
+                    setSelected(member)
+                    if (many) setGroupPicker(group.key)
+                    else if (event.detail === 0) edit(member)
+                    else focusDetails()
+                  }} />
+              </div>
+            })}
+          </div>
+          : !data.loading && <p className={styles.note}>Configurations linked to a game appear here.</p>}
+        {unlinked.length > 0 && <>
+          <h2 className={styles.sectionTitle}>Standalone configurations</h2>
+          <div className={styles.gameGrid} role="list" aria-label="Standalone configurations">
+            {unlinked.map(profile => <div key={profile} role="listitem" data-profile={profile} data-editing={profile === currentProfileName ? 'true' : undefined}>
+              <LibraryCover name={profile} sub={coverSub(profile)} live={liveState(profile)} compact current={profile === current}
+                desktop={profile === desktopName} hints="A:Edit;X:Make live;Y:More;B:Home"
+                onFocus={() => setSelected(profile)} onClick={event => { setSelected(profile); if (event.detail === 0) edit(profile) }}
+                onDoubleClick={() => edit(profile)} />
+            </div>)}
+          </div>
+        </>}
+        {choosingGroup && <GameConfigurationSheet group={choosingGroup} selected={current}
+          note={profile => liveState(profile) ? 'Live' : coverSub(profile)} onClose={() => setGroupPicker(null)}
+          onPick={profile => { setSelected(profile); setGroupPicker(null); focusDetails() }} />}
+      </>}
       {firstRun && (
         <section className={styles.welcome} aria-label="Welcome to JSM Evolved" data-hints="A:Choose;B:Home">
           <BrandMark size={56} />
@@ -392,6 +448,7 @@ export function ProfileManager(props: ProfileManagerProps) {
             <button type="button" className={styles.act} data-hints="A:More;B:Home" onClick={() => { setConfirmDelete(false); setMoreFor(name) }}>
               <ButtonGlyph button="Y" size={26} family={family} pad />Duplicate, rename, file…
             </button>
+            {deleteAction(name)}
             {(swaps.length > 0 || swappedFrom.length > 0 || builtIn.length > 0) && (
               <p className={styles.note}>Hold to swap links are set on the buttons themselves and in Settings ▸ Hold to swap.</p>
             )}
@@ -443,9 +500,9 @@ export function ProfileManager(props: ProfileManagerProps) {
         <div className={styles.page}>
           <h2 className={styles.baseSectionTitle}>Your bases</h2>
           {!userBases.length && <p className={styles.note}>No user bases yet. Copy a built-in base below, or start from a game.</p>}
-          <div className={styles.baseGrid} role="list" aria-label="Your bases">
+          <div className={styles.baseGrid} role="group" aria-label="Your bases">
             {userBases.map(base => (
-              <button key={base} type="button" role="listitem" className={styles.baseCard} data-profile={base} aria-current={base === current ? 'true' : undefined}
+              <button key={base} type="button" className={styles.baseCard} data-profile={base} aria-current={base === current ? 'true' : undefined}
                 data-hints="A:Edit base;Y:More;B:Home" onFocus={() => setSelected(base)} onClick={() => edit(base)}>
                 <span className={styles.baseArt} aria-hidden="true"><span className={styles.stack}><i style={{ background: 'var(--layer-2)' }} /><i style={{ background: 'var(--accent)', width: 110 }} /></span></span>
                 <b>{base}</b>
@@ -454,21 +511,21 @@ export function ProfileManager(props: ProfileManagerProps) {
                 <p className={styles.hint}>Shared by the games built on it</p>
               </button>
             ))}
-            <button type="button" role="listitem" className={styles.newCard} data-hints="A:New base;B:Home" onClick={() => setNewBaseOpen(true)}>
+            <button type="button" className={styles.newCard} data-hints="A:New base;B:Home" onClick={() => setNewBaseOpen(true)}>
               <span className={styles.newPlus} aria-hidden="true">+</span><b>New base</b><p>Start from a game you already set up</p>
             </button>
           </div>
           <h2 className={styles.baseSectionTitle}>Built-in bases</h2>
           <p className={styles.note}>Choose a base to copy it and make your own.</p>
-          <div className={styles.baseGrid} role="list" aria-label="Built-in bases">
+          <div className={styles.baseGrid} role="group" aria-label="Built-in bases">
             {presets.map(entry => {
               const id = `builtin:${entry[0].preset}`
               const users = entry.flatMap(base => graph.builtinUsedBy[base.relativePath] ?? [])
               return (
-                <button key={id} type="button" role="listitem" className={styles.baseCard} data-profile={id} data-builtin-base={entry[0].preset} aria-current={id === current ? 'true' : undefined}
+                <button key={id} type="button" className={styles.baseCard} data-profile={id} data-builtin-base={entry[0].preset} aria-current={id === current ? 'true' : undefined}
                   data-hints="A:Copy to make your own;B:Home" onFocus={() => setSelected(id)} onClick={() => void copyBuiltin(entry[0].relativePath, entry[0].title)}>
                   <span className={styles.baseArt} aria-hidden="true"><span className={styles.stack}><i style={{ background: 'var(--layer-2)' }} /><i style={{ background: 'var(--accent)', width: 110 }} /></span></span>
-                  <b>{entry[0].title}<span className={styles.builtTag}>BUILT IN</span></b>
+                  <b>{entry[0].title}</b>
                   <p>{entry[0].blurb}</p>
                   {users.length > 0 && <p className={styles.used}>Used by {users.join(', ')}</p>}
                   <span className={styles.copyAction}><ButtonGlyph button="A" size={22} family={family} />Copy to make your own</span>
@@ -499,6 +556,7 @@ export function ProfileManager(props: ProfileManagerProps) {
                     : <>
                       <button type="button" className={styles.act} data-primary="true" data-hints="A:Edit base;Y:More;B:Home" onClick={() => edit(current)}><ButtonGlyph button="A" size={26} family={family} pad />Edit base</button>
                       <button type="button" className={styles.act} data-hints="A:More;B:Home" onClick={() => { setConfirmDelete(false); setMoreFor(current) }}><ButtonGlyph button="Y" size={26} family={family} pad />Duplicate, rename, file…</button>
+                      {deleteAction(current)}
                     </>}
               </div>
             </aside>
@@ -521,15 +579,16 @@ export function ProfileManager(props: ProfileManagerProps) {
   }
 
   const moreName = moreFor
-  const deletable = moreName && moreName !== BUILTIN_CHORD_NAME
+  const deletable = moreName && moreName !== BUILTIN_CHORD_NAME && !deleteUnavailable(moreName)
   return (
     <div className={styles.page} ref={pageRef} aria-busy={libraryLoading || data.loading || undefined} data-library-view={view}>
-      {configDirectory && <details className={styles.note} data-config-directory>
-        <summary>Configuration folder</summary>
-        <p style={{ overflowWrap: 'anywhere' }}>{configDirectory}</p>
-        <button type="button" className={styles.act} onClick={onShowInFolder} data-hints="A:Open folder;B:Home">Open folder</button>
-      </details>}
       {view === 'games' ? renderGames() : renderBases()}
+      {configDirectory && <AdvancedDisclosure label="Configuration folder" data-config-directory="">
+        <p className={styles.folderPath}>{configDirectory}</p>
+        <button type="button" className={`button button--secondary ${styles.folderAction}`} onClick={onShowInFolder} data-hints="A:Open folder;B:Collapse">
+          <Icon name="folder" size={18} />Open folder
+        </button>
+      </AdvancedDisclosure>}
       <SubPage open={signInGuideOpen} onClose={() => setSignInGuideOpen(false)} crumbRoot="Library" trail={['Windows Sign-in']} title="Button reference" backLabel="Back">
         <div className={styles.signInGuide} data-sign-in-guide="" dangerouslySetInnerHTML={{ __html: signInReference }} />
         <p className={styles.hint}>Steam Controller (2026) · Shows the saved Windows Sign-in bindings. Touch and grip sensors are not needed. This reference is available in JSM Evolved; it does not overlay the Windows sign-in screen.</p>
@@ -538,7 +597,7 @@ export function ProfileManager(props: ProfileManagerProps) {
       {moreName && (
         <MoreSheet open onClose={() => setMoreFor(null)} eyebrow={`Library · ${view === 'games' ? 'Games' : 'Bases'}`} title={moreName} file={`${moreName}.txt`}
           items={moreItems(moreName)} confirming={confirmDelete} onWhere={setSubWhere}
-          remove={deletable ? { label: `Delete ${moreName}`, body: deleteBody(moreName), run: () => { setMoreFor(null); onDelete(moreName); libraryChanged() } } : undefined} />
+          remove={deletable ? { question: 'Delete configuration?', label: 'Delete', body: deleteBody(moreName), run: () => { setMoreFor(null); onDelete(moreName); libraryChanged() } } : undefined} />
       )}
       {baseFor && (
         <BasePickerSheet open onClose={() => setBaseFor(null)} name={baseFor} current={graph.configs[baseFor]?.base ?? null}
@@ -548,6 +607,20 @@ export function ProfileManager(props: ProfileManagerProps) {
       {gameFor && (
         <ConfigurationDialog mode="associate" profileName={gameFor} rule={ruleFor(gameFor)} onClose={() => setGameFor(null)} />
       )}
+      {linkFor && <Sheet open onClose={() => setLinkFor(null)} title="Game group" eyebrow={linkFor}
+        width={480} hints={[{ button: 'A', label: 'Select' }, { button: 'B', label: 'Back' }]}>
+        <div className={styles.groupChoices} role="radiogroup" aria-label="Game group">{[null, ...groups].map(group => {
+          const chosen = group ? group.profiles.includes(linkFor) : unlinked.includes(linkFor)
+          return <button key={group?.key ?? 'none'} type="button" className={styles.pickRow} role="radio" aria-checked={chosen}
+            data-autofocus={chosen ? '' : undefined} onClick={() => {
+              setLinkFor(null)
+              if (!chosen) void props.onGroupChange(linkFor, group && { name: group.name, steamAppId: group.steamAppId,
+                exePath: group.exePath, processName: group.processName })
+            }}>
+            <span>{group?.name ?? 'Standalone configuration'}</span>{chosen && <span>Current</span>}
+          </button>
+        })}</div>
+      </Sheet>}
       <Sheet open={newBaseOpen} onClose={() => setNewBaseOpen(false)} eyebrow="Library · Bases" title="New base"
         description="Start from a game you already set up: its settings become a base other games can build on. The game itself doesn’t change."
         hints={[{ button: 'A', label: 'Start from this' }, { button: 'B', label: 'Back' }]} width={520}>

@@ -48,16 +48,14 @@ const valueRow = (scope, label) => scope.locator('[role="slider"]').filter({ has
 const switchRow = (scope, label) => scope.locator('[role="switch"]').filter({ hasText: starts(label) }).first()
 const segmentRow = (scope, label) => scope.locator('[role="radiogroup"]').filter({ hasText: starts(label) }).first()
 
-/** Step a value row with the arrows (◂ ▸), `times` steps. */
-async function step(row, direction, times = 1) {
-  await row.focus()
-  for (let i = 0; i < times; i++) await row.press(direction > 0 ? 'ArrowRight' : 'ArrowLeft')
-}
+const { adjustField } = require('./adjust_field_helper.cjs')
+const step = (row, direction, times = 1) => adjustField(row, direction > 0 ? 'ArrowRight' : 'ArrowLeft', times)
 
 /** A on a value row: type an exact number on the on-screen keyboard. */
 async function typeValue(row, text) {
   const page = row.page()
   await row.focus()
+  if (await row.getAttribute('data-adjusting') !== 'true') await row.press('Enter')
   await row.press('Enter')
   await page.locator('[role="dialog"][aria-label^="Type:"]').waitFor()
   for (let i = 0; i < 16; i++) await page.keyboard.press('Backspace')
@@ -146,10 +144,16 @@ const tagOf = async row => (await row.innerText()).match(/(From [^\n]+|Changed[^
  */
 async function gyroInheritedChecks(page, { origin = true } = {}) {
   await inSpeedParts(page, 'Sensitivity', async scope => {
-    for (const [label, value] of [['Minimum sensitivity (RWS)', '2×'], ['Minimum vertical sensitivity (RWS)', '1.5×'], ['Maximum sensitivity (RWS)', '4×'], ['Maximum vertical sensitivity (RWS)', '3×'], ['Minimum speed threshold', '5 °/s'], ['Maximum speed threshold', '75 °/s']]) {
+    for (const [label, value] of [['Slow-turn sensitivity', '2×'], ['Vertical slow-turn sensitivity', '1.5×'], ['Fast-turn sensitivity', '4×'], ['Vertical fast-turn sensitivity', '3×']]) {
       assert.equal(await valueText(valueRow(scope, label)), value, `${label} shows the template's value`)
     }
-    if (origin) for (const label of ['Minimum sensitivity (RWS)', 'Maximum sensitivity (RWS)', 'Minimum speed threshold', 'Maximum speed threshold']) assert.equal(await tagOf(valueRow(scope, label)), 'From FPS Template', `${label} is marked as inherited`)
+    if (origin) for (const label of ['Slow-turn sensitivity', 'Fast-turn sensitivity']) assert.equal(await tagOf(valueRow(scope, label)), 'From FPS Template', `${label} is marked as inherited`)
+  })
+  await inSpeedParts(page, 'Acceleration', async scope => {
+    for (const [label, value] of [['Acceleration starts at', '5 °/s'], ['Fast-turn sensitivity reached at', '75 °/s']]) {
+      assert.equal(await valueText(valueRow(scope, label)), value)
+      if (origin) assert.equal(await tagOf(valueRow(scope, label)), 'From FPS Template')
+    }
   })
   await inWhenOn(page, async scope => {
     const activation = segmentRow(scope, 'Gyro is on')
@@ -157,15 +161,15 @@ async function gyroInheritedChecks(page, { origin = true } = {}) {
     if (origin) assert.equal(await tagOf(activation), 'From FPS Template')
     await scope.locator('[data-condition="0"]').waitFor()
   })
-  await inSpeedParts(page, 'Sensitivity', async scope => {
-    assert.equal(await valueText(valueRow(scope, 'Gyro cutoff speed')), '1 °/s')
-    if (origin) assert.equal(await tagOf(valueRow(scope, 'Gyro cutoff speed')), 'From FPS Template')
+  await inSpeedParts(page, 'Steadying', async scope => {
+    assert.equal(await valueText(valueRow(scope, 'Ignore turns slower than')), '1 °/s')
+    if (origin) assert.equal(await tagOf(valueRow(scope, 'Ignore turns slower than')), 'From FPS Template')
   })
   await inSteadinessPart(page, 'Smoothing', async scope => {
-    assert.equal(await valueText(valueRow(scope, 'Smoothing threshold')), '3 °/s')
+    assert.equal(await valueText(valueRow(scope, 'Smooth turns slower than')), '3 °/s')
     assert.equal(await valueText(valueRow(scope, 'Smoothing time')), '0.125 s')
     if (origin) {
-      assert.equal(await tagOf(valueRow(scope, 'Smoothing threshold')), 'From FPS Template')
+      assert.equal(await tagOf(valueRow(scope, 'Smooth turns slower than')), 'From FPS Template')
       assert.equal(await tagOf(valueRow(scope, 'Smoothing time')), 'From FPS Template')
     }
   })
@@ -173,10 +177,13 @@ async function gyroInheritedChecks(page, { origin = true } = {}) {
 
 async function gyroOverrideEdits(page, { origin = true } = {}) {
   await inSpeedParts(page, 'Sensitivity', async scope => {
-    await typeValue(valueRow(scope, 'Minimum sensitivity (RWS)'), 3)
-    assert.equal(await valueText(valueRow(scope, 'Minimum vertical sensitivity (RWS)')), '1.5×', 'editing X must keep the inherited Y, not zero it')
-    await typeValue(valueRow(scope, 'Maximum speed threshold'), 60)
-    if (origin) for (const label of ['Minimum sensitivity (RWS)', 'Maximum speed threshold']) assert.match(await tagOf(valueRow(scope, label)), /^Changed/, `${label} is an override`)
+    await typeValue(valueRow(scope, 'Slow-turn sensitivity'), 3)
+    assert.equal(await valueText(valueRow(scope, 'Vertical slow-turn sensitivity')), '1.5×', 'editing X must keep the inherited Y, not zero it')
+    if (origin) assert.match(await tagOf(valueRow(scope, 'Slow-turn sensitivity')), /^Changed/)
+  })
+  await inSpeedParts(page, 'Acceleration', async scope => {
+    await typeValue(valueRow(scope, 'Fast-turn sensitivity reached at'), 60)
+    if (origin) assert.match(await tagOf(valueRow(scope, 'Fast-turn sensitivity reached at')), /^Changed/)
   })
   await inWhenOn(page, async scope => {
     await segment(segmentRow(scope, 'Gyro is on'), 'While I hold')
@@ -186,9 +193,12 @@ async function gyroOverrideEdits(page, { origin = true } = {}) {
 
 async function gyroRestoreEdits(page, { origin = true } = {}) {
   await inSpeedParts(page, 'Sensitivity', async scope => {
-    await typeValue(valueRow(scope, 'Minimum sensitivity (RWS)'), 2)
-    await typeValue(valueRow(scope, 'Maximum speed threshold'), 75) // the template says 75.0
-    if (origin) for (const label of ['Minimum sensitivity (RWS)', 'Maximum speed threshold']) assert.equal(await tagOf(valueRow(scope, label)), 'From FPS Template', `${label} follows the template again`)
+    await typeValue(valueRow(scope, 'Slow-turn sensitivity'), 2)
+    if (origin) assert.equal(await tagOf(valueRow(scope, 'Slow-turn sensitivity')), 'From FPS Template')
+  })
+  await inSpeedParts(page, 'Acceleration', async scope => {
+    await typeValue(valueRow(scope, 'Fast-turn sensitivity reached at'), 75) // the template says 75.0
+    if (origin) assert.equal(await tagOf(valueRow(scope, 'Fast-turn sensitivity reached at')), 'From FPS Template')
   })
   await inWhenOn(page, async scope => {
     await segment(segmentRow(scope, 'Gyro is on'), 'Unless I hold')
@@ -198,10 +208,10 @@ async function gyroRestoreEdits(page, { origin = true } = {}) {
 
 /** Type the up/down slow speed (a draft typed and set back must not read as a change). */
 async function gyroSetSlowY(page, value) {
-  await inSpeedParts(page, 'Sensitivity', async scope => typeValue(valueRow(scope, 'Minimum vertical sensitivity (RWS)'), value))
+  await inSpeedParts(page, 'Sensitivity', async scope => typeValue(valueRow(scope, 'Vertical slow-turn sensitivity'), value))
 }
 async function gyroSlowYOrigin(page) {
-  return inSpeedParts(page, 'Sensitivity', async scope => tagOf(valueRow(scope, 'Minimum sensitivity (RWS)')))
+  return inSpeedParts(page, 'Sensitivity', async scope => tagOf(valueRow(scope, 'Slow-turn sensitivity')))
 }
 
 module.exports = {

@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Dialog } from '../ui/Dialog'
 import { Sheet } from '../ui/Sheet'
 import { Icon, type IconName } from '../icons/Icon'
 import type { BuiltinBase } from '../../utils/presetBases'
 import styles from './Library.module.css'
 
 // The Library's side sheets (console v2: LibraryActions): Y "More" on a
-// configuration or base, with the delete confirmation inside it (focus starts
-// on Keep it, and B is Keep it), and the base picker behind Change base.
+// configuration or base, its delete confirmation, and the base picker.
 
 export type MoreItem = {
   key: string
@@ -27,7 +27,7 @@ type MoreSheetProps = {
   file?: string
   items: MoreItem[]
   /** Delete, when the item allows it: the confirmation's sentence. */
-  remove?: { label: string; body: ReactNode; run: () => void }
+  remove?: { question: string; label: string; body: ReactNode; run: () => void }
   /** Opens straight on the confirmation. */
   confirming?: boolean
   onWhere?: (where: string | null) => void
@@ -35,10 +35,11 @@ type MoreSheetProps = {
 
 export function MoreSheet({ open, onClose, eyebrow, title, file, items, remove, confirming: startConfirming = false, onWhere }: MoreSheetProps) {
   const [confirming, setConfirming] = useState(startConfirming)
+  const descriptionId = useId()
   const keepRef = useRef<HTMLButtonElement>(null)
   const deleteRef = useRef<HTMLButtonElement>(null)
   const wasConfirming = useRef(false)
-  // Keep it (or B) goes back to the menu, on Delete.
+  // Cancelling from More returns focus to the action that opened the dialog.
   useEffect(() => {
     if (wasConfirming.current && !confirming) window.requestAnimationFrame(() => deleteRef.current?.focus())
     wasConfirming.current = confirming
@@ -47,14 +48,23 @@ export function MoreSheet({ open, onClose, eyebrow, title, file, items, remove, 
   useEffect(() => {
     if (!confirming) return
     onWhere?.('Delete')
-    window.requestAnimationFrame(() => keepRef.current?.focus())
-    return () => onWhere?.(null)
+    const frame = window.requestAnimationFrame(() => keepRef.current?.focus())
+    return () => { window.cancelAnimationFrame(frame); onWhere?.(null) }
   }, [confirming, onWhere])
-  const close = () => { if (confirming) { setConfirming(false); return } onClose() }
+  const close = () => { if (confirming && !startConfirming) { setConfirming(false); return } onClose() }
+  if (open && confirming && remove) return (
+    <Dialog title={remove.question} role="alertdialog" descriptionId={descriptionId} onClose={close} width={464} className={styles.confirm}
+      actions={<>
+        <button ref={keepRef} type="button" className="button button--secondary" data-autofocus="" data-hints="A:Cancel;B:Cancel" onClick={close}>Cancel</button>
+        <button type="button" className="button button--danger" data-hints={`A:${remove.label};B:Cancel`} onClick={remove.run}>{remove.label}</button>
+      </>}>
+      <p id={descriptionId}>{remove.body}</p>
+    </Dialog>
+  )
   return (
     <Sheet open={open} onClose={close} eyebrow={eyebrow} title={title} description={file ? <span className={styles.mono}>{file}</span> : undefined} width={520}
-      hints={confirming ? [{ button: 'A', label: 'Choose' }, { button: 'B', label: 'Keep it' }] : [{ button: 'A', label: 'Choose' }, { button: 'B', label: 'Back' }]}>
-      {!confirming && items.map(item => (
+      hints={[{ button: 'A', label: 'Choose' }, { button: 'B', label: 'Back' }]}>
+      {items.map(item => (
         <button key={item.key} type="button" className={styles.menuRow} data-danger={item.danger || undefined}
           aria-disabled={item.unavailable ? 'true' : undefined} data-reason={item.unavailable}
           data-hints={item.unavailable ? 'B:Back' : `A:${item.label};B:Back`}
@@ -65,24 +75,12 @@ export function MoreSheet({ open, onClose, eyebrow, title, file, items, remove, 
           <span>{item.unavailable ?? item.note ?? ''}</span>
         </button>
       ))}
-      {!confirming && remove && <>
+      {remove && <>
         <div className={styles.menuRule} />
-        <button ref={deleteRef} type="button" className={styles.menuRow} data-danger="true" data-hints="A:Delete…;B:Back" onClick={() => setConfirming(true)}>
-          <Icon name="remove" size={20} /><span>Delete</span><span>To the recycle bin</span>
+        <button ref={deleteRef} type="button" className={styles.menuRow} data-danger="true" data-hints={`A:${remove.label}…;B:Back`} onClick={() => setConfirming(true)}>
+          <Icon name="remove" size={20} /><span>{remove.label}…</span><span />
         </button>
       </>}
-      {confirming && remove && (
-        <div className={styles.confirm} role="alertdialog" aria-label={`Delete ${title}?`}>
-          <h4><Icon name="remove" size={20} />Delete {title}?</h4>
-          <p>{remove.body}</p>
-          <button ref={keepRef} type="button" className={styles.keep} data-autofocus="" data-hints="A:Keep it;B:Keep it" onClick={() => setConfirming(false)}>
-            <b>Keep it</b><small>Nothing changes.</small>
-          </button>
-          <button type="button" className={styles.destroy} data-hints={`A:${remove.label};B:Keep it`} onClick={() => { setConfirming(false); remove.run() }}>
-            <Icon name="remove" size={20} />{remove.label}
-          </button>
-        </div>
-      )}
     </Sheet>
   )
 }

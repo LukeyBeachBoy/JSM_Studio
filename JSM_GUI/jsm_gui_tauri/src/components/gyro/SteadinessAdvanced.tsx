@@ -41,9 +41,9 @@ export function SteadinessAdvanced({ open, onClose, trail, part, onPart }: Props
   }
   const label = (id: SteadinessPart, text: string) => (changed[id] ? `Changed: ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text)
   const strip = (current: SteadinessPart, caption: string) => <PipelineStrip current={current} caption={caption} stages={[
-    { id: 'smoothing', label: 'Smooth', status: s.smoothThreshold > 0 ? `Below ${s.smoothThreshold} °/s` : 'Off' },
+    { id: 'smoothing', label: 'Smoothing', status: s.smoothThreshold > 0 ? `Below ${s.smoothThreshold} °/s` : 'Off' },
     { id: 'adaptive', label: 'Adaptive', status: s.oneEuro ? 'On' : 'Off' },
-    { id: 'jitter', label: 'Jitter', status: s.cutoff > 0 || s.recovery > 0 ? `Below ${Math.max(s.cutoff, s.recovery)} °/s` : 'Off' },
+    { id: 'jitter', label: 'Steadying', status: s.cutoff > 0 || s.recovery > 0 ? `Below ${Math.max(s.cutoff, s.recovery)} °/s` : 'Off' },
     { id: 'snap', label: 'Snapping & braking', status: snap > 0 || brake > 0 ? 'On' : 'Off' },
   ]} />
   const groups: FineTuneGroup[] = [
@@ -52,10 +52,10 @@ export function SteadinessAdvanced({ open, onClose, trail, part, onPart }: Props
       detail: 'Speed, time, continuous',
       description: 'Smoothing averages motion over time to reduce jitter, adding some delay. Steadying instead reduces low-speed sensitivity.',
       content: <>
-        <KeyNumberRow k="GYRO_SMOOTH_THRESHOLD" hero label="Smoothing threshold" fallback={0} min={0} max={360} step={1} fineStep={0.1} format={value => (value > 0 ? sp(value) : 'Off')} disabled={filters}
+        <KeyNumberRow k="GYRO_SMOOTH_THRESHOLD" hero label="Smooth turns slower than" fallback={0} min={0} max={360} step={1} fineStep={0.1} format={value => (value > 0 ? sp(value) : 'Off')} disabled={filters}
           caption="Turns slower than this are smoothed, faster ones go straight through. Set it just above how fast your hands shake." />
         <KeyNumberRow k="GYRO_SMOOTH_TIME" label="Smoothing time" hint="Longer is calmer but adds a little delay" fallback={0.125} min={0} max={1} step={0.025} fineStep={0.001} format={value => `${value} s`} disabled={filters} />
-        <KeySwitchRow k="GYRO_SMOOTHING_DECAY" label="Exponential smoothing" hint="Uses time-based decay instead of a fixed sample window" disabled={filters} />
+        <KeySwitchRow k="GYRO_SMOOTHING_DECAY" label="Exponential smoothing" hint="Give recent movement more weight, so older movements gradually stop affecting your aim." disabled={filters} />
       </>,
       visual: <>
         <VisualTitle title="Smoothing weight by input speed" live={inputSpeed === null ? undefined : sp(inputSpeed)} />
@@ -72,10 +72,10 @@ export function SteadinessAdvanced({ open, onClose, trail, part, onPart }: Props
       content: <>
         <SwitchRow label="One Euro filter" hint="For the whole configuration" on={s.oneEuro} setting="ONE_EURO_FILTER" disabled={filters ?? gyro.locked}
           onChange={next => gyro.setRootText(previous => upsertFlagCommand(previous, 'ONE_EURO_FILTER', next))} />
-        <KeyNumberRow k="ONE_EURO_SPEED_COEFF" hero label="Speed coefficient (beta)" fallback={0.3} min={0} max={2} step={0.05} fineStep={0.01}
+        <KeyNumberRow k="ONE_EURO_SPEED_COEFF" hero label="How quickly smoothing lets go" fallback={0.3} min={0} max={2} step={0.05} fineStep={0.01}
           disabled={filters ?? (s.oneEuro ? undefined : 'Turn the One Euro filter on first.')}
-          caption="Higher lets a flick through sooner; lower stays calm for longer. ◂ ▸ steps 0.05; Shift for 0.01." />
-        <KeyNumberRow k="ONE_EURO_MIN_CUTOFF" label="Minimum cutoff frequency" hint="Lower is calmer; higher keeps tiny moves sharp" fallback={6} min={0} max={20} step={0.5} fineStep={0.1} format={value => `${value} Hz`}
+          caption="Raise this if quick flicks feel delayed. Lower it to keep more smoothing as your hands speed up." />
+        <KeyNumberRow k="ONE_EURO_MIN_CUTOFF" label="Slow-aim responsiveness" hint="Lower this to quiet shaking while you hold still. Raise it if small corrections feel delayed." fallback={6} min={0} max={20} step={0.5} fineStep={0.1} format={value => `${value} Hz`}
           disabled={filters ?? (s.oneEuro ? undefined : 'Turn the One Euro filter on first.')} />
         <Note>The two numbers can change while you hold a button; on or off cannot.</Note>
       </>,
@@ -88,22 +88,22 @@ export function SteadinessAdvanced({ open, onClose, trail, part, onPart }: Props
             { fn: derivative => s.oneEuro ? euroSmoothedAt(derivative, s.minCutoff, s.speedCoeff, s.tickMs) : 0, label: s.oneEuro ? `beta ${s.speedCoeff}` : 'Off' },
           ]} />
         <Note>Response at the configured {s.tickMs} ms update interval. The live point uses the axis with the larger filtered acceleration.</Note>
-        {strip('adaptive', `At rest: smoothed at ${s.minCutoff} Hz. Unlike smoothing, there is no hard switch-over speed, so there’s nothing to feel kick in.`)}
+        {strip('adaptive', `At rest: smoothed at ${s.minCutoff} Hz. Adaptive smoothing changes gradually as motion changes.`)}
       </>,
     },
     {
       id: 'snap', label: 'Angle snapping & braking', status: label('snap', status.snap), changed: changed.snap,
-      detail: 'Angle snapping, deceleration brake, click damping and trackball decay',
+      detail: 'Angle snapping, braking, click damping and trackball slowdown',
       description: 'Straighter sweeps, cleaner stops, steadier clicks.',
       content: <>
         {deflectionOnly && <Note tone="warn">{deflectionOnly}</Note>}
-        <KeyNumberRow k="GYRO_ANGLE_SNAP" hero label="Angle snapping threshold" fallback={0} min={0} max={45} step={1} fineStep={0.1} format={value => (value > 0 ? `${value}°` : 'Off')} disabled={filters ?? deflectionOnly}
+        <KeyNumberRow k="GYRO_ANGLE_SNAP" hero label="Snap to an axis within" fallback={0} min={0} max={45} step={1} fineStep={0.1} format={value => (value > 0 ? `${value}°` : 'Off')} disabled={filters ?? deflectionOnly}
           caption={`Motion within ${snap || 'this many degrees'}${snap ? '°' : ''} of a horizontal or vertical axis snaps to that axis. 0 turns it off.`} />
-        <KeySwitchRow k="GYRO_ANGLE_SNAP_EASE" label="Angle snapping easing" hint="Pull gradually instead of jumping" disabled={filters ?? deflectionOnly} />
-        <KeyNumberRow k="DECEL_BRAKE_STRENGTH" label="Deceleration brake strength" hint="Trims the overshoot as a flick slows" fallback={0} min={0} max={1} step={0.05} fineStep={0.01} factor={100} format={value => `${Math.round(value)}%`} disabled={filters ?? deflectionOnly} />
-        <KeyNumberRow k="DECEL_BRAKE_THRESHOLD" label="Deceleration brake threshold" hint="Slowing faster than this starts the brake" fallback={25} min={1} max={60} step={0.5} fineStep={0.1} format={sp} disabled={filters ?? deflectionOnly} />
-        <KeyNumberRow k="GYRO_CLICK_DAMPEN" label="Click damping" hint="How much a trackpad press freezes aim" fallback={0} min={0} max={1} step={0.05} fineStep={0.01} factor={100} format={value => `${Math.round(value)}%`} disabled={filters ?? deflectionOnly} />
-        <KeyNumberRow k="TRACKBALL_DECAY" label="Trackball decay" hint="How quickly simulated gyro trackball motion loses speed" fallback={1} min={0} max={60} step={0.1} fineStep={0.01} format={value => `${value} /s`} disabled={deflectionOnly} />
+        <KeySwitchRow k="GYRO_ANGLE_SNAP_EASE" label="Angle snapping easing" hint="Gently guide near-horizontal or near-vertical movements onto the nearest axis." disabled={filters ?? deflectionOnly} />
+        <KeyNumberRow k="DECEL_BRAKE_STRENGTH" label="Braking strength" hint="Raise this if your aim slides past the target as you stop a flick." fallback={0} min={0} max={1} step={0.05} fineStep={0.01} factor={100} format={value => `${Math.round(value)}%`} disabled={filters ?? deflectionOnly} />
+        <KeyNumberRow k="DECEL_BRAKE_THRESHOLD" label="Speed drop needed to brake" hint="Lower this to start braking when you slow down less sharply." fallback={25} min={1} max={60} step={0.5} fineStep={0.1} format={sp} disabled={filters ?? deflectionOnly} />
+        <KeyNumberRow k="GYRO_CLICK_DAMPEN" label="Click damping" hint="Raise this if pressing the trackpad nudges your aim off target." fallback={0} min={0} max={1} step={0.05} fineStep={0.01} factor={100} format={value => `${Math.round(value)}%`} disabled={filters ?? deflectionOnly} />
+        <KeyNumberRow k="TRACKBALL_DECAY" label="Trackball slowdown" hint="How quickly simulated gyro trackball motion loses speed" fallback={1} min={0} max={60} step={0.1} fineStep={0.01} format={value => `${value} /s`} disabled={deflectionOnly} />
       </>,
       visual: <>
         <VisualTitle title="Where aim snaps" live={motion?.snapInput ? headingText(motion.snapInput) : undefined} />

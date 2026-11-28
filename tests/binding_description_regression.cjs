@@ -75,6 +75,22 @@ check('every event modifier is named', () => {
   assert.equal(describeBinding('SPACE+', t), 'Space, rapid-fire');
 });
 
+check('layout context treats explicit press as regular and resolves menu display names', () => {
+  const context = { normalPress: true, menuNames: { menu1: 'Weapon Wheel' } };
+  assert.equal(describeBinding('X_A\\', t, context), describeBinding('X_A', t, context));
+  assert.equal(describeBinding('X_A_', t, context), 'A Button on hold');
+  const left = 'X_LEFT\\ "MENU_HOLD menu1"\\';
+  assert.equal(describeBinding(left, t, context), 'D-Pad Left + Weapon Wheel menu (while held)');
+  assert(!describeBinding(left, t, context).includes('menu1'));
+  assert(explainBinding(left, t, context).includes('Activates the Weapon Wheel menu on press'));
+  const { parseBindingExpression } = loadModule('src/utils/keymap.ts');
+  const before = parseBindingExpression(left);
+  describeBinding(left, t, context);
+  assert.deepEqual(parseBindingExpression(left), before, 'description never rewrites timing or outputs');
+  assert.equal(before.tokens[0].eventModifier, '\\');
+  assert.equal(before.tokens[1].eventModifier, '\\');
+});
+
 check('the examples from the JoyShockMapper docs all read as English', () => {
   // Every one of these is lifted from the binding-syntax section of the
   // bundled JSM docs, which is where the syntax in real configs comes from.

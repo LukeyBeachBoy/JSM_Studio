@@ -370,6 +370,7 @@ function AdjustableSummaryRow(props: SummaryRowProps) {
         type="button"
         id={id}
         className="summary-row"
+        data-setting={props.setting}
         aria-label={typeof label === 'string' ? `${label}${typeof shownValue === 'string' ? `: ${shownValue}` : ''}` : undefined}
         data-size={size}
         data-adjusting={adjusting ? 'true' : undefined}

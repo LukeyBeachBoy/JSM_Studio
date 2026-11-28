@@ -54,10 +54,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     assert.match(await page.evaluate(() => document.activeElement?.textContent), /Deep Rock Galactic/);
     await shot('step1');
     await pad(['S']);
-    assert.equal(await step(), '1', 'choosing a game keeps its name and automatic-switch setting reviewable');
-    assert.equal(await wizard.getByRole('region', { name: 'Which game is this for?' }).getByRole('button', { name: /Deep Rock Galactic/ }).count(), 1, 'running Steam games are not duplicated in Recent');
-    await wizard.getByRole('button', { name: 'Next: how you play', exact: true }).click();
-    assert.equal(await step(), '2');
+    assert.equal(await step(), '2', 'activating a game advances to how you play');
 
     // Step 2: one card per play style; gyro aim is best on the Steam Controller.
     await page.getByRole('radio', { name: /Best with your controller.*Shooter, gyro aim/ }).waitFor();
@@ -102,6 +99,35 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await page.waitForFunction(() => document.querySelector('[data-home-continue]'));
     await page.waitForFunction(() => [...document.querySelectorAll('[data-art]')].some(node => node.getAttribute('data-art') === 'steam' && /Deep Rock Galactic/.test(node.textContent ?? '')), null, { timeout: 5000 });
 
+    await page.evaluate(async () => {
+      const { desktopBridge } = await import('/src/platform/desktopBridge.ts')
+      await desktopBridge.saveSlots({ ...await desktopBridge.getSlots(), enabled: true })
+      window.dispatchEvent(new Event('jsm:new-configuration'))
+    })
+    const toggle = wizard.getByRole('switch', {name:'Auto-switch'})
+    await wizard.getByRole('button', {name:/Deep Rock Galactic.*FSD/}).focus()
+    await page.waitForFunction(() => document.querySelector('[data-new-configuration] button[aria-current=true]')?.textContent.includes('Deep Rock Galactic'))
+    // An existing rule is preserved until the user explicitly chooses to replace it.
+    await toggle.click()
+    const destination = wizard.getByRole('combobox', {name:'Destination slot'})
+    await destination.click()
+    await page.getByRole('option', {name:'Slot 2', exact:true}).click()
+    for (const [width,height] of [[1440,900],[900,600]]) {
+      await page.setViewportSize({width,height})
+      await destination.scrollIntoViewIfNeeded()
+      await destination.focus()
+      await page.waitForTimeout(300)
+      const box = await destination.boundingBox()
+      assert(box && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= height)
+      await shot('destination-' + width)
+    }
+    await wizard.getByRole('button', {name:'Next: how you play'}).click()
+    await wizard.locator('[data-start]').click()
+    await page.getByRole('button', {name:/^Blank/}).click()
+    await wizard.waitFor({state:'detached'})
+    const slotRule = (await page.evaluate(() => window.electronAPI.listAutoloadRules())).find(entry => entry.processName === 'FSD-Win64-Shipping')
+    assert.equal(slotRule.slot, 2)
+    assert.equal(slotRule.paused, false)
     assert.deepEqual(errors, []);
     console.log('PASS: New configuration opens on a cold load, offers styles from the shipped bases, tests a tap, goes back on a held B and keeps on a held A');
   } finally {

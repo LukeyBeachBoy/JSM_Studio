@@ -17,7 +17,7 @@
 .row:hover { background: var(--surface-row-hover); }
 .row[aria-disabled='true'] { opacity: .55; }
 .open { cursor: pointer; }
-.open[data-pressed='true'] { background: var(--accent); color: var(--on-accent, #07131d); }
+.open[data-pressed='true'] { background: var(--accent); color: var(--text-on-accent); }
 .main { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
 .icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--surface-sunken); color: var(--text-2); }
 .labelBlock { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
@@ -39,10 +39,11 @@
 .tagButton { border: 0; font: inherit; font-size: var(--fs-hint); cursor: pointer; display: inline-grid; }
 .tagButton > span, .tagButton::after { grid-area: 1 / 1; }
 .tagButton::after { content: attr(data-hover-text); visibility: hidden; }
-.tagButton:hover { background: var(--accent); color: var(--on-accent, #07131d); }
+.tagButton:hover { background: var(--accent); color: var(--text-on-accent); }
 .tagButton:hover span { visibility: hidden; }
 .tagButton:hover::after { visibility: visible; }
 .caption { color: var(--text-2); font-size: var(--fs-hint); }
+.hint, .caption { max-inline-size: var(--setting-description-width); line-height: var(--lh-hint); overflow-wrap: anywhere; }
 .openValue { color: var(--text-2); font-size: var(--fs-label); }
 .chevron { color: var(--text-3); }
 
@@ -55,7 +56,7 @@
 /* Segments: all choices visible, the current one filled. */
 .segments { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .segment { height: 36px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: rgba(255, 255, 255, .05); color: var(--text-2); font: inherit; font-size: var(--fs-label); cursor: pointer; }
-.segment[data-current='true'] { background: var(--accent); color: var(--on-accent, #07131d); font-weight: var(--fw-semibold); }
+.segment[data-current='true'] { background: var(--accent); color: var(--text-on-accent); font-weight: var(--fw-semibold); }
 
 /* Mouse: click the value to type it, click or drag the bar to set it (console v2). */
 .value[data-clickable='true'] { cursor: text; border-radius: 6px; padding: 0 4px; }

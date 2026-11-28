@@ -21,6 +21,7 @@
 }
 
 .pad {
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   /* The dot is placed in the padding box but measured in container units, which
      are the CONTENT box -- so both have to agree about this one number. */
   --pad-inset: 4px;
@@ -262,7 +263,6 @@
    decoration below -- every size and position the hit test depends on is
    decided by the rules above. */
 .root {
-  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   color: #fff;
   transition: opacity 80ms ease-out;
 }

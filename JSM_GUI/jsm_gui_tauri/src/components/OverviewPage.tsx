@@ -166,13 +166,13 @@ for (const group of KEY_GROUPS) for (const section of group.sections) for (const
 const titleCase = (value: string) => value.toLowerCase().replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
 const sentence = (text: string) => { const trimmed = text.trim(); return trimmed ? trimmed.replace(/^./, c => c.toUpperCase()).replace(/([^.!?])$/, '$1.') : '' }
 /** explainBinding's clauses without its "Config syntax" line, as one sentence. */
-const explainLine = (value: string, t: TFunction) => {
-  const lines = explainBinding(value, t).split('\n').filter(Boolean)
+const explainLine = (value: string, t: TFunction, menuNames: Readonly<Record<string, string>>) => {
+  const lines = explainBinding(value, t, { normalPress: true, menuNames }).split('\n').filter(Boolean)
   return sentence((lines.length > 1 ? lines.slice(0, -1) : lines).join(', then '))
 }
 
 // One reader for every binding in the app: see utils/bindingDescription.ts.
-const describeLine = (binding: string, t: TFunction) => describeBinding(binding, t)
+const describeLine = (binding: string, t: TFunction, menuNames: Readonly<Record<string, string>>) => describeBinding(binding, t, { normalPress: true, menuNames })
 
 /** The quick menu's row (QuickMenu.dc.html .qm): icon, label and its hint,
  *  then a value, a ◂ value ▸ the D-pad changes in place, or a switch. */
@@ -235,7 +235,7 @@ const QM_ICON = {
   gyro: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M12 3a9 9 0 0 1 9 9M12 21a9 9 0 0 1-9-9" /><path d="M19 9l2 3 2-3M5 15l-2-3-2 3" /></svg>,
 }
 
-export function OverviewPage({ onConfigTextChange, devices, configText, onSelectCommand,  onRecalibrate, recalibrating, configName, virtualOutput, onTryIt, tryItReason, controllerScope }: OverviewPageProps) {
+export function OverviewPage({ onConfigTextChange, devices, configText, onSelectCommand, onRecalibrate, recalibrating, configName, virtualOutput, onTryIt, tryItReason, controllerScope }: OverviewPageProps) {
   const { t } = useTranslation()
   const shell = useShell()
   const device = devices?.[0]
@@ -259,6 +259,8 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
   const origins = useContext(SettingOrigins)
   const provenance = useBindingProvenance()
   const text = configText ?? ''
+  const menus = useMemo(() => readVirtualMenus(text).menus, [text])
+  const menuNames = useMemo(() => Object.fromEntries(menus.map(menu => [menu.id, menu.name])), [menus])
   // Glyphs and names follow the controller in front of you (Kit): the live
   // one, or the shell's family while none is connected.
   const family: ControllerVisualFamily = device ? controllerVisualFamily(device.type) : shell.family
@@ -330,7 +332,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     for (const command of commands) {
       const lines: OverviewLine[] = getButtonBindingRows(text, command).filter(row => row.binding && row.binding !== 'NONE').map(row => {
         const binding = row.binding!
-        const output = describeLine(binding, t)
+        const output = describeLine(binding, t, menuNames)
         const condition = row.modifierCommand ? name(row.modifierCommand) : ''
         const prefix = row.slot === 'chord' ? 'Hold ' + condition : row.slot === 'simultaneous' ? 'With ' + condition : row.slot === 'tap' ? '' : row.label
         const shiftedName = row.modifierCommand ? names[row.modifierCommand + (row.slot === 'simultaneous' ? '+' : ',') + command] : ''
@@ -366,7 +368,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
         const target = shifts[0].target
         const value = shiftValue(target)
         const becomes = definitions.some(button => button.command === target)
-          ? describeLine(value, t)
+          ? describeLine(value, t, menuNames)
           : value.replace(/_/g, ' ')
         lines.push({ text: value ? `While held: ${say(target)} → ${becomes}` : summarise(shifts, 'While held, changes'), kind: 'relation' })
       } else if (shifts.length) {
@@ -388,7 +390,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
       }
     }
     return result
-  }, [text, device, layers, family, t])
+  }, [text, device, layers, family, t, menuNames])
   const labels = useMemo<Record<string, string>>(() => ({
     ...Object.fromEntries(Object.entries(bindings).map(([command, entry]) => [command, [entry.name, ...entry.lines.map(line => line.text)].filter(Boolean).join(' · ') || 'Not set'])),
     LEFT_PAD: (getKeymapValue(text, 'LEFT_TOUCHPAD_MODE') || getKeymapValue(text, 'TOUCHPAD_MODE') || 'Left pad').replace(/_/g, ' '),
@@ -425,7 +427,6 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
   const value = (key: string) => getKeymapValue(text, key) ?? ''
   const mode = (key: string) => value(key).toUpperCase()
   const triggerThreshold = Number.parseFloat(value('TRIGGER_THRESHOLD')) || 0
-  const menus = useMemo(() => readVirtualMenus(text).menus, [text])
 
   // Where a value comes from: this configuration's own lines, or an import.
   const ownEntries = useMemo(() => layerEntries(origins.own), [origins.own])
@@ -544,7 +545,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     } else {
       said = { title: 'Not set', output: '', unset: true }
     }
-    if (shifted) said = { ...said, title: shifted.name ?? describeLine(shifted.value, t), output: `${describeLine(shifted.value, t)} · was ${said.title}`, shifted: true, unset: false }
+    if (shifted) said = { ...said, title: shifted.name ?? describeLine(shifted.value, t, menuNames), output: `${describeLine(shifted.value, t, menuNames)} · was ${said.title}`, shifted: true, unset: false }
     else if (holding) said = { ...said, output: t('overview.held', 'Held'), holding: true }
     return said
   }
@@ -597,10 +598,15 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     const members = groupMembersSay(slot).filter(member => !member.said.unset)
     if (!members.length) return { title: 'Not set', output: '', unset: true }
     if (slot.kind === 'dpad') {
-      const titles = members.map(member => member.said.title)
-      return { title: titles.length > 3 ? `${titles.slice(0, 3).join(' · ')} +${titles.length - 3}` : titles.join(' · '), output: members.length === 4 ? 'all four' : members.map(member => DIRECTION_WORD[member.input]).join(' · '), unset: false }
+      return { title: groupMembersSay(slot).map(member => `${titleCase(DIRECTION_WORD[member.input])}: ${member.said.title}`).join('; '), output: '', unset: false }
     }
-    return { title: groupMembersSay(slot).map(member => member.said.unset ? '—' : member.said.title).join(' · '), output: '', unset: false }
+    const unset = slot.inputs.length - members.length
+    const mappedButtons = members.map(member => inputName(member.input)).join(' · ')
+    return {
+      title: members.map(member => member.said.title).join(' · '),
+      output: unset ? `${mappedButtons}${members.length === 1 ? ' only' : ''} · ${unset} not set` : 'all four',
+      unset: false,
+    }
   }
 
   const slotUsed = (slot: Slot) => !says(slot).unset
@@ -684,11 +690,15 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
       const lead = row.slot === 'chord' && row.modifierCommand ? `With ${inputName(row.modifierCommand)} held: `
         : row.slot === 'simultaneous' && row.modifierCommand ? `Pressed together with ${inputName(row.modifierCommand)}: `
         : row.slot === 'hold' ? 'When held: ' : row.slot === 'double' ? 'On a double-tap: ' : ''
-      const explained = explainLine(row.binding!, t)
+      const explained = explainLine(row.binding!, t, menuNames)
       out.push(lead ? lead + explained.replace(/^./, c => c.toLowerCase()) : explained)
     })
     if (rows.length > 2) out.push(`And ${rows.length - 2} more.`)
     if (command === 'ZL' || command === 'ZR') {
+      const analogMode = getKeymapValue(text, `${command}_MODE`)
+      if (analogMode === 'X_LT' || analogMode === 'X_RT') {
+        out.unshift(`Squeezing proportionally controls the virtual controller’s ${analogMode === 'X_LT' ? 'left' : 'right'} trigger.`)
+      }
       const full = bindings[command + 'F']?.lines.find(line => !line.kind)
       if (full) out.push(`A full press: ${full.text}.`)
     }
@@ -697,17 +707,6 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     return out
   }
   const groupDescription = (slot: Slot): string[] => {
-    if (slot.kind === 'dpad' || slot.kind === 'face') {
-      const members = groupMembersSay(slot)
-      // What a member changes while held is said with it: "Left: X_LEFT (while held, changes Right trackpad)".
-      const set = members.filter(member => !member.said.unset).map(member => {
-        const entry = bindings[member.input]
-        const relations = [entry?.shiftCount ? `while held, changes ${entry.shiftNames.join(', ')}` : '', entry?.chordWith.length ? `together with ${entry.chordWith.join(', ')}` : ''].filter(Boolean).join('; ')
-        return `${inputName(member.input)}: ${member.said.title}${relations ? ` (${relations})` : ''}`
-      })
-      const free = members.filter(member => member.said.unset).map(member => inputName(member.input))
-      return [set.length ? set.join(' · ') : 'Nothing on them yet.', ...(free.length && set.length ? [`Not set: ${free.join(', ')}.`] : [])]
-    }
     const out: string[] = []
     if (slot.kind === 'stick') {
       const side = slot.id === 'left-stick' ? 'LEFT' : 'RIGHT'
@@ -738,7 +737,20 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     }
     return out
   }
-  const description = focusSlot ? (focusSlot.kind === 'single' ? singleDescription(focusSlot.inputs[0]) : groupDescription(focusSlot)) : []
+  const focusedMappings = focusSlot && (focusSlot.kind === 'dpad' || focusSlot.kind === 'face')
+    ? groupMembersSay(focusSlot).map(member => {
+      const entry = bindings[member.input]
+      return {
+        input: member.input,
+        label: inputName(member.input),
+        action: member.said.title,
+        details: [member.said.output,
+          entry?.shiftCount ? `While held, changes ${entry.shiftNames.join(', ')}` : '',
+          entry?.chordWith.length ? `Together with ${entry.chordWith.join(', ')}` : '',
+        ].filter(Boolean),
+      }
+    }) : null
+  const description = focusSlot && !focusedMappings ? (focusSlot.kind === 'single' ? singleDescription(focusSlot.inputs[0]) : groupDescription(focusSlot)) : []
 
   // ---- Pad: X tries the input, Y opens the quick menu. The keyboard's X and Y arrive here too.
   const tryIt = (slot: Slot | null) => {
@@ -865,7 +877,14 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
             : <InputGlyph command={slot.glyph} family={family} size={28} className={styles.glyph} />}
         </span>
         {source && <BindingSourceMark source={source} />}
-        <span key={said.shifted ? 'shifted' : 'base'} className={`${styles.title} ${styles.swap}`}>{inputContent(said.title)}</span>
+        <span key={said.shifted ? 'shifted' : 'base'} className={`${styles.title} ${styles.swap}`}>
+          {slot.kind === 'dpad' ? groupMembersSay(slot).map(member => (
+            <span className={styles.directionLine} key={member.input}>
+              <span className={styles.directionName}>{titleCase(DIRECTION_WORD[member.input])}:</span>
+              <span>{inputContent(member.said.title)}</span>
+            </span>
+          )) : inputContent(said.title)}
+        </span>
         {said.output && <span key={`o:${said.output}`} className={`${styles.output} ${styles.swap}`}>{inputContent(said.output)}</span>}
         {trigger && device && pull > 0 && (
           <span className={styles.triggerMeter} aria-hidden="true">
@@ -945,7 +964,22 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
                 <span className={styles.focusName}>{slotName(focusSlot)}</span>
                 {status?.text && <span className={styles.focusStatus} data-tone={status.tone} style={{ ...(status.hue ? { '--status-hue': layerHue(status.hue) } : {}), ...(status.color ? { color: status.color } : {}) } as CSSProperties}>{status.text}</span>}
               </div>
-              <p className={styles.focusText}>{inputContent(description.slice(0, 3).join(' '))}</p>
+              {focusedMappings ? (
+                <div className={styles.mappingDetails}>
+                  <div className={styles.mappingHeading} aria-hidden="true"><span>Input</span><span>Assigned action</span></div>
+                  <dl className={styles.mappingList} aria-label={`${slotName(focusSlot)} input assignments`}>
+                    {focusedMappings.map(mapping => (
+                      <div key={mapping.input} className={styles.mappingRow}>
+                        <dt><span className={styles.mappingInput}>{mapping.label}</span></dt>
+                        <dd>
+                          <span className={styles.mappingValue}>{inputContent(mapping.action)}</span>
+                          {mapping.details.map((detail, index) => <span key={index} className={styles.mappingExtra}>{inputContent(detail)}</span>)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              ) : <p className={styles.focusText}>{inputContent(description.slice(0, 3).join(' '))}</p>}
               <div className={styles.focusHints}>
                 <button type="button" tabIndex={-1} data-nav-skip="" onClick={() => { if (isReservedSlot(focusSlot)) openReserved(); else onSelectCommand?.(focusSlot.target) }}><ButtonGlyph button="A" family={family} size={26} />{isReservedSlot(focusSlot) ? 'Open Hold to swap' : 'Change'}</button>
                 <button type="button" tabIndex={-1} data-nav-skip="" aria-disabled={tryItReason ? 'true' : undefined} data-caption={tryItReason ?? undefined} onClick={() => tryIt(focusSlot)}><ButtonGlyph button="X" family={family} size={26} />Try it</button>

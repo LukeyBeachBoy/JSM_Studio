@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AdvancedDisclosure } from '../AdvancedDisclosure'
 import styles from './KeyboardBindingModal.module.css'
 
 type KeyboardBindingModalProps = {
@@ -166,7 +167,10 @@ export function KeyboardBindingModal({ isOpen, value, onSelect, onClose }: Keybo
           </div>
         </div>
 
-        <details className={styles.mediaSection}><summary>Extended function keys</summary><p>F13–F24 are extra keyboard outputs, useful for shortcuts without occupying common gameplay keys.</p>{renderRows(EXTENDED_FUNCTION_ROWS, 'extended')}</details>
+        <AdvancedDisclosure className={styles.mediaSection} label="Extended function keys">
+          <p className={styles.intro}>F13–F24 are extra keyboard outputs, useful for shortcuts without occupying common gameplay keys.</p>
+          {renderRows(EXTENDED_FUNCTION_ROWS, 'extended')}
+        </AdvancedDisclosure>
 
         <div className={styles.mediaSection}>
           <span className={styles.sectionLabel}>{t('keymap.keyboardPickerMedia')}</span>

@@ -1,0 +1,251 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>JSM Evolved UX Audit</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column with a sticky filter bar; findings are dense rows grouped by theme, screenshots sit beside the group they prove. */
+:root{
+  color-scheme:dark;
+  --bg:#10151b; --surface:#19212a; --surface-2:#212b36; --line:#2c3743;
+  --fg:#e8eef4; --muted:#9eabb8; --faint:#6f7c89; --accent:#3e9fd8;
+  --bug:#f0766c; --mis:#e6ad45; --inc:#b39af5; --fric:#58c9ad; --idea:#6db7ea; --good:#8fd06a;
+  --sans:"Geist",ui-sans-serif,system-ui,"Segoe UI",sans-serif; --mono:"Geist Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){
+  color-scheme:light;
+  --bg:#f2f5f8; --surface:#ffffff; --surface-2:#e8edf2; --line:#d5dde5;
+  --fg:#131a22; --muted:#4d5a67; --faint:#7a8793; --accent:#1c6ea4;
+  --bug:#c2372c; --mis:#93610a; --inc:#6a4bd0; --fric:#177a63; --idea:#1c6ea4; --good:#3f7d1c;
+}}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f2f5f8; --surface:#ffffff; --surface-2:#e8edf2; --line:#d5dde5;
+  --fg:#131a22; --muted:#4d5a67; --faint:#7a8793; --accent:#1c6ea4;
+  --bug:#c2372c; --mis:#93610a; --inc:#6a4bd0; --fric:#177a63; --idea:#1c6ea4; --good:#3f7d1c;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 var(--sans);padding-block:40px 80px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+h1{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2{font-size:22px;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h3{font-size:15px;margin:0}
+p{margin:0;max-width:68ch}
+.eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:600}
+.lede{color:var(--muted);font-size:17px}
+header{display:flex;flex-direction:column;gap:14px}
+.scope{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.scope div{background:var(--surface);padding:14px 16px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.scope b{font-size:24px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.scope span{color:var(--muted);font-size:13px}
+section{display:flex;flex-direction:column;gap:16px}
+.sec-head{display:flex;flex-direction:column;gap:6px}
+.sec-head p{color:var(--muted)}
+ol.top{margin:0;padding:0;list-style:none;counter-reset:t;display:flex;flex-direction:column;border-top:1px solid var(--line)}
+ol.top li{counter-increment:t;display:grid;grid-template-columns:34px minmax(0,1fr);gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+ol.top li::before{content:counter(t);font:500 13px var(--mono);color:var(--accent);padding-top:3px}
+ol.top b{display:block}
+ol.top span{color:var(--muted)}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line)}
+.bar button{font:500 13px var(--sans);color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+.bar button[aria-pressed="true"]{color:var(--fg);border-color:var(--accent);background:var(--surface-2)}
+.bar button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--c)}
+.list{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.f{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 14px;padding:13px 0;border-bottom:1px solid var(--line)}
+.tag{font:600 11px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--c);padding-top:3px;display:flex;gap:7px;align-items:baseline}
+.tag::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c);flex:none;transform:translateY(-1px)}
+.f[data-k="bug"],.dot.bug{--c:var(--bug)} .f[data-k="mis"],.dot.mis{--c:var(--mis)} .f[data-k="inc"],.dot.inc{--c:var(--inc)} .f[data-k="fric"],.dot.fric{--c:var(--fric)} .f[data-k="idea"],.dot.idea{--c:var(--idea)}
+.f div{min-width:0;display:flex;flex-direction:column;gap:4px}
+.f p{color:var(--muted)}
+.f b{font-weight:600}
+.where{font:12.5px/1.5 var(--mono);color:var(--faint);overflow-wrap:anywhere}
+code{font:13px var(--mono);background:var(--surface-2);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+figure img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
+figcaption{color:var(--muted);font-size:13px;max-width:72ch}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 12px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+tr:last-child td{border-bottom:0}
+td:first-child{white-space:nowrap;font-weight:600}
+td.n{font-family:var(--mono);font-size:13px;color:var(--muted)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:28px}
+.cols ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;color:var(--muted)}
+.cols li b{color:var(--fg);font-weight:600}
+.note{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;color:var(--muted)}
+.note b{color:var(--fg)}
+@media (max-width:560px){ .f{grid-template-columns:1fr} h1{font-size:28px} }
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">JSM Evolved 0.7.194 · UX audit · 13 Nov 2026</span>
+  <h1>Where the app feels unfinished, and what would make it feel premium</h1>
+  <p class="lede">I clicked through every top-level screen and most dialogs in the mock build, at 1440×900, at the 900×600 minimum, and in both themes. The foundation is strong. What holds it back is mostly sprawl: two of everything, drifting tokens, and chrome that pushes the real controls below the fold.</p>
+  <div class="scope">
+    <div><b>10</b><span>confirmed bugs</span></div>
+    <div><b>13</b><span>misleading labels or states</span></div>
+    <div><b>27</b><span>font sizes in use</span></div>
+    <div><b>20</b><span>corner radii in use</span></div>
+    <div><b>5</b><span>tab styles</span></div>
+  </div>
+  <div class="note"><b>How this was tested.</b> Dev server with <code>?mock</code> (plus <code>&amp;nopad</code>, <code>&amp;empty</code>, <code>&amp;onboarding</code>, <code>&amp;mapperdown</code>, <code>&amp;configerror</code>), driven by mouse and keyboard in headless Edge. Not covered: the installed Tauri build, a real controller, the in-game overlays and HUD, the tray, Steam import, an assistant conversation, and the gyro, trigger and trackpad fine-tune sub-pages. Placeholder game art in the mock is ignored.</div>
+</header>
+
+<section>
+  <div class="sec-head"><span class="eyebrow">Start here</span><h2>The ten changes that would move the needle most</h2></div>
+  <ol class="top">
+    <li><div><b>Merge the two action pickers into one.</b><span>“Pick a key” and “Search every action” are different designs stacked on top of each other, with different groups, colours and back behaviour.</span></div></li>
+    <li><div><b>Keep the editor tab labels visible.</b><span>They turn into unlabeled icons at 1280 px, and at about 1400 px the moment a change is unsaved.</span></div></li>
+    <li><div><b>Fix the picker’s blank bands.</b><span>One CSS grid row is wrong; “Controller action” opens with 200–375 px of empty space above its tiles.</span></div></li>
+    <li><div><b>Give the content the first screen.</b><span>The layer row and the “Binding sources” legend take about 190 px on every tab, and Layout opens already scrolled past its own title.</span></div></li>
+    <li><div><b>Split Settings ▸ Controller.</b><span>It is one page about 3,500 px tall covering eight unrelated topics.</span></div></li>
+    <li><div><b>One colour, one meaning.</b><span>Orange currently means game config, the Comms layer, a key conflict and “no controller”. The same source label is orange in lists and green in the Layout card.</span></div></li>
+    <li><div><b>Collapse the type, radius and spacing scales.</b><span>27 sizes, 20 radii and two card paddings that put neighbouring titles 4 px apart.</span></div></li>
+    <li><div><b>Make focus and “selected” look different.</b><span>Both are a blue outline, so with a pad you cannot tell where you are from what is chosen.</span></div></li>
+    <li><div><b>Replace the first-run permissions essay.</b><span>A newcomer’s first screen is three paragraphs about Windows admin access, with the secondary button focused.</span></div></li>
+    <li><div><b>Say why, when something is off.</b><span>A stopped mapper shows only a grey “Not live” pill and a dead “Test it” button.</span></div></li>
+  </ol>
+</section>
+
+<div class="bar" role="group" aria-label="Filter findings">
+  <button type="button" id="f-all" data-k="all" aria-pressed="true">All findings</button>
+  <button type="button" id="f-bug" data-k="bug" aria-pressed="false"><i class="dot bug"></i>Bug</button>
+  <button type="button" id="f-mis" data-k="mis" aria-pressed="false"><i class="dot mis"></i>Misleading</button>
+  <button type="button" id="f-inc" data-k="inc" aria-pressed="false"><i class="dot inc"></i>Inconsistent</button>
+  <button type="button" id="f-fric" data-k="fric" aria-pressed="false"><i class="dot fric"></i>Friction</button>
+</div>
+
+<section>
+  <div class="sec-head"><span class="eyebrow">Bugs</span><h2>Things that are broken</h2><p>Each of these was reproduced, and the first two were traced to a line of code.</p></div>
+  <figure><img src="picker-gap.png" alt="Action picker on the Controller action category: the sub-group row floats in the middle of two large empty bands above the tiles."><figcaption>Controller action ▸ Rumble &amp; sound. The sub-group row sits alone in a 375 px band; the tiles start two thirds of the way down the screen.</figcaption></figure>
+  <div class="list">
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>Action picker leaves huge blank bands when a category has sub-groups</b><p>The picker’s grid defines three rows, but with a sub-group row there are four children, so the sub-group nav takes the stretching row. Measured rows: 96 / 69 / 375 / 296 px.</p><span class="where">src/components/keymap/ActionPicker.css:16 · grid-template-rows: auto auto minmax(0, 1fr)</span></div></article>
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>React warning on page changes: a state update during render</b><p>“Cannot update a component (ToastHost) while rendering a different component (App)”. <code>clearToasts(400)</code> dispatches an event from inside a state updater.</p><span class="where">src/App.tsx:399</span></div></article>
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>Editor tabs lose their labels</b><p>At 1280 px the eight tabs are icons only. At about 1416 px they are labelled until you change something; then the wider “Unsaved · Hold to save &amp; make live” pill squeezes them into icons. A status message should never restyle the navigation.</p><span class="where">Editor top bar · 1280×800 and 1416×808</span></div></article>
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>Layout opens scrolled past its own header</b><p>The eyebrow, title and description exist but sit above the fold on entry, and the detail card under the controller is cut by the footer at 1440×900. The Troubleshooting log does the same to its “Settings” eyebrow.</p><span class="where">Edit layout ▸ Layout · Settings ▸ Troubleshooting log</span></div></article>
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>The 900×600 minimum breaks four things</b><p>Home: “Your game configs” loses its icon and its label touches both button edges. Layout: the controller art fills the screen and both binding lists drop out of view. Settings: the category strip runs off the right edge with no hint that Assistant, Guides, Log and About exist. Footer: “Layer” and “Tabs” hints keep their glyphs but lose their words.</p><span class="where">900×600</span></div></article>
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>Text is cut off mid-word</b><p>“Right grip Enable gyrc” and “L4 Hold Vehicles &amp; ut” in the back-view list; “R5 Swap weapon → X” in the wizard; “Testing Wardogs · hold View + Men…” in the footer; “Another configur…” and a “Wardogs” label hidden under the Holding chip on Hold to swap; “Vehicles &amp; util…” on a Layers card with room to spare.</p><span class="where">Layout · New configuration step 3 · Home while testing · Settings ▸ Hold to swap · Layers</span></div></article>
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>Menu previews fall back to Segoe UI at 9.36 px</b><p>The only non-Geist text in the app. On the Menus start cards the “Unbound” labels render at roughly 5 px and cannot be read.</p><span class="where">MenuPreview · class _binding_</span></div></article>
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>Letters printed where a button glyph belongs</b><p>“Controller sounds  Y Your sounds” and “X Pause” show a plain letter in running text instead of the glyph used everywhere else.</p><span class="where">Settings ▸ Controller · Settings ▸ Troubleshooting log</span></div></article>
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>A “Default” layer chip appears where layers mean nothing</b><p>The footer shows the editing-layer chip in the New configuration wizard and on the Assistant page.</p><span class="where">Footer hint bar</span></div></article>
+    <article class="f" data-k="bug"><span class="tag">Bug</span><div><b>Controls with no name, or the wrong one</b><p>Five buttons and a dropdown at the bottom of the Buttons tab have empty accessible names, as do the binding sheet’s footer hints. Layout rows are announced by raw JoyShockMapper tokens (“ZL”, “LSL”, “MISC6”), and three rows read “Not set” to a screen reader while showing “Hold to swap · reserved”. The Launch with game switches are all labelled “… on”, including the one that is off.</p><span class="where">Buttons ▸ Configuration timing · Layout · Library ▸ Launch with game</span></div></article>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head"><span class="eyebrow">Misleading</span><h2>Things that say one thing and do another</h2></div>
+  <div class="list">
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>Fine-tune promises turbo, but turbo is not there</b><p>The row reads “Send once · toggle · only on release · turbo”. The page offers Normal, Send once, Toggle and Only when let go. Turbo lives under “More”.</p><span class="where">src/components/keymap/binding/BindingSheet.tsx:269</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>“Its own layout” and “shared layout” at the same time</b><p>The top bar says “Steam Controller · its own layout”. The config dropdown says “This controller only: Off · shared layout” and the options menu says “Controller layouts: Off”. After one edit the menu flips to “On · Steam Controller”.</p><span class="where">Editor top bar · config dropdown · ⋯ menu</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>The left stick is “Moving · Sends W A S D”, “Not set” and “Unbound”</b><p>The mode card’s caption describes the mode in general, not this configuration. Layout and Fine-tune show that no direction is bound. A selected card should state what it actually sends, or warn that nothing is bound.</p><span class="where">Sticks · Layout · Sticks ▸ Fine-tune</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>“Launch with game” does not launch anything</b><p>It switches configuration when a game comes to the front. Its own toggle already has the better name: “Switch configurations automatically”.</p><span class="where">Library tab · Home hero · library detail</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>Three “Hold to swap · reserved” rows with no explanation</b><p>Layout does not say which swap reserved the button, or how to free it.</p><span class="where">Layout, right column</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>Layer counts and names disagree</b><p>Layers shows 4, 5 and 4 on its cards; the layer picker says “1 binding” for each. Home says “3 layers”; the config dropdown says “3 modes”.</p><span class="where">Layers · action picker ▸ Switch layer · Home · config dropdown</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>Three Home buttons open the same screen</b><p>“Switch game”, “Your game configs” and “Library” all land on Library ▸ Games.</p><span class="where">Home</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>“Live now” and “Make live” are the same action</b><p>The side panel calls it “Live now” (disabled, because it already is); the footer calls it “Make live” and offers it anyway.</p><span class="where">Library ▸ Games</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>A stopped mapper looks almost normal</b><p>Home shows a grey “Not live” pill and a dimmed “Test it”. Nothing says the mapper stopped or offers to restart it. A configuration with errors shows nothing on Home at all.</p><span class="where">?mock&amp;mapperdown · ?mock&amp;configerror</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>The first assistant option cannot be used</b><p>“Continue with ChatGPT” is first, focused, and badged “Needs OpenAI’s approval for this app”.</p><span class="where">Settings ▸ Assistant</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>“Menu” means three things</b><p>The picker says “No menus yet” on a configuration summarised as “trackpad menus · stick menu”. The same stick setting is “Radial menu · 8 slices” on Layout, “Wheel · 8 slices” in the Sticks sidebar and “Picking from a wheel” on its card.</p><span class="where">Action picker ▸ Open a menu · Layout · Sticks</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>Undo is subtitled “Only for Steam Controller”</b><p>It is the scope of the last change, but it reads as a restriction on undo.</p><span class="where">⋯ menu with unsaved changes</span></div></article>
+    <article class="f" data-k="mis"><span class="tag">Misleading</span><div><b>Mouse buttons labelled “Hold: Back” and “Hold to save”</b><p>The wizard’s back pill and the unsaved pill describe a controller hold. A mouse user reads them as instructions to hold the mouse button.</p><span class="where">New configuration step 3 · editor top bar</span></div></article>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head"><span class="eyebrow">Flow</span><h2>Where navigation slows people down</h2></div>
+  <div class="pair">
+    <figure><img src="picker-a.png" alt="Pick a key: a full-screen picker with large tiles and a solid blue group tab."><figcaption>Picker one: full screen, app bar hidden, big tiles, conflicts in orange.</figcaption></figure>
+    <figure><img src="picker-b.png" alt="Search every action: a second picker with compact tiles, white pill categories and no footer."><figcaption>Picker two, opened from the first: app bar back, compact tiles, different groups, conflicts in blue, no hint bar.</figcaption></figure>
+  </div>
+  <div class="list">
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>Binding a mouse click takes three stacked screens</b><p>Sheet → “Pick a key” → Search → Mouse. “Cancel” in the second picker returns to the first; Esc in search lands in the second. The groups differ too: Common / Letters / Numbers / F-keys / Arrows / Media versus Common 23 / Full keyboard 98 / Numpad 16 / System 8.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>Search is hidden behind a footer hint</b><p>“Pick a key” has no search field, only “Y Search” in the footer. Once open, the page title stays “Search every action” while you browse categories.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>Layout is not where you edit</b><p>Choosing an input on Layout and pressing Change jumps to the Buttons tab and opens the sheet there. The sheet then covers the value column and the controller preview of the list you came from.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>190 px of repeated chrome on every editor tab</b><p>“Editing layer” and the “Binding sources” legend each get their own row with a divider. The legend never changes; it belongs in a tooltip or a single toolbar line.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>Settings ▸ Controller is a wall</b><p>App navigation, overlays, light colour, the whole on-screen keyboard editor, calibration, sounds, trackpad rotation and Cyborg defaults on one page with no anchors. Configuration slots opens with three paragraphs of rules before its first control.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>First run starts with permissions</b><p>The welcome dialog is three paragraphs on admin access and HidHide, and focus sits on “Review startup settings” rather than “Get started”. The empty library then shows a small left-aligned card with a 16 px title on a blank page.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>The wizard has no visible Next</b><p>Clicking a game advances immediately; the only “next” is the footer’s “A Choose &amp; next”. Step 2 is six 290 px cards holding two lines of text each. Deep Rock Galactic is listed twice.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>“Test it” on Home shows nothing</b><p>It adds a banner (shifting the page 40 px) and locks navigation. The wizard’s step 3 already has the right answer: a live controller and a “What was sent” feed.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>Focus and selection are the same blue outline</b><p>On Press timing, “Relaxed” (focused) and “Default” (selected) are both outlined in blue. Same on Layers cards and every mode-card row.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>The ⋯ menu holds 13 unrelated items</b><p>File actions (review, undo, save, discard) share a list with global switches (virtual controller, pause mapping, controller layouts, settings origin). It is taller than a 900 px window.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>Four header patterns for sub-screens</b><p>Tab bar; breadcrumb bar with Back (Fine-tune, Chords, Mode shift); a floating pill above the title (wizard, Assistant, Pick a key) that crowds it; and the search picker, which keeps the app bar. The pill reads “Back”, “Cancel”, “Home”, “Back to game” or “Hold: Back”.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>Keyboard and mouse users get controller instructions</b><p>Ctrl+S and Ctrl+Shift+A exist but are only shown inside the ⋯ menu, and only when something is unsaved. The Gyro tab keeps a one-item sidebar and still advertises “LT RT Section”.</p></div></article>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head"><span class="eyebrow">Polish</span><h2>Colour, type, spacing and components</h2><p>Computed styles were sampled on 15 screens. The numbers below are what the browser actually rendered.</p></div>
+  <div class="tw"><table>
+    <tr><th>Token</th><th>In use</th><th>What I would keep</th></tr>
+    <tr><td>Font size</td><td class="n">27 values: 6.5, 7.5, 8.5, 9, 9.36, 10, 10.08, 11, 11.67, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 28, 30, 32, 34, 40, 61.6, 64 px</td><td>About eight steps: 12, 13, 14, 16, 20, 28, 40, 64</td></tr>
+    <tr><td>Weight</td><td class="n">400, 500, 600, 650, 700</td><td>400, 500, 600, 700</td></tr>
+    <tr><td>Radius</td><td class="n">20 values: 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 18, 20, 22, 24 px, 999 px, 50%</td><td>4, 8, 12, 16, 24 and pill</td></tr>
+    <tr><td>Gap</td><td class="n">15 values, including 5, 9.6, 14, 18 and 22 px</td><td>A 4 px grid: 4, 8, 12, 16, 24, 32</td></tr>
+    <tr><td>Background</td><td class="n">55 distinct colours</td><td>Page, surface, raised, well, plus tints</td></tr>
+  </table></div>
+  <figure><img src="layout.png" alt="The Layout tab: orange binding names down both columns, a truncated back-view list, and the detail card cut off at the bottom."><figcaption>Layout at 1440×900. Orange carries the whole page, the two columns start 52 px apart, the back-view list is clipped, and the detail card runs under the footer.</figcaption></figure>
+  <div class="list">
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>The same source label changes colour</b><p>“Game · Wardogs” is orange in lists and in the binding sheet, and green in the Layout detail card. Orange also marks the Comms layer, key conflicts in the first picker (blue in the second), and “No controller · searching”. Because orange reads as a warning, a healthy Layout page looks like a page of problems.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>One configuration, three identities</b><p>Wardogs is a magenta square in the editor bar, a lilac square on the Assistant page and a green gradient on Home.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>L4 and R4 both draw as “4”</b><p>On Layers, “Vehicles &amp; utility” and “Comms” show the same glyph in different colours; L5 and R5 both draw as “5”.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>Neighbouring cards do not line up</b><p>Cards use 16 px or 20 px inner padding, so titles in one list sit at x = 317 and 321 (Settings ▸ Controller) and slider bars at 633 and 637 (Sticks ▸ Deadzones). Settings content starts at x = 301 on five pages and 341 on Hold to swap and Hide the real controller. The Gyro heading sits 24 px higher than the Sticks, Triggers and Trackpads headings. In Chords, “Step 1” and “Step 2” are 4 px apart vertically.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>Slider values change size inside one group</b><p>The first deadzone reads “15%” at 32 px; the one below reads “10%” at 14 px. Section labels are 13 px capitals in the editor and about 17 px capitals in the wizard. Executable names and model chips use the monospace face at three different sizes.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>Five tab styles</b><p>Outlined with an underline (top bar), solid blue (Pick a key groups), white pill (search categories), outlined pill with a count (sub-groups), and a segmented control (Command / Raw binding). Settings adds a sixth for option chips.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>Buttons come in too many shapes</b><p>Filled blue, blue status pill, blue text link (“Show to games”, “+ Add”), outlined half-width (“+ Also send”), a full-width dark bar with low-contrast text (“Set up Gaming + Desktop”), and a small tinted “Use”.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>Bound values are shown three ways</b><p>The Buttons list shows keys as plain text (“Space”, “C”) and mouse buttons as a bare mouse icon with no word. Trackpad zones show the same keys as keycaps.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>Sub-pages sit on a darker ground</b><p>Fine-tune, Chords and Mode shift use a noticeably darker page colour than the tab they were opened from. In the light theme, the mode illustration wells stay near-black inside white cards.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>Empty space in the wrong places</b><p>Home leaves a 200 px hole in the right column and a gap in the action grid (3 + 2 buttons; it becomes 3 + 3 when not live). The Buttons preview card is half empty with the front and back art overlapping. The binding sheet, Fine-tune, the Assistant’s right panel and the Rename dialog all end in blank bands. Trackpad rotation’s “Advanced” tile is a black box containing “…”.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>Layout tab details</b><p>The left column starts 52 px below the right. An unexplained underline sits under the first row of each column. The battery “82%” floats over the back-view art. “Steam Controller · Editing this controller’s layout · Change controller” is a 1,280 px button styled as a status strip.</p></div></article>
+    <article class="f" data-k="inc"><span class="tag">Inconsistent</span><div><b>Wording drifts for the same idea</b><p>“Live”, “Live now”, “Make live”, “saved and running” and “Launches with”. Stick click is “Push in (L3)”, “LS Click” and “Left Stick Click”. Chords lists “Touch” next to “Left pad touch”. The Change base sheet lists 8 built-ins; the Bases tab says 5.</p></div></article>
+    <article class="f" data-k="fric"><span class="tag">Friction</span><div><b>Names a newcomer cannot decode</b><p>Trigger modes: “Quick full press skips half”, “Quick full press may skip half”, “Responsive skip”, “Responsive may skip”. Also “Glide”, “Gyro on everywhere”, “RWS”, “More 3 ▸”, “1 of 16 · 15 free”, “Start from Build / Photo”, “Slot 1 · Slot 1”, and hex codes on the accent cards.</p></div></article>
+  </div>
+  <div class="pair">
+    <figure><img src="min-layout.png" alt="Layout at 900 by 600: tabs collapsed into a dropdown and the controller art filling the window."><figcaption>Layout at the 900×600 minimum: no bindings on screen.</figcaption></figure>
+    <figure><img src="min-home.png" alt="Home at 900 by 600: the Your game configs label touches both edges of its button."><figcaption>Home at the minimum: “Your game configs” has no padding left.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head"><span class="eyebrow">Ideas</span><h2>What would make it faster for experts and gentler for newcomers</h2></div>
+  <div class="cols">
+    <div><h3>For people who know what they want</h3><ul>
+      <li><b>A command palette on Ctrl+K.</b> The “Search every action” index already exists; add tabs, settings and configurations to it.</li>
+      <li><b>Edit in place on Layout.</b> Open the sheet beside the controller instead of jumping to Buttons.</li>
+      <li><b>Always-visible shortcuts.</b> Show Ctrl+S on the status pill and in tooltips; add a real Save button for the mouse.</li>
+      <li><b>Press to find, everywhere.</b> “Find a button” is excellent; make it a global shortcut rather than a card on one tab.</li>
+      <li><b>Compact density.</b> One toolbar line for layer, sources and controller scope gives back about 150 px per tab.</li>
+      <li><b>Copy and paste a binding from the row.</b> The actions exist but sit behind 1 px hidden buttons.</li>
+    </ul></div>
+    <div><h3>For people opening it for the first time</h3><ul>
+      <li><b>A three-step welcome.</b> Connect a controller, pick a game, try it. Move the permissions text to Settings ▸ Startup.</li>
+      <li><b>Two trigger choices up front.</b> “One action” or “Half and full press”, with the six variants under More.</li>
+      <li><b>Reasons on disabled controls.</b> “Test it: the mapper is stopped. Restart.”</li>
+      <li><b>One word per idea.</b> Pick “live”, “layer” and “menu” and use them the same way on every screen.</li>
+      <li><b>A banner when the mapper stops or a line fails.</b> With the fix on the banner.</li>
+      <li><b>Art on the “How do you want to play” cards.</b> The mode illustrations elsewhere are the best visuals in the app.</li>
+    </ul></div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head"><span class="eyebrow">Keep</span><h2>What already feels premium</h2></div>
+  <p>The wizard’s “Press anything to try it” step. Press timing, where every row has a live test. The “Right now” panel on Launch with game. Conflict hints in the key picker (“A uses it”). The footer hint bar switching to keyboard keys when no controller is connected. The mode illustrations on Sticks, Triggers, Trackpads and Gyro. The light theme, which holds up almost everywhere.</p>
+</section>
+</div>
+
+<script>
+(function(){
+  var buttons=[].slice.call(document.querySelectorAll('.bar button'));
+  var rows=[].slice.call(document.querySelectorAll('.f'));
+  buttons.forEach(function(b){b.addEventListener('click',function(){
+    var k=b.getAttribute('data-k');
+    buttons.forEach(function(x){x.setAttribute('aria-pressed',String(x===b));});
+    rows.forEach(function(r){r.hidden=k!=='all'&&r.getAttribute('data-k')!==k;});
+  });});
+})();
+</script>
+
+</body></html>

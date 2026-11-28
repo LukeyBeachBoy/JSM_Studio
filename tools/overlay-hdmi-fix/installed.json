@@ -1,0 +1,21 @@
+﻿{
+    "installedHash":  "3C0ED4F94ABF94925C5E491FCAB5B4F9817CBDB89CA2F20600544898D2CCAF30",
+    "backup":  "C:\\Users\\luker\\AppData\\Local\\JSM Evolved\\JSM Evolved.exe.before-overlay-hdmi-20261020-204128.bak",
+    "changedProfiles":  [
+
+                        ],
+    "processes":  [
+                      {
+                          "Name":  "JSM Evolved.exe",
+                          "ProcessId":  110228,
+                          "ParentProcessId":  112316,
+                          "ExecutablePath":  "C:\\Users\\luker\\AppData\\Local\\JSM Evolved\\JSM Evolved.exe"
+                      },
+                      {
+                          "Name":  "JoyShockMapper.exe",
+                          "ProcessId":  111416,
+                          "ParentProcessId":  110228,
+                          "ExecutablePath":  "\\\\?\\C:\\Users\\luker\\AppData\\Local\\JSM Evolved\\bin\\SDL\\JoyShockMapper.exe"
+                      }
+                  ]
+}

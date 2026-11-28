@@ -7,6 +7,7 @@ import { foldModeshift, projectModeshift } from '../../utils/modeshift'
 import { moveGyroSettingChord, TILT_MODESHIFT_KEYS, SHARED_MOTION_OUTPUT_KEYS, isGyroModeshiftKey } from '../../utils/gyroSettingsScope'
 import { updateKeymapEntry } from '../../utils/keymap'
 import { readVirtualSetting } from '../../utils/virtualStickSettings'
+import { customCurveKey } from '../../utils/gyroSpeed'
 import { useGyro, GyroEnvProvider, Note, GYRO_GLOBAL_KEYS, type GyroEnv } from './GyroContext'
 import { getKeymapValue, removeKeymapEntry } from '../../utils/keymap'
 import { heldTriggers, HELD_LINE } from './WhenOn'
@@ -37,6 +38,11 @@ export function useHeldEnv(trigger: string | null): GyroEnv | null {
       globals.push([key, after])
       next = before === undefined ? removeKeymapEntry(next, key) : updateKeymapEntry(next, key, [before])
     }
+    // foldModeshift writes mapper assignments. Carry the held curve's editor
+    // annotation alongside them, in the same undoable profile edit.
+    const curveKey = customCurveKey(trigger)
+    const savedCurve = getKeymapValue(next, curveKey)
+    if (savedCurve !== getKeymapValue(projected, curveKey)) globals.push([curveKey, savedCurve])
     setRootText(previous => globals.reduce((text, [key, value]) => value === undefined ? removeKeymapEntry(text, key) : updateKeymapEntry(text, key, [value]),
       foldModeshift(previous, trigger, next, {}, projected)))
   }, [projected, setRootText, trigger])
@@ -87,10 +93,12 @@ function summary(rootText: string, trigger: string, source: Source) {
   })
   const named: string[] = []
   const value = (key: string) => readVirtualSetting(rootText, `${trigger},${key}`)?.toLowerCase().replace(/_/g, ' ')
-  if (keys.some(key => /GYRO_SENS|MIN_GYRO|MAX_GYRO|ACCEL_/.test(key))) named.push('speed')
+  if (keys.some(key => /GYRO_SENS$/.test(key))) named.push('sensitivity')
+  if (keys.some(key => /GYRO_THRESHOLD$|^ACCEL_/.test(key))) named.push('acceleration')
   if (keys.includes('GYRO_OUTPUT')) named.push(`sends ${value('GYRO_OUTPUT') ?? 'another output'}`)
   if (keys.some(key => /^GYRO_(ON|OFF)$/.test(key))) named.push('on or off')
-  if (keys.some(key => /CUTOFF|SMOOTH|ONE_EURO|SNAP|BRAKE|DAMPEN|FLOOR/.test(key))) named.push('steadiness')
+  if (keys.some(key => /^GYRO_(CUTOFF|STEADYING_FLOOR)/.test(key))) named.push('steadying')
+  if (keys.some(key => /SMOOTH|ONE_EURO|SNAP|BRAKE|DAMPEN|TRACKBALL_DECAY/.test(key))) named.push('filters')
   if (keys.some(key => /GYRO_SPACE|GYRO_AXIS|FROM_GYRO_AXIS/.test(key))) named.push('direction')
   if (keys.some(key => /HAPTIC/.test(key))) named.push('rumble')
   if (keys.includes('MOTION_STICK_MODE')) named.push(`tilt: ${value('MOTION_STICK_MODE') ?? ''}`)

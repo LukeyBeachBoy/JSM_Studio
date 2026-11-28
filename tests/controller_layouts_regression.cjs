@@ -17,6 +17,19 @@ function load(file) {
 
 const layouts=load('JSM_GUI/jsm_gui_tauri/src/utils/controllerLayouts.ts');
 const player1='type-24-device-0000000000000001', player2='type-24-device-0000000000000002';
+const floorKey = 'GYRO_STEADYING_FLOOR';
+const sharedFloor = [
+  'GYRO_STEADYING_FLOOR = 0.5', 'GYRO_STEADYING_FLOOR = .65 .85 # both axes',
+  'L,GYRO_STEADYING_FLOOR = 1 2', '# @controller type-25 GYRO_STEADYING_FLOOR = 3',
+  'GYRO_CUTOFF_RECOVERY = 10', '',
+].join('\r\n');
+for (const destination of ['type-24', player1]) {
+  const relocated = layouts.moveSharedAssignment(sharedFloor, destination, floorKey);
+  assert.equal(relocated, sharedFloor.replace(/^GYRO_STEADYING_FLOOR/gm, '# @controller ' + destination + ' ' + floorKey));
+  assert.equal(layouts.moveSharedAssignment(relocated, destination, floorKey), relocated);
+}
+assert.equal(layouts.moveSharedAssignment(sharedFloor, 'type-25', floorKey), sharedFloor);
+assert.equal(layouts.moveSharedAssignment(sharedFloor, '', floorKey), sharedFloor);
 const game='S = SPACE\nGYRO_SENS = 2\n# @controller type-24 S = ENTER\n';
 const beforePlayer2=layouts.projectController(game,player2);
 const individual=layouts.foldController(game,player2,beforePlayer2,beforePlayer2+'\nGYRO_SENS = 0\nS = J\n',layouts.sharedController(game,player2));
@@ -27,6 +40,14 @@ assert.equal(load('JSM_GUI/jsm_gui_tauri/src/utils/layers.ts').layerEntries(layo
 assert(layouts.hasControllerVariant(individual,player2));
 assert.equal(layouts.controllerEditorDevices(player2,[{type:24,handle:9,controllerId:player1},{type:24,handle:4,controllerId:player2}])[0].handle,4);
 assert.equal(layouts.controllerEditorDevices(player2,[{type:24,handle:9,controllerId:player1}])[0].handle,0);
+const cyborgOnly={type:25,handle:3,status:{buttons:4096}};
+const sharedPreview=layouts.controllerEditorDevices('',[cyborgOnly]);
+assert.equal(sharedPreview[0].type,8,'Shared previews standard gamepad controls rather than the Cyborg');
+assert.equal(sharedPreview[0].handle,0,'Shared fallback is an offline preview');
+assert.equal(sharedPreview[0].status,undefined,'Cyborg readings must not leak into the standard preview');
+const standardOnly={type:24,handle:7,status:{buttons:0}};
+assert.deepEqual(layouts.controllerEditorDevices('',[cyborgOnly,standardOnly]),[standardOnly]);
+assert.deepEqual(layouts.controllerEditorDevices('type-25',[cyborgOnly,standardOnly]),[cyborgOnly]);
 const {layerEntries,readLayers,writeLayers,readLayerActions}=load('JSM_GUI/jsm_gui_tauri/src/utils/layers.ts');
 const {serializeConfig,parseConfigText}=load('JSM_GUI/jsm_gui_tauri/src/utils/configSerializer.ts');
 const source='RESET_MAPPINGS\nS = SPACE\nLEFT_TOUCHPAD_MODE = GRID_AND_STICK\nLEFT_GRID_REQUIRES_CLICK = ON\nRIGHT_TOUCHPAD_MODE = MOUSE\nRT1 = J\nLT1 = K\nMISC3,S = L\nMISC5 = U\n# @layer {"id":"map","name":"Map","overrides":{"RT1":"M"}}\n# @layer-action MISC2 = hold map\n';

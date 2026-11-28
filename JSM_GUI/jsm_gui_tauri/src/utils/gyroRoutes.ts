@@ -6,21 +6,26 @@
 // navigateInput uses the same pair.
 
 export type GyroGroup = 'speed' | 'steadiness' | 'direction' | 'tilt' | 'rumble'
+export const aimResponse = 'Aim response'
+export const aimParts = { speeds: 'Sensitivity', shape: 'Acceleration', steadying: 'Steadying & cutoff', game: 'Calibration' } as const
+export type SpeedPart = keyof typeof aimParts
+
 export type GyroSub =
-  | { view: 'speed-advanced'; part?: 'speeds' | 'shape' | 'game' }
+  | { view: 'speed-advanced'; part?: SpeedPart }
   | { view: 'match-turn' }
   | { view: 'steadiness-advanced'; part?: 'smoothing' | 'adaptive' | 'snap' }
   | { view: 'direction-advanced' }
   | { view: 'tilt'; part?: 'behaviour' | 'angles' | 'tuning' | 'orientation' | 'when' | 'holding' }
   | { view: 'stick'; part?: 'setup' | 'deadzone' }
 
-export type GyroRoute =
+export type GyroRoute = (
   | { view: 'front' }
   | { view: 'fine-tune'; group: GyroGroup; sub?: GyroSub }
   | { view: 'when-on' }
   /** A held variant's settings: gyro's list (When is gyro on? ▸ While holding…), opened on `trigger`'s editor. */
   | { view: 'while-holding'; trigger?: string }
   | { view: 'calibrate' }
+) & { heldSetting?: string }
 
 const fine = (group: GyroGroup, sub?: GyroSub): GyroRoute => ({ view: 'fine-tune', group, sub })
 
@@ -28,11 +33,11 @@ const fine = (group: GyroGroup, sub?: GyroSub): GyroRoute => ({ view: 'fine-tune
 const ROUTES: [RegExp, GyroRoute][] = [
   [/^(GYRO_ON|GYRO_OFF|NO_GYRO_BUTTON)$/, { view: 'when-on' }],
   [/^(AUTO_CALIBRATE_GYRO|GYRO_CALIBRATION_DELAY|GYRO_CALIBRATION_TIME)$/, { view: 'calibrate' }],
-  [/^(GYRO_SENS|MIN_GYRO_SENS|MAX_GYRO_SENS)$/, fine('speed')],
-  [/^(MIN_GYRO_THRESHOLD|MAX_GYRO_THRESHOLD)$/, fine('speed', { view: 'speed-advanced', part: 'speeds' })],
-  [/^(ACCEL_CURVE|ACCEL_CURVE_LINK|ACCEL_NATURAL_VHALF|ACCEL_POWER_VREF|ACCEL_POWER_EXPONENT|ACCEL_SIGMOID_MID|ACCEL_SIGMOID_WIDTH|ACCEL_JUMP_TAU)$/, fine('speed', { view: 'speed-advanced', part: 'shape' })],
+  [/^GYRO_SENS$/, fine('speed')],
+  [/^(MIN_GYRO_SENS|MAX_GYRO_SENS)$/, fine('speed', { view: 'speed-advanced', part: 'speeds' })],
+  [/^(MIN_GYRO_THRESHOLD|MAX_GYRO_THRESHOLD|ACCEL_CURVE|ACCEL_CURVE_LINK|ACCEL_NATURAL_VHALF|ACCEL_POWER_VREF|ACCEL_POWER_EXPONENT|ACCEL_SIGMOID_MID|ACCEL_SIGMOID_WIDTH|ACCEL_JUMP_TAU)$/, fine('speed', { view: 'speed-advanced', part: 'shape' })],
   [/^(REAL_WORLD_CALIBRATION|IN_GAME_SENS|COUNTER_OS_MOUSE_SPEED|IGNORE_OS_MOUSE_SPEED)$/, fine('speed', { view: 'speed-advanced', part: 'game' })],
-  [/^(GYRO_CUTOFF_SPEED|GYRO_CUTOFF_RECOVERY|GYRO_STEADYING_FLOOR)$/, fine('speed')],
+  [/^(GYRO_CUTOFF_SPEED|GYRO_CUTOFF_RECOVERY|GYRO_STEADYING|GYRO_STEADYING_FLOOR)$/, fine('speed')],
   [/^(GYRO_SMOOTH_THRESHOLD|GYRO_SMOOTH_TIME|GYRO_SMOOTHING_DECAY)$/, fine('steadiness', { view: 'steadiness-advanced', part: 'smoothing' })],
   [/^(ONE_EURO_FILTER|ONE_EURO_MIN_CUTOFF|ONE_EURO_SPEED_COEFF)$/, fine('steadiness', { view: 'steadiness-advanced', part: 'adaptive' })],
   [/^(GYRO_ANGLE_SNAP|GYRO_ANGLE_SNAP_EASE|DECEL_BRAKE_STRENGTH|DECEL_BRAKE_THRESHOLD|GYRO_CLICK_DAMPEN|TRACKBALL_DECAY)$/, fine('steadiness', { view: 'steadiness-advanced', part: 'snap' })],

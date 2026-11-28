@@ -14,6 +14,7 @@ export const SettingOrigins = createContext<{
   baseOrigins?: Record<string, string>
   /** Inherited game scopes can be opened, never silently reset from a device. */
   editSource?: (key: string) => void
+  sharedLayoutOptions?: (key: string) => void
   sourceTargets?: Record<string, string>
   reset?: (key: string) => void; disabled?: boolean
 }>({ text: '', base: '', own: '', origins: {} })

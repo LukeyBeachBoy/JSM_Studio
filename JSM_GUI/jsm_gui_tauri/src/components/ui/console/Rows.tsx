@@ -1,6 +1,6 @@
 import { useLayerPresentation } from '../../useLayerPresentation'
 import { inputContent } from '../../glyphs/InputText'
-import { useContext, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useSettingOriginInfo } from '../../keymap/settingOriginInfo'
 import { SettingOrigins } from '../../SettingOrigin'
 import { PAD_EVENT, type PadEventDetail } from '../../../nav/useControllerNavigation'
@@ -8,9 +8,7 @@ import { requestValueEntry } from '../../../nav/textEntry'
 import styles from './Rows.module.css'
 import { ConfigName } from '../../ConfigName'
 
-// Rows whose value the D-pad changes directly (console v2 Kit: "Whole row is the
-// control · Rumble ◂ Medium ▸ · Turn speed 2.3×"). No A-to-start step: Left and
-// Right change the value while the row has focus, and the footer says "◂ ▸".
+// A enters adjustment on a focused row. Left and Right then change its value.
 //
 //   ValueRow      a number. Shift+arrow (keyboard) is the fine step; A types a
 //                 number on the on-screen keyboard; Y is Use Default. `hero`
@@ -66,11 +64,11 @@ function useInSubPage(ref: React.RefObject<HTMLElement | null>) {
 const holdRow = (ref: React.RefObject<HTMLElement | null>) => (event: React.MouseEvent) => { event.preventDefault(); ref.current?.focus({ preventScroll: true }) }
 
 /** The origin tag ("Default", "Changed in Vehicles"): a button that resets the row where there is something to reset. */
-function OriginChip({ origin, reset, editSource, disabled, hold }: { origin: ReturnType<typeof useOriginTag>; reset?: () => void; editSource?: (() => void) | null; disabled?: boolean; hold: (event: React.MouseEvent) => void }) {
+function OriginChip({ origin, reset, info, disabled, hold }: { origin: ReturnType<typeof useOriginTag>; reset?: () => void; info: ReturnType<typeof useSettingOriginInfo>; disabled?: boolean; hold: (event: React.MouseEvent) => void }) {
   const layer = useLayerPresentation()
   if (!origin) return null
-  const action = origin.tone === 'inherited' ? editSource : reset
-  const actionLabel = origin.tone === 'inherited' ? 'Edit source layout' : 'Use Default'
+  const action = origin.tone === 'inherited' ? info?.layoutOptions ?? info?.editSource : reset
+  const actionLabel = info?.layoutOptions ? 'Layout options' : origin.tone === 'inherited' ? 'Edit source layout' : 'Use Default'
   if (!action || origin.tone === 'default' || disabled) return <span className={styles.tag} data-tone={origin.tone} style={origin.tone === 'changed' ? layer.style : undefined}>{origin.text}</span>
   return (
     <button type="button" tabIndex={-1} data-nav-skip="" className={`${styles.tag} ${styles.tagButton}`} data-tone={origin.tone} style={origin.tone === 'changed' ? layer.style : undefined} aria-label={actionLabel}
@@ -99,6 +97,8 @@ function useRowPad(ref: React.RefObject<HTMLElement | null>, handlers: { X?: () 
 
 type ValueRowProps = {
   label: ReactNode
+  /** Short visible label inside a named group. The full label names the slider and number entry. */
+  shortLabel?: string
   hint?: ReactNode
   /** The JSM key, for the Default pill and Y's reset. */
   setting?: string
@@ -128,13 +128,17 @@ type ValueRowProps = {
   extraHints?: string
 }
 
-export function ValueRow({ label, hint, setting, value, min, max, step, fineStep, format = v => String(v), onChange, onReset, onX, hero, caption, disabled, id, data, extraHints, global }: ValueRowProps) {
+export function ValueRow({ label, shortLabel, hint, setting, value, min, max, step, fineStep, format = v => String(v), onChange, onReset, onX, hero, caption, disabled, id, data, extraHints, global }: ValueRowProps) {
   const ref = useRef<HTMLDivElement>(null)
+  const labelId = useId()
+  const hintId = useId()
   const hold = holdRow(ref)
   const inSubPage = useInSubPage(ref)
   const info = useSettingOriginInfo(global ? undefined : setting)
   const origin = useOriginTag(global ? undefined : setting)
   const reset = info?.kind === 'inherited' ? undefined : onReset ?? (info?.canReset && info.reset ? info.reset : undefined)
+  const secondary = disabled ? undefined : info?.layoutOptions ?? reset
+  const secondaryHint = info?.layoutOptions ? 'Y:Layout options' : 'Y:Use Default'
   const fine = fineStep ?? (Number.isInteger(step) ? 1 : roundTo(step / 10, step / 10))
   const move = (direction: 1 | -1, small: boolean) => {
     if (disabled) return
@@ -168,29 +172,31 @@ export function ValueRow({ label, hint, setting, value, min, max, step, fineStep
     const stepped = event.shiftKey ? next : roundTo(clamp(Math.round((next - min) / step) * step + min, min, max), step)
     if (stepped !== value) onChange(stepped)
   }
-  useRowPad(ref, { X: onX ? () => { onX.run(); return true } : undefined, Y: reset ? () => { reset(); return true } : undefined })
+  useRowPad(ref, { X: onX ? () => { onX.run(); return true } : undefined, Y: secondary ? () => { secondary(); return true } : undefined })
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); move(event.key === 'ArrowRight' ? 1 : -1, event.shiftKey) }
     else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); type() }
-    else if ((event.key === 'y' || event.key === 'Y') && reset) { event.preventDefault(); reset() }
+    else if ((event.key === 'y' || event.key === 'Y') && secondary) { event.preventDefault(); secondary() }
     else if ((event.key === 'x' || event.key === 'X') && onX) { event.preventDefault(); onX.run() }
   }
   const fraction = max > min ? clamp((value - min) / (max - min), 0, 1) : 0
   return (
     <div ref={ref} id={id} className={styles.row} data-hero={hero ? 'true' : undefined} data-arrows="horizontal" tabIndex={0} role="slider"
+      aria-labelledby={labelId} aria-describedby={hint ? hintId : undefined}
+      aria-description="Press Enter to adjust with Left and Right. Enter again to type a number, or Escape to finish."
       aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} aria-valuetext={format(value)} aria-disabled={disabled ? 'true' : undefined}
-      data-reason={disabled} {...data}
-      data-hints={rowHints([`MOVE:Adjust`, 'A:Type a number', onX ? `X:${onX.label}` : '', reset ? 'Y:Use Default' : ''], extraHints, inSubPage)}
+      data-reason={disabled} data-setting={setting} {...data}
+      data-hints={rowHints([`MOVE:Adjust`, 'A:Type a number', onX ? `X:${onX.label}` : '', secondary ? secondaryHint : ''], extraHints, inSubPage)}
       data-caption={typeof caption === 'string' ? caption : typeof hint === 'string' ? hint : undefined}
       onKeyDown={onKeyDown}>
       <div className={styles.main}>
         <span className={styles.labelBlock}>
-          <span className={styles.label}>{inputContent(label)}{setting && <ConfigName name={setting} />}</span>
-          {hint && <span className={styles.hint}>{inputContent(hint)}</span>}
+          <span className={styles.label}><span id={labelId} hidden={!!shortLabel}>{inputContent(label)}</span>{shortLabel}{setting && <ConfigName name={setting} />}</span>
+          {hint && <span id={hintId} className={styles.hint}>{inputContent(hint)}</span>}
         </span>
         <span className={styles.valueBlock}>
-          <OriginChip origin={origin} reset={reset} editSource={info?.editSource} disabled={Boolean(disabled)} hold={hold} />
+          <OriginChip origin={origin} reset={reset} info={info} disabled={Boolean(disabled)} hold={hold} />
           <button type="button" tabIndex={-1} data-nav-skip="" className={styles.stepper} aria-hidden="true" onMouseDown={hold} onClick={() => move(-1, false)}>◂</button>
           {typing === null
             ? <b className={styles.value} data-clickable={disabled ? undefined : 'true'} title={undefined} data-caption="Click to type a number"
@@ -245,23 +251,26 @@ export function SegmentedRow({ label, hint, setting, value, options, onChange, o
   const keyed = useOriginTag(global ? undefined : setting)
   const origin = originTag === undefined ? keyed : originTag
   const reset = info?.kind === 'inherited' ? undefined : onReset ?? (info?.canReset && info.reset ? info.reset : undefined)
+  const secondary = disabled ? undefined : info?.layoutOptions ?? reset
+  const secondaryHint = info?.layoutOptions ? 'Y:Layout options' : 'Y:Use Default'
   const index = options.findIndex(option => option.value === value)
   const move = (direction: 1 | -1) => {
     if (disabled) return
     const next = options[clamp((index < 0 ? 0 : index) + direction, 0, options.length - 1)]
     if (next && next.value !== value) onChange(next.value)
   }
-  useRowPad(ref, { X: onX ? () => { onX.run(); return true } : undefined, Y: reset ? () => { reset(); return true } : undefined })
+  useRowPad(ref, { X: onX ? () => { onX.run(); return true } : undefined, Y: secondary ? () => { secondary(); return true } : undefined })
   const current = options[index]
   return (
-    <div ref={ref} id={id} className={styles.row} data-arrows="horizontal" tabIndex={0} role="radiogroup" aria-label={typeof label === 'string' ? label : undefined}
-      aria-disabled={disabled ? 'true' : undefined} data-reason={disabled} {...data}
-      data-hints={rowHints(['MOVE:Change', onX ? `X:${onX.label}` : '', reset ? 'Y:Use Default' : ''], extraHints, inSubPage)}
+    <div ref={ref} id={id} className={styles.row} data-arrows="horizontal" tabIndex={0} role="radiogroup"
+      aria-description="Press Enter to change the selection with Left and Right. Escape finishes." aria-label={typeof label === 'string' ? label : undefined}
+      aria-disabled={disabled ? 'true' : undefined} data-reason={disabled} data-setting={setting} {...data}
+      data-hints={rowHints(['MOVE:Change', onX ? `X:${onX.label}` : '', secondary ? secondaryHint : ''], extraHints, inSubPage)}
       data-caption={current?.caption ?? (typeof hint === 'string' ? hint : undefined)}
       onKeyDown={event => {
         if (event.target !== event.currentTarget) return
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); move(event.key === 'ArrowRight' ? 1 : -1) }
-        else if ((event.key === 'y' || event.key === 'Y') && reset) { event.preventDefault(); reset() }
+        else if ((event.key === 'y' || event.key === 'Y') && secondary) { event.preventDefault(); secondary() }
         else if ((event.key === 'x' || event.key === 'X') && onX) { event.preventDefault(); onX.run() }
       }}>
       <div className={styles.main}>
@@ -269,7 +278,7 @@ export function SegmentedRow({ label, hint, setting, value, options, onChange, o
           <span className={styles.label}>{inputContent(label)}{setting && <ConfigName name={setting} />}</span>
           {(current?.caption ?? hint) && <span className={styles.hint}>{inputContent(current?.caption ?? hint)}</span>}
         </span>
-        {origin && origin.tone !== 'default' && <OriginChip origin={origin} reset={reset} editSource={info?.editSource} disabled={Boolean(disabled)} hold={hold} />}
+        {origin && origin.tone !== 'default' && <OriginChip origin={origin} reset={reset} info={info} disabled={Boolean(disabled)} hold={hold} />}
       </div>
       <div className={styles.segments} aria-hidden="true">
         {options.map(option => (
@@ -293,7 +302,7 @@ export function OpenRow({ label, hint, value, onOpen, icon, disabled, id, hints,
   const ref = useRef<HTMLButtonElement>(null)
   const inSubPage = useInSubPage(ref)
   return (
-    <button ref={ref} type="button" id={id} className={`${styles.row} ${styles.open}`} aria-disabled={disabled ? 'true' : undefined} data-reason={disabled} {...data}
+    <button ref={ref} type="button" id={id} className={`${styles.row} ${styles.open}`} aria-disabled={disabled ? 'true' : undefined} data-reason={disabled} data-setting={setting} {...data}
       data-pressed={pressed ? 'true' : undefined} data-hints={hints ?? rowHints(disabled ? [] : ['A:Open'], undefined, inSubPage)}
       data-caption={typeof hint === 'string' ? hint : undefined}
       onPointerDown={() => setPressed(true)} onPointerUp={() => setPressed(false)} onPointerLeave={() => setPressed(false)}
@@ -315,7 +324,7 @@ export function OpenRow({ label, hint, value, onOpen, icon, disabled, id, hints,
 
 /**
  * A switch row (GyroSteadiness "Steady while clicking", Trackpads "Click
- * required"): the whole row is the switch; A, a click, ◂ or ▸ flip it in one
+ * required"): the whole row is the switch; A or a click flips it in one
  * press; Y goes back to the default.
  */
 export function SwitchRow({ label, hint, on, onChange, onReset, disabled, setting, id, caption, extraHints, data, global }: {
@@ -333,15 +342,11 @@ export function SwitchRow({ label, hint, on, onChange, onReset, disabled, settin
   useRowPad(ref, { Y: reset ? () => { if (!disabled) reset(); return true } : undefined })
   const flip = () => { if (!disabled) onChange(!on) }
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      event.preventDefault(); event.stopPropagation()
-      const next = event.key === 'ArrowRight'
-      if (!disabled && next !== on) onChange(next)
-    } else if ((event.key === 'y' || event.key === 'Y') && reset) { event.preventDefault(); if (!disabled) reset() }
+    if ((event.key === 'y' || event.key === 'Y') && reset) { event.preventDefault(); if (!disabled) reset() }
   }
   return (
     <button ref={ref} type="button" id={id} role="switch" aria-checked={on} className={`${styles.row} ${styles.switchRow}`}
-      aria-disabled={disabled ? 'true' : undefined} data-reason={disabled} data-arrows="horizontal" data-setting={setting} {...data}
+      aria-disabled={disabled ? 'true' : undefined} data-reason={disabled} data-setting={setting} {...data}
       data-hints={rowHints(['A:' + (on ? 'Turn off' : 'Turn on'), reset ? 'Y:Use Default' : ''], extraHints, inSubPage)}
       data-caption={caption ?? (typeof hint === 'string' ? `${typeof label === 'string' ? label : ''} · ${hint}` : undefined)}
       onClick={flip} onKeyDown={onKeyDown}>

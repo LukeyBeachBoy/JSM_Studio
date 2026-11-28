@@ -108,8 +108,8 @@ const { assert, prepare, openGyro, top, openFineTune, openRow, openPart, valueRo
     await top(page).locator('button[data-group="steadiness"]').click()
     await openRow(page, 'Advanced')
     await openPart(page, 'One Euro filter')
-    const cutoff = valueRow(top(page), 'Minimum cutoff frequency')
-    const coefficient = valueRow(top(page), 'Speed coefficient (beta)')
+    const cutoff = valueRow(top(page), 'Slow-aim responsiveness')
+    const coefficient = valueRow(top(page), 'How quickly smoothing lets go')
     assert.equal(await valueText(cutoff), '0.5 Hz')
     await step(cutoff, 1, 1) // 0.5 → 1
     await step(coefficient, 1, 2) // 0.1 → 0.2
@@ -126,8 +126,8 @@ const { assert, prepare, openGyro, top, openFineTune, openRow, openPart, valueRo
     await openFineTune(page, 'steadiness')
     await openRow(page, 'Advanced')
     await openPart(page, 'One Euro filter')
-    assert.equal(await valueText(valueRow(top(page), 'Minimum cutoff frequency')), '6 Hz')
-    assert.equal(await valueText(valueRow(top(page), 'Speed coefficient (beta)')), '0.3')
+    assert.equal(await valueText(valueRow(top(page), 'Slow-aim responsiveness')), '6 Hz')
+    assert.equal(await valueText(valueRow(top(page), 'How quickly smoothing lets go')), '0.3')
     await page.keyboard.press('Escape')
     await save(page, /L,ONE_EURO_MIN_CUTOFF = 1\b/)
     const filtered = await page.evaluate(() => window.__paritySaved)

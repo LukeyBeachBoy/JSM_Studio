@@ -15,6 +15,8 @@ export type DialogHint = { button: PadButtonName | [PadButtonName, PadButtonName
 
 type DialogProps = {
   onClose: () => void
+  role?: 'dialog' | 'alertdialog'
+  descriptionId?: string
   /** Drawn uppercase over the title. */
   eyebrow?: ReactNode
   title: ReactNode
@@ -47,7 +49,7 @@ type DialogProps = {
   children: ReactNode
 }
 
-export function Dialog({ onClose, eyebrow, title, subtitle, lead, aside, toolbar, footerNote, hints = [], actions, width, height, scrim, tone, hue, className = '', onPad, onKeyDown, children }: DialogProps) {
+export function Dialog({ onClose, role = 'dialog', descriptionId, eyebrow, title, subtitle, lead, aside, toolbar, footerNote, hints = [], actions, width, height, scrim, tone, hue, className = '', onPad, onKeyDown, children }: DialogProps) {
   const titleId = useId()
   const ref = useRef<HTMLElement>(null)
   const padRef = useRef(onPad)
@@ -68,7 +70,7 @@ export function Dialog({ onClose, eyebrow, title, subtitle, lead, aside, toolbar
       // preventDefault: the press on the scrim must not move focus to <body>,
       // so it returns to what opened the dialog (UX review, B3).
       onMouseDown={event => { if (event.target === event.currentTarget) { event.preventDefault(); onClose() } }}>
-      <section ref={ref} className={`dialog ${className}`.trim()} data-tone={tone} role="dialog" aria-modal="true" aria-labelledby={titleId} style={style} onKeyDown={onKeyDown}>
+      <section ref={ref} className={`dialog ${className}`.trim()} data-tone={tone} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} style={style} onKeyDown={onKeyDown}>
         <header className="dialog__header">
           {lead}
           <div className="dialog__heading">

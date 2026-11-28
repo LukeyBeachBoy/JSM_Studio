@@ -47,10 +47,13 @@ const on = (text: string, key: string, prefix = '') => {
 
 export const isOneEuroOn = (text: string) => on(text, 'ONE_EURO_FILTER')
 
+export const isSteadyingOn = (text: string) => readVirtualSetting(text, 'GYRO_STEADYING')?.toUpperCase() !== 'OFF'
+
 export function readSteadyingSettings(text: string, overrides: Partial<SteadyingSettings> = {}): SteadyingSettings {
+  const enabled = isSteadyingOn(text)
   return {
     cutoff: num(text, 'GYRO_CUTOFF_SPEED', 0),
-    recovery: num(text, 'GYRO_CUTOFF_RECOVERY', 0),
+    recovery: enabled ? num(text, 'GYRO_CUTOFF_RECOVERY', 0) : 0,
     smoothThreshold: num(text, 'GYRO_SMOOTH_THRESHOLD', 0),
     smoothTime: num(text, 'GYRO_SMOOTH_TIME', 0.125),
     decay: (readVirtualSetting(text, 'GYRO_SMOOTHING_DECAY') ?? 'OFF').trim().toUpperCase() === 'ON',
@@ -114,12 +117,8 @@ export class SteadyingModel {
     }
     if (s.oneEuro) { x = this.euro[0].run(x, dt, s.minCutoff, s.speedCoeff); y = this.euro[1].run(y, dt, s.minCutoff, s.speedCoeff) }
     const speed = Math.hypot(x, y)
-    if (s.recovery > s.cutoff) {
-      const factor = (speed - s.cutoff) / (s.recovery - s.cutoff)
-      if (factor <= 0) return [0, 0]
-      if (factor < 1) return [x * factor, y * factor]
-    } else if (s.cutoff > 0 && speed < s.cutoff) return [0, 0]
-    return [x, y]
+    const factor = passedAt(speed, s.cutoff, s.recovery)
+    return [x * factor, y * factor]
   }
 }
 
@@ -229,8 +228,8 @@ export function smoothedAt(speed: number, s: Pick<SteadyingSettings, 'smoothThre
 
 /** Fraction that gets through the jitter cutoff at `speed` (Ignore jitter part's graph). */
 export function passedAt(speed: number, cutoff: number, recovery: number) {
-  if (recovery > cutoff) return Math.min(1, Math.max(0, (speed - cutoff) / (recovery - cutoff)))
-  return cutoff > 0 && speed < cutoff ? 0 : 1
+  if (speed < cutoff) return 0
+  return recovery > 0 ? Math.min(1, Math.max(0, speed / recovery)) : 1
 }
 
 /**

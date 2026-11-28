@@ -21,6 +21,7 @@ const ownLines = text => text.split(/\r?\n/).map(l => l.trim()).filter(l => l &&
     const errors = []; page.on('pageerror', e => errors.push(e.message))
     await h.prepare(page)
     await page.addInitScript(([child, template]) => {
+      localStorage.setItem('jsm.editingController', '')
       const profiles = { Child: child, 'FPS Template': template }
       window.__saved = []
       window.electronAPI = {
@@ -35,7 +36,7 @@ const ownLines = text => text.split(/\r?\n/).map(l => l.trim()).filter(l => l &&
         },
       }
       window.telemetry = { onSample: cb => {
-        const emit = () => cb({ console: 'Mapper ready', activeProfile: 'profiles-library/Child.txt', omega: 10, devices: [] })
+        const emit = () => cb({ console: 'Mapper ready', activeProfile: 'profiles-library/Child.txt', omega: 10, devices: [{ type: 5, handle: 1 }] })
         emit(); const timer = setInterval(emit, 150); return () => clearInterval(timer)
       } }
     }, [CHILD, TEMPLATE])

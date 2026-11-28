@@ -26,7 +26,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
         listLibraryProfiles: async () => ['Menu test'], loadLibraryProfile: async () => ({ name: 'Menu test', content }),
         readConfigFile: async () => '', getRuntimeMappingState: async () => ({ mappingEnabled: true, autoloadEnabled: true, controllerNavEnabled: true, firmwareSoundPromptDone: true }),
         saveLibraryProfile: async (name, next) => { content = next; return { name } },
-        applyProfile: async path => ({ path, mappingEnabled: true }),
+        applyProfile: async (path, text) => { window.__applied = text; return { path, mappingEnabled: true } },
       }
       window.__menuStick = { x: 0, y: 0 }
       window.__menuLeftStick = { x: 0, y: 0 }
@@ -47,8 +47,24 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     const preview = editor.locator('[data-menu-preview]')
     const slot = () => preview.getAttribute('aria-label')
 
+    const size = editor.getByRole('slider', { name: 'Size', exact: true })
+    await size.locator('[data-clickable]').click()
+    await size.getByRole('textbox').fill('1600')
+    await size.getByRole('textbox').press('Enter')
+    assert.equal(await size.getAttribute('aria-valuenow'), '1600')
+    assert.equal(await preview.getByText('Weapon 1', { exact: true }).count(), 1, 'fitting the largest wheel preserves its names')
+    const show = editor.getByRole('button', { name: /Show in game/ }).last()
+    await show.click()
+    await page.waitForFunction(() => window.__applied?.includes('VIRTUAL_MENUS = HEX:'))
+    const packed = (await page.evaluate(() => window.__applied)).match(/VIRTUAL_MENUS = HEX:([0-9a-f]+)/i)[1]
+    assert.match(Buffer.from(packed, 'hex').toString(), /"size":1600/, 'Show in game uses the unsaved size')
+    await page.locator('.test-banner__stop').click()
+    await page.locator('.test-banner__stop').waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Menus', exact: true }).click()
+
     for (const shape of ['Wheel', 'Grid', 'Hotbar']) {
       await editor.getByRole('radio', { name: new RegExp(`^${shape}`) }).click()
+      assert.equal(await preview.getByText('Weapon 1', { exact: true }).count(), 1, shape + ' preserves names')
       await preview.focus()
       const count = 8
       if (shape === 'Wheel') {
@@ -111,12 +127,44 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     assert.match(await editor.getByRole('complementary').innerText(), /Centre action/i)
 
     fs.mkdirSync(path.resolve(__dirname, '../tmp/parity-verification'), { recursive: true })
-    for (const [width, height] of [[1517, 1000], [1024, 720], [800, 600], [480, 740]]) {
+    for (const [width, height] of [[1440, 900], [900, 600], [800, 600], [480, 740]]) {
       await page.setViewportSize({ width, height })
       await page.waitForTimeout(200)
       assert.equal(await page.evaluate(() => { const pane = document.querySelector('.shell-scroll'); return pane.scrollWidth > pane.clientWidth + 1 }), false, `editor fits ${width}`)
       await page.screenshot({ path: path.resolve(__dirname, `../tmp/parity-verification/menu-layout-${width}.png`) })
     }
+    await page.setViewportSize({ width: 900, height: 600 })
+    const railItem = editor.locator('[data-menu-id="menu1"]')
+    const chip = editor.getByRole('button', { name: 'Actions for Weapon wheel' })
+    await chip.click()
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    const confirm = page.getByRole('alertdialog', { name: 'Delete Weapon wheel?' })
+    await confirm.waitFor()
+    await page.waitForFunction(() => document.activeElement?.hasAttribute('data-keep'))
+    for (const [width, height] of [[1440, 900], [900, 600]]) {
+      await page.setViewportSize({ width, height })
+      await confirm.screenshot({ path: path.resolve(__dirname, `../tmp/parity-verification/menu-delete-${width}.png`) })
+    }
+    await page.keyboard.press('Escape')
+    await confirm.waitFor({ state: 'detached' })
+    await railItem.focus()
+    const pad = button => page.evaluate(button => window.dispatchEvent(new CustomEvent('jsm:pad-press', { detail: { button } })), button)
+    await pad('Y')
+    await page.getByRole('menuitem', { name: 'Delete…' }).waitFor()
+    const waitForItem = name => page.waitForFunction(label => document.activeElement?.getAttribute('role') === 'menuitem' && document.activeElement.textContent.trim() === label, name)
+    await waitForItem('Show in game')
+    await page.keyboard.press('ArrowDown')
+    await waitForItem('Rename')
+    await page.keyboard.press('ArrowDown')
+    await waitForItem('Delete…')
+    await pad('A')
+    await confirm.waitFor()
+    await page.waitForFunction(() => document.activeElement?.hasAttribute('data-keep'))
+    await page.keyboard.press('ArrowDown')
+    assert.equal(await confirm.locator('[data-delete]').evaluate(node => node === document.activeElement), true)
+    await pad('A')
+    await editor.getByRole('radio', { name: /Weapon wheel/ }).waitFor()
+    assert.equal(await railItem.count(), 0)
     assert.deepEqual(errors, [])
     console.log('Menu layout and preview focus regression passed')
   } finally { await browser.close() }

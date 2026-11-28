@@ -21,9 +21,13 @@ pub(crate) fn datagram(effect: u8, intensity: f32, side: u8, rumble_ms: u32, rum
 
 /// Ask the mapper to play a UI feedback effect. Fire and forget: nothing
 /// listening (no mapper, an older one) costs one dropped datagram.
-pub fn send(effect: u8, intensity: f32, side: u8, rumble_ms: u32, rumble: f32, grips: bool) {
+pub fn send(effect: u8, intensity: f32, side: u8, rumble_ms: u32, rumble: f32, grips: bool, handle: Option<u32>) {
     let Some(message) = datagram(effect, intensity, side, rumble_ms, rumble, grips) else { return };
-    send_message(&message);
+    if let Some(handle) = handle {
+        send_message(&format!("DEVICE {handle} {message}"));
+    } else {
+        send_message(&message);
+    }
 }
 
 pub fn send_keyboard(effect:u8, intensity:f32, side:u8, gain_db:i32, rumble:f32) {

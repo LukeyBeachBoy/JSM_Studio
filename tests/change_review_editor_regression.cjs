@@ -45,7 +45,7 @@ const fs = require('node:fs');
  assert.match(await review.innerText(),/Unsaved/);
  await review.getByRole('button',{name:'Revert Photo layer',exact:true}).click();
  await review.getByRole('heading',{name:'No pending changes',exact:true}).waitFor();
- await review.getByRole('button',{name:'Undo',exact:true}).click();assert.match(await review.innerText(),/1 change/);
+ await review.getByRole('complementary',{name:'History'}).getByRole('button',{name:'Undo',exact:true}).click();assert.match(await review.innerText(),/1 change/);
  // Save and make live: saves, applies, and the page empties against the new baseline.
  await review.getByRole('button',{name:/Save and make live/}).click();
  await page.waitForFunction(()=>window.__calls.includes('save')&&window.__calls.includes('apply'));
@@ -54,7 +54,7 @@ const fs = require('node:fs');
  await page.keyboard.down('m'); await page.keyboard.down('m'); await page.keyboard.up('m'); // hold M: the Configuration menu
  await page.getByRole('button',{name:/^Review changes/}).click();
  await page.getByRole('heading',{name:'No pending changes',exact:true}).waitFor();
- assert.match(await page.getByRole('dialog',{name:/Review changes$/}).innerText(),/since you last saved/);
+ assert.match(await page.getByRole('dialog',{name:/Review changes$/}).innerText(),/Saved just now/);
  assert.deepEqual(errors,[]);
  console.log('PASS: editor integration, review page from the configuration menu, selective revert undo, save and make live resets the baseline');
  }finally{await browser.close()}

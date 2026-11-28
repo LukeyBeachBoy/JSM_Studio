@@ -1598,16 +1598,16 @@ Zero on both axes retains the original velocity attenuation, including its effec
 on the speed entering acceleration. When either axis has a positive floor, the
 normal curve is evaluated at the unattenuated speed, then both axes use
 `floor + blend * (curveSensitivity - floor)`, where
-`t = clamp((speed - cutoff) / (recovery - cutoff), 0, 1)` and
+`t = clamp(speed / recovery, 0, 1)` and
 `blend = 6*t^5 - 15*t^4 + 10*t^3`. This smooth S-shaped blend has zero slope
 and curvature at its endpoints, joining the normal curve without a corner
 at recovery. The zero-floor legacy path still uses its original linear factor.
 No extra filtering, latency or sample history is added.
 
-A positive `GYRO_CUTOFF_SPEED` still suppresses output at/below the cutoff when
-recovery is above it (below it for a hard threshold). The floor does not bypass
-that cutoff. Recovery at/below cutoff disables gradual Steadying. For a
-continuous low-speed floor without a deadzone, leave cutoff at zero. The floor
+The gyro cutoff suppresses turns strictly slower than `GYRO_CUTOFF_SPEED`.
+Set it to zero to allow every turn. `GYRO_STEADYING = OFF` uses the base
+sensitivity curve at every speed that passes the cutoff. With steadying on,
+changing the cutoff hides or reveals part of the same slow-turn curve. The floor
 is inactive above recovery. At exactly zero movement sensitivity may be nonzero,
 but the cursor stays still. Existing brake, click damping and gyro suppression
 can further reduce output; the floor is not a guarantee against those controls.

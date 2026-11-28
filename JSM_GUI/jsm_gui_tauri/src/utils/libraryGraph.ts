@@ -19,7 +19,7 @@ export const SENDS_LABEL: Record<VirtualControllerType, string> = {
 
 /** The game a configuration is for, when it was made from one with no
  *  executable to associate (a recent Steam game): `# @game {...}`. */
-export type GameMeta = { steamAppId?: string; name?: string }
+export type GameMeta = { steamAppId?: string; name?: string; exePath?: string; processName?: string }
 
 /** A binding that swaps to another configuration: which keys, which target. */
 export type SwapLink = { keys: string; target: string }
@@ -54,7 +54,14 @@ export const readGameMeta = (text: string): GameMeta | null => {
   for (const line of text.split(/\r?\n/)) {
     const match = GAME_LINE.exec(line)
     if (!match) continue
-    try { return JSON.parse(match[1]) as GameMeta } catch { return null }
+    try {
+      const value = JSON.parse(match[1])
+      const game: GameMeta = {}
+      for (const key of ['name', 'steamAppId', 'exePath', 'processName'] as const) {
+        if (typeof value?.[key] === 'string' && value[key].trim()) game[key] = value[key].trim()
+      }
+      return Object.keys(game).length ? game : null
+    } catch { return null }
   }
   return null
 }

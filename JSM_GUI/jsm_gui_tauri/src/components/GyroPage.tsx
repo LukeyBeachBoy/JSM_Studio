@@ -7,7 +7,7 @@ import type { AccelCurveLink } from '../utils/accelCurve'
 import type { TelemetrySample } from '../hooks/useTelemetry'
 import type { GyroDevice } from './gyro/GyroContext'
 import { useShell } from '../shell/ShellContext'
-import { GYRO_ROUTE_EVENT, takeGyroRoute, type GyroGroup, type GyroRoute, type GyroSub } from '../utils/gyroRoutes'
+import { GYRO_ROUTE_EVENT, gyroRouteForKey, takeGyroRoute, type GyroGroup, type GyroRoute, type GyroSub } from '../utils/gyroRoutes'
 import { GyroEnvProvider, useGyro, type GyroEnv } from './gyro/GyroContext'
 import { GyroMore, useGyroMoreEntries } from './gyro/GyroMore'
 import { GyroFront } from './gyro/GyroFront'
@@ -119,6 +119,7 @@ function GyroBody({ isCalibrating, countdown }: { isCalibrating: boolean; countd
   // Stacked over the base screens: Mode shift from When is gyro on?, and Tilt's.
   const [holding, setHolding] = useState(false)
   const [holdingTrigger, setHoldingTrigger] = useState<string | null>(null)
+  const [heldRoute, setHeldRoute] = useState<Extract<GyroRoute, { view: 'fine-tune' }> | null>(null)
   const [tiltHolding, setTiltHolding] = useState(false)
 
   // Links into the tab (Review changes, a configuration error, the curve
@@ -127,6 +128,11 @@ function GyroBody({ isCalibrating, countdown }: { isCalibrating: boolean; countd
     const go = (route: GyroRoute | null) => {
       if (!route) return
       setHolding(false); setTiltHolding(false)
+      const [trigger, key] = route.heldSetting?.split(',') ?? []
+      const base = key ? gyroRouteForKey(key) : null
+      setHeldRoute(base?.view === 'fine-tune' ? base : null)
+      setHoldingTrigger(trigger ?? null)
+      if (trigger && route.view === 'fine-tune' && route.sub?.view === 'tilt') setTiltHolding(true)
       if (route.view === 'front') setOverlay(null)
       else if (route.view === 'fine-tune') { setFineGroup(route.group); setOverlay({ view: 'fine-tune', group: route.group, sub: route.sub ?? null }); setRouteKey(key => key + 1) }
       else if (route.view === 'while-holding') { setOverlay({ view: 'when-on' }); setHolding(true); setHoldingTrigger(route.trigger ?? null) }
@@ -147,7 +153,7 @@ function GyroBody({ isCalibrating, countdown }: { isCalibrating: boolean; countd
     { id: 'when-on', label: 'When is gyro on?', hint: 'Combine inputs, and see whether gyro is on right now', onSelect: () => setOverlay({ view: 'when-on' }) },
     { id: 'while-holding', label: 'Mode shift', hint: 'Hold a button: slower while aiming, off in menus, a stick when driving', onSelect: () => { setOverlay({ view: 'when-on' }); setHolding(true) } },
     { id: 'recalibrate', label: 'Recalibrate', hint: 'Fix aim that slowly drifts on its own', onSelect: () => setOverlay({ view: 'calibrate' }) },
-    { id: 'match-turn', label: 'Real-world calibration (RWC)', hint: 'Calibrate mouse output so RWS matches camera rotation', onSelect: () => setOverlay({ view: 'match-turn' }) },
+    { id: 'match-turn', label: 'Real-world calibration (RWC)', hint: 'Measure a full turn in your game to match camera movement to your gyro sensitivity.', onSelect: () => setOverlay({ view: 'match-turn' }) },
     { id: 'tilt', label: 'Tilt', hint: 'What tilting the controller does, and when', onSelect: () => openFine('tilt') },
   ])
 
@@ -167,22 +173,22 @@ function GyroBody({ isCalibrating, countdown }: { isCalibrating: boolean; countd
       <WhenOn open={overlay?.view === 'when-on'} onClose={close} trail={trail} onWhileHolding={() => setHolding(true)}
         onRecalibrate={() => setOverlay({ view: 'calibrate' })} onMatchTurn={() => setOverlay({ view: 'match-turn' })} />
       {overlay?.view === 'calibrate' && <Recalibrate open onClose={close} trail={trail} isCalibrating={isCalibrating} countdown={countdown} />}
-      <WhileHolding open={holding} onClose={() => { setHolding(false); setHoldingTrigger(null) }} initialEditing={holdingTrigger} trail={[...trail, 'When is gyro on?']} source="gyro"
-        renderEditor={(trigger, closeEditor, editorTrail) => <HeldScope trigger={trigger}><HeldGyroEditor trail={editorTrail} onClose={closeEditor} /></HeldScope>} />
-      <WhileHolding open={tiltHolding} onClose={() => setTiltHolding(false)} trail={[...trail, 'Fine-tune', 'Tilt']} source="tilt"
-        renderEditor={(trigger, closeEditor, editorTrail) => <HeldScope trigger={trigger}><HeldTiltEditor trail={editorTrail} onClose={closeEditor} /></HeldScope>} />
+      <WhileHolding open={holding} onClose={() => { setHolding(false); setHoldingTrigger(null); setHeldRoute(null) }} initialEditing={holdingTrigger} trail={[...trail, 'When is gyro on?']} source="gyro"
+        renderEditor={(trigger, closeEditor, editorTrail) => <HeldScope trigger={trigger}><HeldGyroEditor key={trigger} initial={heldRoute} trail={editorTrail} onClose={closeEditor} /></HeldScope>} />
+      <WhileHolding initialEditing={tiltHolding && heldRoute ? holdingTrigger : null} open={tiltHolding} onClose={() => { setTiltHolding(false); setHoldingTrigger(null); setHeldRoute(null) }} trail={[...trail, 'Fine-tune', 'Tilt']} source="tilt"
+        renderEditor={(trigger, closeEditor, editorTrail) => <HeldScope trigger={trigger}><HeldTiltEditor key={trigger} initial={heldRoute?.sub?.view === 'tilt' ? heldRoute.sub.part : undefined} trail={editorTrail} onClose={closeEditor} /></HeldScope>} />
     </>
   )
 }
 
 /** A held variant's gyro: the Fine-tune groups, scoped to the held input. */
-function HeldGyroEditor({ trail, onClose }: { trail: string[]; onClose: () => void }) {
-  const [group, setGroup] = useState<GyroGroup>('speed')
-  return <GyroFineTune open onClose={onClose} trail={trail} group={group} onGroup={setGroup} />
+function HeldGyroEditor({ trail, onClose, initial }: { trail: string[]; onClose: () => void; initial: Extract<GyroRoute, { view: 'fine-tune' }> | null }) {
+  const [group, setGroup] = useState<GyroGroup>(initial?.group ?? 'speed')
+  return <GyroFineTune initialSub={initial?.sub} open onClose={onClose} trail={trail} group={group} onGroup={setGroup} />
 }
 
 /** A held variant's tilt: Tilt's parts, scoped to the held input. */
-function HeldTiltEditor({ trail, onClose }: { trail: string[]; onClose: () => void }) {
-  const [part, setPart] = useState<TiltPart>('behaviour')
+function HeldTiltEditor({ trail, onClose, initial }: { trail: string[]; onClose: () => void; initial?: TiltPart }) {
+  const [part, setPart] = useState<TiltPart>(initial ?? 'behaviour')
   return <TiltSettings open onClose={onClose} trail={trail} part={part} onPart={setPart} held />
 }

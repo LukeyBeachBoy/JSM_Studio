@@ -49,7 +49,7 @@ const fixture = Buffer.concat([chunk('MThd', [0, 0, 0, 1, 1, 224]), chunk('MTrk'
     assert.ok(preview.tones.filter(tone => tone.frequencyHz).every(tone => tone.durationMs >= 40))
     // Moving the whole selection to the end and back keeps its length.
     const move = editor.locator('[data-selection-position]')
-    await move.focus()
+    await move.press('Enter')
     for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowRight')
     for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowLeft')
     const [, endAfter] = await values()

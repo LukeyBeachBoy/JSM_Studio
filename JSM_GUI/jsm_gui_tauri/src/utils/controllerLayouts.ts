@@ -25,7 +25,13 @@ export function controllerLayoutDevice(model: string, devices: TelemetryDevice[]
 
 /** Select a layout without changing the physical telemetry or pretending an offline pad is connected. */
 export function controllerEditorDevices(model: string, devices: TelemetryDevice[] = []): TelemetryDevice[] {
-  if (!model) return devices
+  // Shared is the standard-gamepad namespace, not the currently connected
+  // keypad's physical buttons. A neutral offline gamepad keeps that view
+  // editable without borrowing the Azeron's readings or JOY input schema.
+  if (!model) {
+    const standard = devices.filter(device => device.type !== 25)
+    return standard.length ? standard : [{ type: 8, handle: 0 }]
+  }
   const selected = controllerLayoutDevice(model, devices)
   return selected ? [selected] : []
 }
@@ -93,7 +99,7 @@ export function projectController(text: string, model: string, effectiveBase = c
 function identity(line: string): string | null {
   const layer = line.match(/^\s*#\s*@layer\s+(.+)$/)
   if (layer) { try { return `@layer:${JSON.parse(layer[1]).id}` } catch { return null } }
-  const annotation = line.match(/^\s*#\s*@(label|icon|overlay|layer-action)\s+([^=]+)=/)
+  const annotation = line.match(/^\s*#\s*@(label|icon|overlay|layer-action|gyro-curve)\s+([^=]+)=/)
   if (annotation?.[1] === 'layer-action') return `@layer-action:${annotation[2].trim().toUpperCase()}:${line.slice(line.indexOf('=') + 1).trim()}`
   if (annotation) return `@${annotation[1]}:${annotation[2].trim().toUpperCase()}`
   if (line.trim().startsWith('#') || !line.includes('=')) return null
@@ -275,6 +281,17 @@ export function rebindForController(text: string, effectiveText: string, model: 
   return foldController(text, model, before, after)
 }
 export const controllerVariantLabel = (device?: TelemetryDevice) => device ? controllerDisplayName(device.type) + (controllerModelKey(device).endsWith('-edge') ? ' Edge' : '') + (device.controllerId && device.type !== 25 ? ` · ${device.controllerId.slice(-6).toUpperCase()}` : '') : 'Shared base'
+
+/** Relocate the original assignments, including both axes and inline comments.
+ * Moving every occurrence keeps an earlier shared assignment from resurfacing. */
+export function moveSharedAssignment(text: string, target: string, key: string) {
+  if (!target || key.startsWith('#') || !key) return text
+  for (const scope of new Set([targetModel(target), target])) {
+    if (controllerOverrides(text, scope).some(line => identity(line) === key)) return text
+  }
+  return text.replace(/^[^\r\n]+/gm, line =>
+    identity(line) === key ? `# @controller ${target} ${line.trimStart()}` : line)
+}
 
 export function resetControllerAssignment(text: string, model: string, assignment: string) {
   const key = assignment.replace(/\s/g, '').toUpperCase()

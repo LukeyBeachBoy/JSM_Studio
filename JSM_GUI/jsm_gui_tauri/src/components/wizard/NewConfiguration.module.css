@@ -44,6 +44,7 @@
 .field b { font-size: 20px; }
 .field small { color: var(--text-2); font-size: 14px; }
 .toggleRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; padding: 14px 18px; border-radius: 16px; background: var(--surface-sunken, rgba(0, 0, 0, .2)); }
+.destination { display: grid; gap: var(--sp-2); font-weight: var(--fw-semibold); }
 .toggleRow b { font-size: 16px; }
 .toggleRow small { display: block; color: var(--text-2); font-size: 14px; }
 .foot { margin-top: auto; }

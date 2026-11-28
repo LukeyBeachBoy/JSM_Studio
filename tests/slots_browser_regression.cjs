@@ -30,12 +30,24 @@ const {chromium}=require('C:/Users/luker/.cache/codex-runtimes/codex-primary-run
   await confirmation.click();await page.waitForFunction(()=>[...document.querySelectorAll('[role="switch"]')].some(el=>el.textContent.includes('Show slot-change confirmation')&&el.getAttribute('aria-checked')==='true'));
 
   await settings.getByRole('button',{name:/Set up Gaming \+ Desktop/}).click();
-  const bar=page.locator('[data-slots-bar]');await bar.waitFor();
+  await settings.locator('[data-slot-card="1"][data-active="true"]').waitFor();
+  const bar=page.locator('[data-slots-bar]');
+  assert.equal(await bar.count(),0);
+  await go('home');
+  await bar.waitFor();
   assert.match(await bar.innerText(),/Gaming.*Cyberpunk/s);assert.match(await bar.innerText(),/Desktop/);
   const slot=id=>bar.locator(`[data-slot="${id}"]`);
   assert.equal(await slot(1).getAttribute('aria-pressed'),'true');
   await slot(2).click();await page.waitForFunction(()=>document.querySelector('[data-slots-bar] [data-slot="2"]')?.getAttribute('aria-pressed')==='true');
   await slot(1).click();await page.waitForFunction(()=>document.querySelector('[data-slots-bar] [data-slot="1"]')?.getAttribute('aria-pressed')==='true');
+  await page.locator('[data-home-continue]').click();
+  const tabs=page.locator('.page-tabs');
+  await tabs.locator('[aria-current="page"]').filter({hasText:'Layout'}).waitFor();
+  assert.equal(await bar.count(),0);
+  await tabs.getByRole('button',{name:'Buttons',exact:true}).click();
+  await tabs.locator('[aria-current="page"]').filter({hasText:'Buttons'}).waitFor();
+  assert.equal(await bar.count(),0);
+  await go('slots');
   await settings.locator('[data-slot-card="2"]').getByRole('button',{name:'Choose hotkey',exact:true}).click();
   const hotkey=page.getByRole('dialog',{name:/Slot 2 hotkey/});await hotkey.waitFor();
   assert.match(await hotkey.innerText(),/any order/);
@@ -64,6 +76,12 @@ const {chromium}=require('C:/Users/luker/.cache/codex-runtimes/codex-primary-run
   const destination=page.getByRole('combobox',{name:'Cyberpunk2077.exe destination slot'});await destination.click();
   await page.getByRole('option',{name:'Slot 2 · Desktop',exact:true}).click();
   await page.waitForFunction(()=>window.__slotRule?.slot===2);
+  for (const [width,height] of [[1440,900],[900,600]]) {
+    await page.setViewportSize({width,height});
+    await destination.scrollIntoViewIfNeeded(); await destination.focus(); await page.waitForTimeout(300);
+    const box=await destination.boundingBox(); assert(box && box.x>=0 && box.x+box.width<=width && box.y+box.height<=height);
+    await page.screenshot({path:`tests/tmp/slot-destination-${width}.png`});
+  }
   assert.match(await page.locator('[data-process="__fallback__"]').innerText(),/Paused while slots are on/);
   await go('slots');await page.setViewportSize({width:900,height:600});await page.waitForTimeout(500);
   assert(await settings.evaluate(el=>el.scrollWidth<=el.clientWidth),'slot cards fit the minimum app width');

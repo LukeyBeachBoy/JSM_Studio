@@ -128,7 +128,7 @@ export function TiltSettings({ open, onClose, trail, part, onPart, onWhileHoldin
           </button>)}
         </div>
         <div id={`${tabsId}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${category}`}>
-          <ModeCards label={GROUPS[category].label} columns={3} value={mode} useLabel={card => `Use ${card.label}`}
+          <ModeCards setting="MOTION_STICK_MODE" label={GROUPS[category].label} columns={3} value={mode} useLabel={card => `Use ${card.label}`}
             onChange={value => gyro.set('MOTION_STICK_MODE', value)}
             options={modes.filter(GROUPS[category].test).map(value => ({ value, label: label(value), caption: DESCRIPTIONS[value], unavailable: gyro.locked }))} />
         </div>

@@ -1,7 +1,6 @@
-import { useEffect, useRef, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 import { ButtonGlyph } from '../../glyphs/ButtonGlyph'
 import { useShell } from '../../../shell/ShellContext'
-import { directionalTarget, NAV_SKIP_SELECTOR } from '../../../hooks/useKeyboardNav'
 import styles from './FineTune.module.css'
 
 // Fine-tune (console v2, V7: StickFineTuneAim, TriggersFineTune, GyroFineTune,
@@ -57,30 +56,10 @@ export function SettingRows({ className, ...props }: ComponentPropsWithoutRef<'d
   return <div {...props} className={[styles.rows, className].filter(Boolean).join(' ')} />
 }
 
-/**
- * The D-pad stays inside the rail, the settings and the visual: a sideways
- * move with nothing that way in here is an edge, not a jump to the sub-page's
- * header chip above (UX review, I12). Up and Down keep to their column
- * (data-nav-region on the rail and the content).
- */
-function clampSideways(root: HTMLElement | null, event: KeyboardEvent<HTMLDivElement>) {
-  if (!root || event.defaultPrevented || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
-  const active = document.activeElement as HTMLElement | null
-  if (!active || !root.contains(active) || active.matches('[data-arrows="horizontal"], input, textarea, select')) return
-  if (event.key === 'ArrowLeft' && active.closest('[data-nav-region="fine-tune-content"]')) {
-    event.preventDefault()
-    root.querySelector<HTMLElement>('[data-nav-region="fine-tune-rail"] [aria-current="true"]')?.focus({ preventScroll: true })
-    return
-  }
-  const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(item => item.getClientRects().length > 0 && !item.matches(NAV_SKIP_SELECTOR) && !item.closest('[aria-hidden="true"]'))
-  if (!directionalTarget(active, items, event.key)) event.preventDefault()
-}
-
 export function FineTune({ groups, active, onActive, railNote, railLabel = 'Group' }: FineTuneProps) {
   const { family } = useShell()
   const content = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLElement>(null)
-  const root = useRef<HTMLDivElement>(null)
   const open = groups.find(group => group.id === active) ?? groups[0]
   // A group opened from outside the rail (LT / RT) puts focus on its first
   // setting; one reached by moving along the rail leaves focus on the rail.
@@ -105,19 +84,21 @@ export function FineTune({ groups, active, onActive, railNote, railLabel = 'Grou
       const layer = content.current?.closest('[data-subpage]')
       const layers = document.querySelectorAll('[data-subpage]')
       if (layer && layers[layers.length - 1] !== layer) return
+      if (content.current?.contains(document.activeElement)) return
       content.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true })
     })
   }, [open?.id])
 
   if (!open) return null
   return (
-    <div ref={root} className={styles.fineTune} onKeyDown={event => clampSideways(root.current, event)}>
+    <div className={styles.fineTune} data-fine-tune="">
       {/* Each column is its own D-pad region: Down past the last setting stops there
           instead of spilling into the rail (whose onFocus would open that group). */}
       <nav ref={rail} className={styles.rail} aria-label="Groups" data-nav-region="fine-tune-rail">
         <span className={styles.railKeys} aria-hidden="true"><ButtonGlyph button="LT" size={20} family={family === 'generic' ? undefined : family} />{railLabel}<ButtonGlyph button="RT" size={20} family={family === 'generic' ? undefined : family} /></span>
         {groups.map(group => (
-          <button key={group.id} type="button" className={styles.group} data-group={group.id} aria-current={group.id === open.id ? 'true' : undefined}
+          <button key={group.id} type="button" className={styles.group} data-group={group.id}
+            data-nav-roving="" tabIndex={group.id === open.id ? 0 : -1} aria-current={group.id === open.id ? 'true' : undefined}
             // A sub-page opened on a given group lands on it, not on the rail's first.
             data-autofocus={group.id === open.id ? '' : undefined}
             data-hints="A:Open;B:Back"

@@ -4,6 +4,8 @@ import { desktopBridge, type AutoloadRule, type RunningProcess } from '../platfo
 import { exeFileName, processStemOf } from '../hooks/useAppIcon'
 import { showToast } from '../utils/toast'
 import { AppIconImage } from './AppIconImage'
+import { slotLabel, useSlots } from '../hooks/useSlots'
+import { Select } from './ui/Select'
 import { Switch } from './AssociationsPage'
 import { Dialog } from './ui/Dialog'
 import { SubPage } from './ui/console'
@@ -23,6 +25,7 @@ export type NewConfigurationDraft = {
   processName?: string
   exePath?: string
   autoApply: boolean
+  slot?: number
   /** The whole file, from the New configuration wizard (header, base, game). */
   text?: string
 }
@@ -67,6 +70,8 @@ export function ConfigurationDialog({ mode, profileName, rule, onClose, onCreate
   const [name, setName] = useState('')
   const [typedName, setTypedName] = useState(false)
   const [game, setGame] = useState<Game | null>(() => gameFromRule(rule))
+  const slots = useSlots()
+  const [destination, setDestination] = useState(rule?.slot ?? 1)
   const [autoApply, setAutoApply] = useState(() => !!rule && !rule.paused)
   const [running, setRunning] = useState<RunningProcess[]>([])
   const [runningLoading, setRunningLoading] = useState(true)
@@ -106,27 +111,28 @@ export function ConfigurationDialog({ mode, profileName, rule, onClose, onCreate
 
   const trimmedName = name.trim()
   const canSubmit = !busy && (mode === 'create' ? trimmedName.length > 0 : true)
-  const unchanged = mode === 'associate' && !!rule && game?.processName === rule.processName && (game?.exePath ?? '') === (rule.exePath ?? '') && autoApply === !rule.paused
+  const unchanged = mode === 'associate' && !!rule && game?.processName === rule.processName && (game?.exePath ?? '') === (rule.exePath ?? '') && autoApply === !rule.paused && destination === (rule.slot ?? 1)
 
   const submit = async () => {
     if (!canSubmit) return
     setBusy(true)
+    const slot = slots?.enabled ? destination : rule?.slot ?? undefined
     try {
       if (mode === 'create') {
-        await onCreate?.({ name: trimmedName, processName: game?.processName, exePath: game?.exePath, autoApply: !!game && autoApply })
+        await onCreate?.({ name: trimmedName, processName: game?.processName, exePath: game?.exePath, autoApply: !!game && autoApply, slot })
         onClose()
         return
       }
       if (!profileName) return
+      if (game) {
+        const saved = await desktopBridge.saveAutoloadRule(game.processName, profileName, { exePath: game.exePath, autoApply, slot })
+        if (!saved) { showToast(t('newConfiguration.associateFailed', 'Could not associate {{name}} with {{game}}.', { name: profileName, game: exeFileName(game.processName) }), 'error'); return }
+      }
       // The previous game's rule goes when the game changes; with no game
       // left, the association is removed.
       if (rule && (!game || game.processName.toLowerCase() !== rule.processName.toLowerCase())) {
         const removed = await desktopBridge.deleteAutoloadRule(rule.processName)
         if (!removed.success) { showToast(t('newConfiguration.removeFailed', 'Could not remove the association.'), 'error'); return }
-      }
-      if (game) {
-        const saved = await desktopBridge.saveAutoloadRule(game.processName, profileName, { exePath: game.exePath, autoApply })
-        if (!saved) { showToast(t('newConfiguration.associateFailed', 'Could not associate {{name}} with {{game}}.', { name: profileName, game: exeFileName(game.processName) }), 'error'); return }
       }
       window.dispatchEvent(new Event('jsm:associations-changed'))
       onClose()
@@ -192,10 +198,15 @@ export function ConfigurationDialog({ mode, profileName, rule, onClose, onCreate
         <div className={`setting-row setting-row--compact ${styles.autoApplyRow}`} data-disabled={game ? undefined : ''}>
           <span className={styles.autoApplyText}>
             <span>Auto-switch</span>
-            <small>{autoApply ? 'Goes live when the game is in front' : 'Uses the game’s art; launched manually'}</small>
+            <small>{autoApply ? slots?.enabled ? 'Loads into the destination slot when the game is in front' : 'Goes live when the game is in front' : 'Uses the game’s art; launched manually'}</small>
           </span>
           <Switch on={!!game && autoApply} label="Auto-switch" disabled={busy || !game} onChange={setAutoApply} />
         </div>
+        {game && autoApply && slots?.enabled && <label className={styles.field}>
+          <span className={styles.label}>Destination slot</span>
+          <Select ariaLabel="Destination slot" disabled={busy} value={String(destination)} onValueChange={value => setDestination(Number(value))}
+            options={slots.slots.map(slot => ({ value: String(slot.id), label: slotLabel(slot) }))} />
+        </label>}
       </div>
     </ConfigurationSurface>
   )

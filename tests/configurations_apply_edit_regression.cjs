@@ -68,8 +68,26 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await page.keyboard.press('y');
     const more = page.getByRole('dialog', { name: 'Cyberpunk' });
     await more.waitFor({ timeout: 2000 });
-    for (const label of ['Duplicate', 'Rename', 'Change base', 'Launch with game', 'Show in folder', 'Edit the file directly', 'Delete']) await more.getByRole('button', { name: new RegExp(`^${label}`) }).first().waitFor();
+    for (const label of ['Duplicate', 'Rename', 'Change base', 'Auto-switch', 'Show in folder', 'Edit the file directly', 'Delete']) await more.getByRole('button', { name: new RegExp(`^${label}`) }).first().waitFor();
 
+    await page.evaluate(async () => {
+      const { desktopBridge } = await import('/src/platform/desktopBridge.ts')
+      await desktopBridge.saveSlots({ ...await desktopBridge.getSlots(), enabled: true })
+    });
+    await more.getByRole('button', {name:/^Auto-switch/}).click();
+    const associate = page.getByRole('dialog', {name:/Library.*Auto-switch/});
+    const toggle = associate.getByRole('switch', {name:'Auto-switch'});
+    if (await toggle.getAttribute('aria-checked') !== 'true') await toggle.click();
+    const destination = associate.getByRole('combobox', {name:'Destination slot'});
+    await destination.click();
+    await page.getByRole('option', {name:'Slot 2', exact:true}).click();
+    for (const [width,height] of [[1440,900], [900,600]]) {
+      await page.setViewportSize({width,height});
+      await destination.focus(); await destination.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+      await page.screenshot({path:'tests/tmp/profile-auto-switch-' + width + '.png'});
+    }
+    await associate.getByRole('button', {name:'Save',exact:true}).click();
+    await page.waitForFunction(async () => (await window.electronAPI.listAutoloadRules()).some(rule => rule.profileName === 'Cyberpunk' && rule.slot === 2 && !rule.paused));
     assert.deepEqual(errors, []);
     console.log('configurations apply and edit: ok');
   } finally {

@@ -170,7 +170,7 @@ export function ModeHow({ layer, index, layers, actions, family, defaults, onCha
             {verb === 'apply' && !off.length && <p className={styles.warn} role="status">Nothing turns {layer.name} off yet. Choose Another button.</p>}
           </section>
 
-          <button type="button" role="switch" aria-checked={!!layer.suppressHolds} className={styles.row} aria-disabled={disabled ? 'true' : undefined}
+          <button type="button" role="switch" data-layer-pause-holds="" aria-checked={!!layer.suppressHolds} className={styles.row} aria-disabled={disabled ? 'true' : undefined}
             data-hints={`A:Turn ${layer.suppressHolds ? 'off' : 'on'};${onTry ? 'X:Try it;' : ''}Y:Rename · delete;B:Back to Layers`}
             data-caption={`Pause holds while it’s on · Other layers’ hold buttons do nothing until ${layer.name} is off, so a held button can’t get stuck`}
             onClick={() => { if (!disabled) onChange(previous => writeLayers(previous, readLayers(previous).map(item => item.id === layer.id ? { ...item, suppressHolds: !layer.suppressHolds || undefined } : item))) }}>

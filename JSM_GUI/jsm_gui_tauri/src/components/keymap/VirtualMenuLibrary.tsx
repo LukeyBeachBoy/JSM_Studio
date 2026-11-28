@@ -33,7 +33,7 @@ export function MenuPositionScreen({ menu, menus = [menu], onChange, compare = f
   const screenWidth = window.screen.availWidth || window.screen.width || 1920
   const screenHeight = window.screen.availHeight || window.screen.height || 1080
   return <>
-    <div className="virtual-menus__screen" style={{ aspectRatio: `${screenWidth} / ${screenHeight}` }} role="slider" tabIndex={0} aria-label="Overlay position" aria-valuetext={`${Math.round(menu.placement.x * 100)}% across, ${Math.round(menu.placement.y * 100)}% down`} aria-valuenow={Math.round(menu.placement.x * 100)} aria-valuemin={0} aria-valuemax={100}
+    <div className="virtual-menus__screen" style={{ aspectRatio: `${screenWidth} / ${screenHeight}` }} role="slider" tabIndex={0} data-arrows="both" data-hints="MOVE:Move position;B:Back" aria-label="Overlay position" aria-valuetext={`${Math.round(menu.placement.x * 100)}% across, ${Math.round(menu.placement.y * 100)}% down`} aria-valuenow={Math.round(menu.placement.x * 100)} aria-valuemin={0} aria-valuemax={100}
       onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); const box = event.currentTarget.getBoundingClientRect(); onChange({ x: Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)), y: Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)) }) }}
       onPointerMove={event => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const box = event.currentTarget.getBoundingClientRect(); onChange({ x: Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)), y: Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)) }) }}
       onKeyDown={event => { const delta = event.shiftKey ? .05 : .01; const axis = event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? 'x' : 'y'; if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return; event.preventDefault(); event.stopPropagation(); onChange({ [axis]: Math.min(1, Math.max(0, menu.placement[axis] + (['ArrowLeft', 'ArrowUp'].includes(event.key) ? -delta : delta))) }) }}>
@@ -64,7 +64,7 @@ export function MenuPositionWorkspace({ menus, selectedId, onSelect, onChange }:
   })
   return <div className="virtual-menu-position-workspace">
     <section className="virtual-menu-position-workspace__canvas" aria-label="All menu positions">
-      <p>Moving <strong>{menu.name}</strong> · Click or drag on the screen. Arrow keys move by 1%; Shift + arrow moves by 5%.</p>
+      <p>Moving <strong>{menu.name}</strong> · Click or drag on the screen. Press A or Enter to move the overlay. Arrows move it by 1%, or 5% with Shift.</p>
       <MenuPositionScreen menu={menu} menus={menus} compare onChange={patch => onChange(menu.id, patch)} />
     </section>
     <div className="virtual-menu-position-workspace__settings">

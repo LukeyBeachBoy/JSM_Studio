@@ -6,7 +6,7 @@ import { desktopBridge } from '../platform/desktopBridge'
 import { getPressedControllerCommandSet } from '../utils/controllerStatus'
 import type { TelemetrySample } from '../hooks/useTelemetry'
 import { PadNavigator, HOLD_MENU_MS, type NavAction, type PadButton } from './padNavigator'
-import { NAV_SKIP_SELECTOR, pageEntryTarget } from '../hooks/useKeyboardNav'
+import { finishFieldAdjustment, NAV_SKIP_SELECTOR, pageEntryTarget } from '../hooks/useKeyboardNav'
 import { isStudioNavigationProfile } from '../utils/appliedProfile'
 import { restingAnchor } from './navAnchor'
 import { activeScrollHost, cancelScroll, ensureVisible, watchManualScroll } from './scroller'
@@ -258,6 +258,9 @@ export function useControllerNavigation(options: Options) {
         padFeedback('back', 'both')
         return
       }
+      // Section and page changes can reuse the focused DOM node for a different
+      // setting. The new setting always starts in browse mode.
+      if (['LT', 'RT', 'LB', 'RB'].includes(action.button)) finishFieldAdjustment()
       switch (action.button) {
         case 'A': {
           const active = document.activeElement
@@ -318,8 +321,7 @@ export function useControllerNavigation(options: Options) {
       const active = document.activeElement as HTMLElement | null
       const resting = restingAnchor()
       if ((!active || active === document.body) && !resting) { enterPage(); return }
-      // Console v2 rows whose value Left / Right change directly (ui/console
-      // ValueRow, SegmentedRow): those two arrows are theirs; Up / Down move on.
+      // Use the same browse/edit gate as the keyboard, including on sliders.
       if (active?.matches('[data-arrows="horizontal"]') && (key === 'ArrowLeft' || key === 'ArrowRight')) { sendKey(key); return }
       const picker = document.querySelector('[data-radix-popper-content-wrapper]')
       // Moving on from a hovered control or a field left with B, or out of

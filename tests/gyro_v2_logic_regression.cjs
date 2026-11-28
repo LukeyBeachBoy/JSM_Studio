@@ -59,6 +59,28 @@ assert.equal(get(speed.setCurveType('GYRO_SENS = 2', 'SIGMOID'), 'ACCEL_CURVE'),
 assert.equal(speed.detectSpeedUp(speed.setCurveType('GYRO_SENS = 2', 'SIGMOID')), 'custom')
 assert.equal(get(speed.setCurveType(strong, 'LINEAR'), 'ACCEL_CURVE'), undefined, 'Linear is the unset curve')
 
+const pick = (text, choice, held = null) => speed.selectSpeedUp(text, choice, text, held)
+const custom = [
+  'MIN_GYRO_SENS = 1.5 2', 'MAX_GYRO_SENS = 4 3', 'ACCEL_CURVE = POWER',
+  'ACCEL_POWER_EXPONENT = 1.7 # fine aim', 'ACCEL_POWER_VREF = 50', 'GYRO_CUTOFF_SPEED = 0.2',
+].join('\n')
+const parked = pick(pick(custom, 'strong'), 'off')
+const restored = pick(keymap.updateKeymapEntry(parked, 'GYRO_CUTOFF_SPEED', [1]), 'custom')
+assert.equal(speed.selectedSpeedUp(restored, null), 'custom')
+assert.match(restored, /^ACCEL_POWER_EXPONENT = 1\.7 # fine aim$/m)
+assert.deepEqual(speed.gyroCurveParams(restored), speed.gyroCurveParams(custom))
+assert.equal(get(restored, 'GYRO_CUTOFF_SPEED'), '1')
+assert.equal(speed.selectedSpeedUp(pick(strong, 'custom'), null), 'custom', 'a first custom curve can start with the same values as a preset')
+const heldPreset = pick(parked + '\nACCEL_CURVE = JUMP\nACCEL_JUMP_TAU = 7\nMIN_GYRO_SENS = 3\nMAX_GYRO_SENS = 7', 'gentle', 'L')
+assert.equal(get(heldPreset, speed.customCurveKey(null)), get(parked, speed.customCurveKey(null)))
+assert.equal(get(pick(heldPreset, 'custom', 'L'), 'ACCEL_JUMP_TAU'), '7')
+const inherited = 'profiles-library/Template.txt'
+const override = speed.selectSpeedUp(inherited, 'strong', custom, null)
+assert.equal(speed.selectedSpeedUp(custom + '\n' + override, null), 'strong')
+const backToTemplate = speed.selectSpeedUp(override, 'custom', custom + '\n' + override, null)
+assert.equal(get(backToTemplate, 'ACCEL_CURVE'), undefined, 'an inherited curve follows the template again')
+assert.deepEqual(speed.gyroCurveParams(custom + '\n' + backToTemplate), speed.gyroCurveParams(custom))
+
 // ---- Steadiness presets.
 for (const name of ['off', 'light', 'medium', 'heavy']) {
   const applied = presets.applySteadiness('UNKNOWN = keep\nGYRO_SMOOTH_TIME = 0.5', name)
@@ -67,8 +89,8 @@ for (const name of ['off', 'light', 'medium', 'heavy']) {
 }
 assert.equal(presets.detectSteadiness(''), 'off')
 assert.equal(get(presets.applySteadiness('', 'off'), 'GYRO_SMOOTH_THRESHOLD'), undefined, 'Off leaves the file as it was: defaults are no lines')
-const medium = presets.applySteadiness('', 'medium')
-assert.deepEqual([get(medium, 'GYRO_CUTOFF_SPEED'), get(medium, 'GYRO_CUTOFF_RECOVERY'), get(medium, 'GYRO_SMOOTH_THRESHOLD'), get(medium, 'GYRO_SMOOTH_TIME')], ['0.3', '1', '6', '0.1'])
+const medium = presets.applySteadiness('GYRO_CUTOFF_SPEED = 0.4\nGYRO_CUTOFF_RECOVERY = 5', 'medium')
+assert.deepEqual([get(medium, 'GYRO_CUTOFF_SPEED'), get(medium, 'GYRO_CUTOFF_RECOVERY'), get(medium, 'GYRO_SMOOTH_THRESHOLD'), get(medium, 'GYRO_SMOOTH_TIME')], ['0.4', '5', '6', '0.1'])
 assert.equal(get(presets.applySteadiness('', 'off', true), 'GYRO_SMOOTH_THRESHOLD'), '0', 'a held Off writes its zeros: no line would follow the base')
 assert.equal(presets.detectSteadiness(medium + '\nGYRO_SMOOTH_TIME = 0.2'), 'custom', 'any other number is Custom')
 assert.equal(presets.detectSteadiness(medium.replace('0.125', '0.125') + '\nONE_EURO_FILTER'), 'medium', 'the adaptive filter is global: not part of a preset')
@@ -83,13 +105,13 @@ assert.ok(lightStats.wobbleCut > 0.1 && mediumStats.wobbleCut > lightStats.wobbl
 assert.ok(mediumStats.wobbleCut > 0.5, `Medium removes most of a still hand's wobble (${mediumStats.wobbleCut})`)
 assert.ok(heavyStats.slowDelayMs >= mediumStats.slowDelayMs && mediumStats.slowDelayMs >= lightStats.slowDelayMs, 'a heavier setting lags slow aim more')
 assert.ok(mediumStats.fastDelayMs <= 6 && mediumStats.fastKept > 0.99, 'a fast turn passes straight through')
-assert.equal(steady.passedAt(0.4, 1, 4), 0); assert.equal(steady.passedAt(6, 1, 4), 1); assert.ok(Math.abs(steady.passedAt(2.5, 1, 4) - 0.5) < 1e-9)
+assert.equal(steady.passedAt(0.4, 1, 4), 0); assert.equal(steady.passedAt(6, 1, 4), 1); assert.ok(Math.abs(steady.passedAt(2.5, 1, 4) - 0.625) < 1e-9)
 assert.equal(steady.smoothedAt(0, { smoothThreshold: 8, decay: false }), 1); assert.equal(steady.smoothedAt(8, { smoothThreshold: 8, decay: false }), 0)
 
 // ---- Where every key lives (Review changes, configuration errors, the curve editor).
 const route = key => JSON.stringify(routes.gyroRouteForKey(key))
 assert.equal(route('GYRO_SENS'), JSON.stringify({ view: 'fine-tune', group: 'speed' }))
-assert.equal(route('MAX_GYRO_THRESHOLD'), JSON.stringify({ view: 'fine-tune', group: 'speed', sub: { view: 'speed-advanced', part: 'speeds' } }))
+assert.equal(route('MAX_GYRO_THRESHOLD'), JSON.stringify({ view: 'fine-tune', group: 'speed', sub: { view: 'speed-advanced', part: 'shape' } }))
 assert.equal(route('ACCEL_SIGMOID_MID'), JSON.stringify({ view: 'fine-tune', group: 'speed', sub: { view: 'speed-advanced', part: 'shape' } }))
 assert.equal(route('REAL_WORLD_CALIBRATION'), JSON.stringify({ view: 'fine-tune', group: 'speed', sub: { view: 'speed-advanced', part: 'game' } }))
 assert.equal(route('GYRO_STEADYING_FLOOR'), JSON.stringify({ view: 'fine-tune', group: 'speed' }))

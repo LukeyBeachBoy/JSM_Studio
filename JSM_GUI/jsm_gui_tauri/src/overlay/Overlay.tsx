@@ -25,7 +25,8 @@ import styles from './Overlay.module.css'
 // off. Seeing either means nothing has been switched at runtime, so the
 // overlay should use Studio's own selection -- which, unlike the preview, is
 // the file the user is actually editing.
-const NOT_A_CHOSEN_PROFILE = ['profiles-library/applied-preview.txt', 'MappingDisabled.txt']
+const APPLIED_PREVIEW = 'profiles-library/applied-preview.txt'
+const NOT_A_CHOSEN_PROFILE = [APPLIED_PREVIEW, 'MappingDisabled.txt']
 
 /**
  * The configuration the mapper is actually running, if it differs from the one
@@ -152,7 +153,7 @@ export function Overlay() {
       if (running) return
       running = true
       try {
-        const active = await invoke<{ path?: string; content?: string } | null>('get_active_profile')
+        const active = await invoke<{ path?: string; content?: string } | null>('get_active_profile', { forOverlay: true })
         if (!active?.content) return
         // `get_active_profile` is what Studio has SELECTED, which is not always
         // what the mapper is RUNNING. A binding can load another configuration
@@ -167,7 +168,7 @@ export function Overlay() {
         // loads when mapping is off.
         let root = active.path ?? 'active'
         let rootText = active.content
-        const live = await liveProfilePath()
+        const live = root === APPLIED_PREVIEW ? null : await liveProfilePath()
         if (live && live !== root) {
           const content = await invoke<string | null>('read_config_file', { path: live }).catch(() => null)
           if (typeof content === 'string') {
