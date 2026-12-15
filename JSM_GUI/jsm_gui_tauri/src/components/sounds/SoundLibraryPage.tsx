@@ -373,9 +373,9 @@ function SoundEditor({ sound, previewGain, onPreviewGain, onSaved, onMore, inten
     const active = document.activeElement as HTMLElement | null
     if (!active || active === document.body || active.getAttribute('aria-label') === 'Add MP3 or MIDI') requestAnimationFrame(() => trim.current?.focus({ preventScroll: true }))
   }, [])
-  // X plays on the controller, ☰ saves, Y is More (rename, delete).
-  const latest = useRef({ preview, save, onMore })
-  latest.current = { preview, save, onMore }
+  // X plays on the controller, Y is More (rename, delete).
+  const latest = useRef({ preview, onMore })
+  latest.current = { preview, onMore }
   useEffect(() => {
     const node = page.current
     if (!node) return
@@ -383,7 +383,6 @@ function SoundEditor({ sound, previewGain, onPreviewGain, onSaved, onMore, inten
       if (event.defaultPrevented) return
       const button = (event as CustomEvent<PadEventDetail>).detail.button
       if (button === 'X') { event.preventDefault(); void latest.current.preview() }
-      else if (button === 'MENU') { event.preventDefault(); void latest.current.save() }
       else if (button === 'Y') { event.preventDefault(); latest.current.onMore() }
     }
     node.addEventListener(PAD_EVENT, onPad)
@@ -393,7 +392,7 @@ function SoundEditor({ sound, previewGain, onPreviewGain, onSaved, onMore, inten
   const trackIndex = song ? song.tracks.findIndex(item => item.id === trackId) : -1
   const shiftWords = (shift: number) => shift === 0 ? 'Already in the controller’s range' : `Auto moved it ${shift > 0 ? 'up' : 'down'} ${Math.abs(shift)} octave${Math.abs(shift) === 1 ? '' : 's'}`
   const intensityWord = intensity <= -18 ? 'Quiet' : intensity <= -12 ? 'Soft' : intensity <= -6 ? 'Medium' : 'Full'
-  const hints = 'A:Start · end;X:Preview on controller;Y:More;MENU:Save sound;LT/RT:Sound;B:Back'
+  const hints = 'A:Start · end;X:Preview on controller;Y:More;LT/RT:Sound;B:Back'
   return (
     <div ref={page} className={styles.editor}>
       <header className={styles.head}>
@@ -439,7 +438,7 @@ function SoundEditor({ sound, previewGain, onPreviewGain, onSaved, onMore, inten
         <button type="button" className={styles.action} disabled={!hasNotes && !buffer} data-hints="A:Play;B:Back" onClick={() => void playPc().catch(problem => showToast(String(problem), 'error'))}>
           {playingPc ? 'Stop preview' : midi ? 'Play tones on PC' : 'Play selection on PC'}</button>
         <button type="button" className={styles.action} disabled={!hasNotes || onController} data-hints="A:Preview;B:Back" onClick={() => void preview()}><span className={styles.key}>X</span>Preview on controller</button>
-        <button type="button" className={`${styles.action} ${styles.primary}`} disabled={!hasNotes || saving} data-hints="A:Save;B:Back" onClick={() => void save()}><span className={styles.key}>☰</span>{saving ? 'Saving…' : midi ? 'Save sound' : 'Convert and save'}</button>
+        <button type="button" className={`${styles.action} ${styles.primary}`} disabled={!hasNotes || saving} data-hints="A:Save;B:Back" onClick={() => void save()}>{saving ? 'Saving…' : midi ? 'Save sound' : 'Convert and save'}</button>
       </div>
       <p className={styles.strip}>Sound intensity <b>{intensityWord}</b> <span aria-hidden="true">|</span> Plays on <b>{actuators === 'pads' ? 'Trackpads' : actuators === 'both' ? 'Grips and trackpads' : 'Grip motors'}</b>
         {onOpenSettings && <button type="button" className={styles.link} data-hints="A:Open Settings;B:Back" onClick={onOpenSettings}>Settings ▸ Controller</button>}</p>

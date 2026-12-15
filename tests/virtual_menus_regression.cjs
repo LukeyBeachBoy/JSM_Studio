@@ -14,6 +14,23 @@ function load(file) {
   cache.set(file, module.exports); return module.exports
 }
 const menus = load('src/utils/virtualMenus.ts')
+const { MenuResizeDraft, emptyMenuOption } = load('src/utils/menuResizeDraft.ts')
+{
+  const resize = new MenuResizeDraft()
+  const menu = menus.createVirtualMenu('quick')
+  const action = label => ({ binding: label, label, icon: 'lucide:monitor', future: label })
+  menu.actions = [action('A'), emptyMenuOption(), action('B'), emptyMenuOption(), action('C')]
+  menu.columns = 2
+  const reduced = { ...menu, ...resize.resize('left', menu, 2) }
+  assert.deepEqual(reduced.actions, [action('A'), action('B')])
+  assert.deepEqual(resize.resize('left', reduced, 5).actions, menu.actions)
+  assert.deepEqual(resize.resize('right', reduced, 3).actions[2], emptyMenuOption())
+  const moved = { ...reduced, actions: [...reduced.actions].reverse() }
+  resize.edit('left', reduced, moved.actions)
+  assert.deepEqual(resize.resize('left', moved, 3).actions, [action('B'), action('A'), action('C')])
+  resize.saved(resize.revision)
+  assert.deepEqual(resize.resize('left', moved, 3).actions[2], emptyMenuOption())
+}
 const emptyCatalog = menus.writeVirtualMenus('L = SPACE\n', [])
 assert.deepEqual(menus.readVirtualMenus(emptyCatalog), { menus: [], problem: null }, 'deleting the final menu remains editable')
 assert.deepEqual(menus.readVirtualMenus(serializeEmpty(emptyCatalog)), { menus: [], problem: null })

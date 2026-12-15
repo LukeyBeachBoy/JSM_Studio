@@ -360,7 +360,7 @@
 .suggestChip:hover { background: var(--surface-control-hover); }
 :global(body[data-input-source='controller']) .suggestChip:focus { background: var(--surface-selected); }
 .commandHint { font-size: 15px; color: var(--accent); }
-.triggerNote { display: flex; gap: var(--sp-5); font-size: 15px; color: var(--text-3); }
+.triggerNote { display: flex; flex-wrap: wrap; gap: var(--sp-5); font-size: 15px; color: var(--text-3); }
 .triggerNote > span { display: inline-flex; align-items: center; gap: 8px; }
 .commandError { font-size: 15px; color: var(--accent); }
 .vkRows { display: flex; flex-direction: column; gap: 8px; }

@@ -34,6 +34,28 @@
 }
 .heroShade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, rgba(7, 12, 17, .82) 100%); pointer-events: none; }
 .hero[data-art='flat'] .heroShade { background: linear-gradient(180deg, transparent 40%, rgba(7, 12, 17, .45) 100%); }
+.artButton {
+  position: absolute;
+  z-index: 1;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 38px;
+  padding-inline: var(--sp-3);
+  border: 0;
+  border-radius: var(--r-pill);
+  color: #fff;
+  background: rgb(7 12 17 / .8);
+  font: inherit;
+  font-size: var(--fs-hint);
+  cursor: pointer;
+}
+.artButton:hover { background: rgb(7 12 17 / .95); }
+.hero[data-art='custom'] .heroShade {
+  background: linear-gradient(90deg, rgb(7 12 17 / .58), transparent 78%), linear-gradient(transparent 45%, rgb(7 12 17 / .82));
+}
 .heroText { position: relative; min-width: 0; color: #e8eef4; }
 .heroMeta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-bottom: 14px; }
 .livePill, .pausedPill {

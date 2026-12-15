@@ -5,10 +5,11 @@ import { SettingPrefix } from '../SettingOrigin'
 import { desktopBridge } from '../../platform/desktopBridge'
 import { getKeymapValue } from '../../utils/keymap'
 import { TRIGGER_EFFECTS, TRIGGER_EFFECT_CARDS, defaultTriggerEffect, effectFieldDisplay, effectProfile, parseTriggerEffect, readTriggerCalibration, triggerEffectProblem, writeTriggerEffect, type TriggerEffectMode } from '../../utils/adaptiveTriggers'
-import { isSet, Note, readNumber, writeKey } from '../sticks/shared'
+import { isSet, Note, readNumber, useInheritedKeys, writeChoice, writeKey } from '../sticks/shared'
 import { TriggerBlade, PushBackGraph } from './TriggerBlade'
 import { gamepadModeValue, gamepadTarget, hasFullPress, isGamepadTriggerMode, type TriggerSide } from './triggerModes'
 import type { TriggersPageProps } from './TriggersPage'
+import { MAX_ANTIDEADZONE, OUTPUT_TOUCH, antiDeadzoneKey, gameTriggerValue } from '../../utils/triggerOutput'
 import styles from './Triggers.module.css'
 
 // Triggers ▸ Fine-tune (TriggersFineTune, TriggersResistance, TriggersEffects)
@@ -31,6 +32,8 @@ const feelEffect = (side: TriggerSide, value: string) => {
 
 export function TriggerFineTune(props: Props) {
   const { side, group, onGroup, onClose, readText, setText, liveDevice } = props
+  // Off in a layer (or under a base) that sets the skip writes 0, so it really is off.
+  useInheritedKeys()
   const [advanced, setAdvanced] = useState(false)
   const [part, setPart] = useState('window')
   const [effectSide, setEffectSide] = useState<TriggerSide>(side)
@@ -155,17 +158,37 @@ export function TriggerFineTune(props: Props) {
     visual: <CalibrationStrip side={side} offset={readTriggerCalibration(readText, SIDE_KEY(side), 'OFFSET')} range={readTriggerCalibration(readText, SIDE_KEY(side), 'RANGE')} />,
   }
 
-  const groups = [press, resistance, calibration]
+  // ---- Game dead zone: what a gamepad trigger sends, for games that ignore the first part of the pull.
   const gamepadMode = isGamepadTriggerMode(mode)
+  const target = gamepadMode ? gamepadTarget(mode) : side
+  const deadZoneKey = antiDeadzoneKey(target)
+  const antiDeadzone = readNumber(readText, deadZoneKey, 0)
+  const targetName = target === 'left' ? 'left' : 'right'
+  const deadZoneReason = gamepadMode ? undefined : 'Only used while this trigger is sent as a gamepad trigger: choose Gamepad trigger under More trigger modes.'
+  const output: FineTuneGroup = {
+    id: 'output', label: 'Game dead zone', changed: isSet(readText, deadZoneKey),
+    status: antiDeadzone > 0 ? `Changed: game sees ${Math.round(antiDeadzone)}% from first touch` : gamepadMode ? 'Off · sends your pull as it is' : 'Gamepad trigger only',
+    description: 'Many games ignore the first part of a trigger’s pull, so a light touch does nothing. Skip it here.',
+    content: <>
+      <ValueRow hero label="Skip the game’s dead zone" setting={deadZoneKey} value={antiDeadzone} min={0} max={MAX_ANTIDEADZONE} step={1} fineStep={0.5}
+        format={value => (value > 0 ? `${value}%` : 'Off')} disabled={deadZoneReason}
+        caption={`From the lightest touch, the game’s ${targetName} trigger gets at least this much; the rest of your pull still maps onto the rest of its travel, so driving stays analog.`}
+        onChange={value => writeChoice(setText, { [deadZoneKey]: value > 0 ? value : null }, { [deadZoneKey]: 0 })} onReset={() => writeKey(setText, deadZoneKey, null)} />
+      <Note>To find it: raise this a few percent at a time and test in game until the lightest touch acts (aims, brakes), then stop. Too high and a light touch acts as a firmer pull. Gyro trigger sensitivity reads your real pull, so it isn’t shifted by this.</Note>
+    </>,
+    visual: <GameDeadZoneVisual side={target} antiDeadzone={antiDeadzone} pull={pull} />,
+  }
+
+  const groups = [press, output, resistance, calibration]
   return (
     <>
-      <SubPage open onClose={onClose} trail={['Triggers', name]} title="Fine-tune" stepLabel="Group" backLabel="Back to Triggers"
+      <SubPage open onClose={onClose} trail={['Triggers', name]} title="Fine-tune" stepLabel="Group" analogTriggers backLabel="Back to Triggers"
         onStep={direction => onGroup(stepGroup(groups, group, direction))}
         where={`Triggers · ${name} · Fine-tune · ${groups.find(item => item.id === group)?.label ?? ''}`}>
         <FineTune groups={groups} active={group} onActive={onGroup}
           railNote={group === 'resistance' ? (dualSense ? 'DualSense connected. Each trigger has its own effect.' : 'Resistance needs a DualSense; it is kept for when one is connected.') : 'Press points are shared by both triggers. A gamepad trigger ignores them.'} />
       </SubPage>
-      <SubPage open={advanced} onClose={() => setAdvanced(false)} trail={['Triggers', name, 'Fine-tune']} title="Advanced" stepLabel="Part" backLabel="Back to Fine-tune"
+      <SubPage open={advanced} onClose={() => setAdvanced(false)} trail={['Triggers', name, 'Fine-tune']} title="Advanced" stepLabel="Part" analogTriggers backLabel="Back to Fine-tune"
         onStep={direction => setPart(stepGroup([{ id: 'window' }, { id: 'calibration' }, { id: 'sends' }], part, direction))}>
         <AdvancedParts active={part} onActive={setPart} parts={[
           { id: 'window', eyebrow: 'Press points', title: 'Quick full press window', description: 'How long the skip cards wait to tell a quick full press from a half press.',
@@ -220,6 +243,36 @@ function SkipWindowArt({ ms }: { ms: number }) {
       <text x="260" y="70" fill="#b0bcc8" fontSize="10" textAnchor="end">Slow: half, then full</text>
       <text x="140" y="86" fill="#808c99" fontSize="10" textAnchor="middle">Time from first touch →</text>
     </svg>
+  )
+}
+
+/** Your pull against what the game receives, live. */
+function GameDeadZoneVisual({ side, antiDeadzone, pull }: { side: TriggerSide; antiDeadzone: number; pull: number | null }) {
+  const W = 360, H = 200, L = 40, R = 14, T = 14, B = 34
+  const x = (value: number) => L + (value / 100) * (W - L - R)
+  const y = (value: number) => T + (1 - value / 100) * (H - T - B)
+  const points = [0, OUTPUT_TOUCH - 0.001, OUTPUT_TOUCH, 25, 50, 75, 100].map(p => `${x(p).toFixed(1)},${y(gameTriggerValue(p, antiDeadzone)).toFixed(1)}`)
+  const live = pull === null ? null : pull * 100
+  const sends = live === null ? null : gameTriggerValue(live, antiDeadzone)
+  return (
+    <div className={styles.calibrationVisual}>
+      <b>Game’s {side} trigger{sends !== null ? ` · gets ${Math.round(sends)}%` : ''}</b>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Your pull against what the game receives. ${antiDeadzone > 0 ? `From the lightest touch it gets ${antiDeadzone}% and rises to 100%.` : 'It gets your pull as it is.'}${sends !== null && live !== null ? ` Now: ${Math.round(live)}% pull sends ${Math.round(sends)}%.` : ''}`}>
+        <path d={`M${L},${T} V${H - B} H${W - R}`} fill="none" stroke="rgba(255,255,255,.14)" />
+        <path d={`M${x(0)},${y(0)} L${x(100)},${y(100)}`} fill="none" stroke="rgba(255,255,255,.22)" strokeDasharray="4 4" />
+        {antiDeadzone > 0 && <rect x={L} y={y(antiDeadzone)} width={W - L - R} height={y(0) - y(antiDeadzone)} fill="color-mix(in srgb, var(--accent) 10%, transparent)" />}
+        <path d={`M${points.join(' L')}`} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinejoin="round" />
+        {live !== null && sends !== null && <>
+          <line x1={x(live)} x2={x(live)} y1={T} y2={H - B} stroke="var(--telemetry)" strokeWidth="1.5" />
+          <circle cx={x(live)} cy={y(sends)} r="5" fill="var(--telemetry)" />
+        </>}
+        <text x={L - 6} y={y(100) + 4} fill="currentColor" fontSize="11" textAnchor="end">100%</text>
+        <text x={L - 6} y={y(0) + 4} fill="currentColor" fontSize="11" textAnchor="end">0%</text>
+        {antiDeadzone > 0 && <text x={L + 6} y={y(antiDeadzone) - 6} fill="currentColor" fontSize="11">skipped: {antiDeadzone}%</text>}
+        <text x={W - R} y={H - 10} fill="currentColor" fontSize="11" textAnchor="end">Your pull →</text>
+      </svg>
+      <p>The dashed line is your pull sent as it is; the solid line is what the game gets.</p>
+    </div>
   )
 }
 

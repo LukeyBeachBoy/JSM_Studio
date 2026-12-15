@@ -8,7 +8,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
   const output = process.env.JSM_SCOPE_OUTPUT || path.resolve(__dirname, '../tmp/azeron-overview')
   const sourceFixture = process.env.JSM_SCOPE_PROFILE
     ? fs.readFileSync(process.env.JSM_SCOPE_PROFILE, 'utf8')
-    : 'S = SPACE\nZL_MODE = X_LT\nZR_MODE = X_RT\n# @controller type-25 JOY1 = LCONTROL\n# @controller type-25 JOY2 = LSHIFT\n'
+    : 'S = SPACE\nZL_MODE = X_LT\nZR_MODE = X_RT\n# @controller type-25 JOY1 = LCONTROL\n# @controller type-25 JOY2 = LSHIFT\n# @controller type-24 TOUCH = GYRO_ON\n'
   const profileName = process.env.JSM_SCOPE_PROFILE ? path.basename(process.env.JSM_SCOPE_PROFILE, '.txt') : 'Scope test fixture'
   fs.mkdirSync(output, { recursive: true })
   try {
@@ -181,6 +181,20 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await page.evaluate(() => window.__steamConnected = true)
     await selector.click()
     await page.getByRole('option', { name: /Steam Controller/ }).click()
+    if (!process.env.JSM_SCOPE_PROFILE) {
+      const pad = page.locator('[data-overview-slot="right-pad"]')
+      for (const [width, height] of [[1440, 1000], [900, 600]]) {
+        await page.setViewportSize({ width, height })
+        assert.match(await pad.getAttribute('aria-label'), /Right trackpad: Touch.*Gyro/i)
+        await pad.hover()
+        const card = page.locator('[data-focus-card="right-pad"]')
+        await card.waitFor()
+        assert.match(await card.innerText(), /Touch:.*Gyro/i)
+        assert.doesNotMatch(await card.innerText(), /Nothing on it yet|Click:/)
+        await page.screenshot({path: path.join(output, `right-pad-touch-${width}.png`)})
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 })
+    }
     assert.match(await layoutActions.getByRole('combobox').innerText(), /Steam Controller/)
     await selector.press('Enter')
     await page.getByRole('listbox').waitFor()

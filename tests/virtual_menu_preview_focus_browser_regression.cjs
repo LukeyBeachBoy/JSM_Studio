@@ -30,8 +30,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
       }
       window.__menuStick = { x: 0, y: 0 }
       window.__menuLeftStick = { x: 0, y: 0 }
+      window.__menuButtons = 0
       window.telemetry = { onSample: callback => {
-        const emit = () => callback({ activeProfile: 'AppNavigation.txt', devices: [{ handle: 1, type: 24, status: { buttons: 0, leftStick: window.__menuLeftStick, rightStick: window.__menuStick, triggers: { left: 0, right: 0 }, gyro: { x: 0, y: 0, z: 0 } } }] })
+        const emit = () => callback({ activeProfile: 'AppNavigation.txt', devices: [{ handle: 1, type: 24, status: { buttons: window.__menuButtons, leftStick: window.__menuLeftStick, rightStick: window.__menuStick, triggers: { left: 0, right: 0 }, gyro: { x: 0, y: 0, z: 0 } } }] })
         emit(); const timer = setInterval(emit, 100); return () => clearInterval(timer)
       } }
     })
@@ -83,7 +84,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
       // The arrows move to the slice that way on the drawing (at an edge they let
       // focus out of the preview instead of wrapping): every slice is reachable
       // from every other with them.
-      const current = async () => (await slot()).match(/slice (\d+)/)?.[1]
+      const current = async () => (await slot()).match(/(?:slice|zone|slot) (\d+)/)?.[1]
       const seen = new Set([await current()])
       const queue = [...seen]
       while (queue.length) {
@@ -135,6 +136,86 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     }
     await page.setViewportSize({ width: 900, height: 600 })
     const railItem = editor.locator('[data-menu-id="menu1"]')
+    const padBits = { Down: 1, Right: 3, A: 12, B: 13, X: 14, Y: 15 }
+    const press = async button => {
+      await page.evaluate(mask => { window.__menuButtons = mask }, 2 ** padBits[button])
+      await page.waitForTimeout(150)
+      await page.evaluate(() => { window.__menuButtons = 0 })
+      await page.waitForTimeout(150)
+    }
+    const focused = locator => locator.evaluate(node => node === document.activeElement)
+    const footer = page.locator('.hint-capsule')
+    await railItem.focus()
+    await press('A')
+    await page.evaluate(() => { window.__menuLeftStick = { x: 1, y: 0 } })
+    await page.waitForTimeout(200)
+    assert.match(await slot(), /slice 3 of 8: Weapon 3/)
+    await press('X')
+    await page.waitForTimeout(450)
+    const wheelMove = editor.getByRole('region', { name: 'Slice 3 of 8' }).getByRole('button', { name: 'Move to…' })
+    assert.equal(await focused(wheelMove), true, 'holding the stick through X keeps focus on Move')
+    await page.evaluate(() => { window.__menuLeftStick = { x: 0, y: 0 } })
+    await page.waitForTimeout(150)
+    await press('B')
+    assert.equal(await focused(preview), true)
+    assert.match(await slot(), /slice 3 of 8: Weapon 3/, 'releasing the stick inside the card preserves its slice')
+    await editor.getByRole('radio', { name: /^Grid/ }).click()
+    for (const [width, height, across, zone] of [[1440, 1000, 3, 5], [900, 600, 2, 3]]) {
+      await page.setViewportSize({ width, height })
+      const columns = editor.getByRole('slider', { name: 'Columns' })
+      await columns.focus()
+      await columns.press('Enter')
+      // Set up a multi-row grid; all steps from the menu rail use controller telemetry.
+      const delta = across - Number(await columns.getAttribute('aria-valuenow'))
+      for (let n = 0; n < Math.abs(delta); n++) await columns.press(delta < 0 ? 'ArrowLeft' : 'ArrowRight')
+      assert.equal(await columns.getAttribute('aria-valuenow'), String(across))
+      await preview.getByRole('button', { name: /^menu1:0:/ }).click()
+      await railItem.focus()
+      await press('A')
+      await press('Down')
+      if (across === 3) await press('Right')
+      const card = editor.getByRole('region', { name: `Zone ${zone} of 8`, exact: true })
+      assert.match(await card.innerText(), new RegExp('Weapon ' + zone))
+      assert.deepEqual(await card.getByRole('button').allTextContents(), ['Move to…', 'Delete zone'])
+      for (const [label, glyph] of [['Change action', 'S'], ['Zone actions', 'W'], ['Icon and name', 'N']]) {
+        await footer.getByRole('button', { name: label, exact: true }).locator(`[data-glyph="${glyph}"]`).waitFor()
+      }
+      await press('X')
+      const move = card.getByRole('button', { name: 'Move to…' })
+      const remove = card.getByRole('button', { name: 'Delete zone' })
+      assert.equal(await focused(move), true)
+      await page.screenshot({ path: path.resolve(__dirname, `../tmp/parity-verification/zone-actions-${width}.png`) })
+      await press('A')
+      const destinations = page.getByRole('dialog', { name: 'Move Weapon ' + zone })
+      await destinations.waitFor()
+      await press('B')
+      assert.equal(await focused(move), true)
+      await press('Right')
+      assert.equal(await focused(remove), true)
+      await press('A')
+      const deletion = page.getByRole('alertdialog', { name: 'Delete zone?' })
+      assert.match(await deletion.innerText(), new RegExp('Remove “Weapon ' + zone + '”'))
+      await press('B')
+      assert.equal(await focused(remove), true)
+      await press('B')
+      assert.equal(await focused(preview), true)
+      assert.match(await slot(), new RegExp('zone ' + zone + ' of 8: Weapon ' + zone))
+    }
+    // Commit both operations with the controller, and check the neighboring items.
+    await press('X'); await press('A'); await press('A')
+    assert.match(await slot(), /zone 1 of 8: Weapon 3/)
+    assert.match(await preview.getByRole('button', { name: /^menu1:2:/ }).getAttribute('aria-label'), /Weapon 1$/)
+    await press('X'); await press('Right'); await press('A'); await press('Down'); await press('A')
+    assert.match(await slot(), /zone 1 of 7: Weapon 2/)
+    assert.equal(await preview.getByRole('button', { name: /: Weapon 3$/ }).count(), 0)
+    assert.equal(await focused(preview), true)
+    await editor.getByRole('radio', { name: /^Hotbar/ }).click()
+    await railItem.focus()
+    await press('A'); await press('Right'); await press('X')
+    const barMove = editor.getByRole('region', { name: 'Slot 2 of 7' }).getByRole('button', { name: 'Move to…' })
+    assert.equal(await focused(barMove), true)
+    await press('B')
+    assert.match(await slot(), /slot 2 of 7: Weapon 1/)
     const chip = editor.getByRole('button', { name: 'Actions for Weapon wheel' })
     await chip.click()
     await page.getByRole('menuitem', { name: 'Delete…' }).click()

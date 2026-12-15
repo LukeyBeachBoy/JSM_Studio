@@ -134,6 +134,14 @@ export function gyroCurveParams(text: string, prefix = '', axis: 'x' | 'y' = 'x'
   return { curveType: speed.curve, minSens: speed.min[i], maxSens: speed.max[i], minThreshold: speed.minThreshold, maxThreshold: speed.maxThreshold, ...shape }
 }
 
+/** Keep percentages separate from fixed RWS so switching back restores the original values. */
+export function readStartingSensitivity(text: string) {
+  const relative = readVirtualSetting(text, 'GYRO_STEADYING_RELATIVE')?.toUpperCase() === 'ON'
+  const key = relative ? 'GYRO_STEADYING_PERCENT' : 'GYRO_STEADYING_FLOOR'
+  const values: Pair = readPair(text, key) ?? (relative ? [40, 40] : [0, 0])
+  return { relative, key, values }
+}
+
 /** Effective sensitivity, including shared curve shape and jitter recovery.
  * Keep both gyro charts on the same model as the mapper. `rootText` supplies
  * configuration-wide shape sharing while held settings stay in `text`. */
@@ -157,12 +165,16 @@ export function effectiveGyroCurveParams(text: string, rootText = text, axis: 'x
     }
   }
   const steadyingOn = isSteadyingOn(text)
-  const floor = readPair(text, 'GYRO_STEADYING_FLOOR') ?? [0, 0]
+  const { relative, values } = readStartingSensitivity(text)
+  const shape = readVirtualSetting(text, 'GYRO_STEADYING_CURVE')?.toUpperCase()
+  const curve = shape === 'LINEAR' || shape === 'NATURAL' ? shape : 'SMOOTH'
+  const start = values[axis === 'x' ? 0 : 1]
   return { ...params, steadying: {
     cutoff: readNumber(text, 'GYRO_CUTOFF_SPEED', 0),
     recovery: steadyingOn ? readNumber(text, 'GYRO_CUTOFF_RECOVERY', 0) : 0,
-    floor: floor[axis === 'x' ? 0 : 1],
-    enabled: steadyingOn && floor.some(value => value > 0),
+    curve,
+    floor: relative ? Math.max(0, params.minSens) * Math.min(100, Math.max(0, start)) / 100 : start,
+    enabled: steadyingOn && (relative || curve !== 'SMOOTH' || values.some(value => value > 0)),
   } }
 }
 

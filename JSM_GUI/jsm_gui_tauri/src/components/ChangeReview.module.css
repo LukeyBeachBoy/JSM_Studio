@@ -21,6 +21,8 @@
 .name small { color: var(--shift-ink, var(--text-2)); font-size: var(--fs-hint); }
 .name .trail { color: var(--text-2); }
 .values { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; font-size: var(--fs-body); }
+.fields { display: grid; gap: var(--sp-2); min-width: 0; }
+.fieldLabel { color: var(--text-2); }
 .before { color: var(--text-3); overflow-wrap: anywhere; }
 .before[data-unset] { font-style: italic; }
 .arrow { color: var(--accent); }

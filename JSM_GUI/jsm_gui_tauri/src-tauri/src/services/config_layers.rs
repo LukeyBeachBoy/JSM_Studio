@@ -24,10 +24,14 @@ pub struct Layer {
     /// or menu layer that must not be half-covered by a grip-held layer.
     #[serde(default)]
     pub suppress_holds: bool,
+    /// The layer's icon (src/components/icons/layerIcons.ts), for the
+    /// layer-switch toast. Empty for none.
+    #[serde(default)]
+    pub icon: String,
     pub overrides: BTreeMap<String, String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct PreparedLayer {
     pub id: String,
     /// Every input bound to each action. Activation belongs to the input, the
@@ -42,6 +46,9 @@ pub struct PreparedLayer {
     pub base: String,
     pub overrides: BTreeMap<String, String>,
     pub suppress_holds: bool,
+    /// Its icon and its place in the profile's list (which picks its colour).
+    pub icon: String,
+    pub slot: usize,
 }
 
 pub fn compose(app: &AppHandle, layers: &[PreparedLayer], ids: &[String]) -> Result<Option<String>, String> {
@@ -62,51 +69,83 @@ pub fn compose(app: &AppHandle, layers: &[PreparedLayer], ids: &[String]) -> Res
     Ok(Some(path.to_string_lossy().replace('\\', "/")))
 }
 
+/// Settings that belong to the layer that sets them rather than being inherited
+/// by every layer stacked above it. Trigger-scaled gyro is the case: a driving
+/// layer that puts both triggers to work must not keep slowing the gyro just
+/// because Default (or the aiming layer below) set it up. So the composed
+/// stack carries it only when its topmost layer sets it; otherwise it is OFF.
+const LAYER_SCOPED: &[(&str, &str)] = &[("GYRO_TRIGGER_SCALE", "OFF")];
+
 fn compose_content<'a>(base: &str, overrides: impl Iterator<Item = &'a BTreeMap<String, String>>) -> String {
     let mut content = format!("RESET_MAPPINGS\n{base}\n");
+    let mut top: Option<&BTreeMap<String, String>> = None;
     for assignments in overrides {
         for (key, value) in assignments {
             let separator = if key.starts_with("# @overlay ") { " " } else { " = " };
             content.push_str(&format!("{key}{separator}{value}\n"));
+        }
+        top = Some(assignments);
+    }
+    if let Some(top) = top {
+        for (key, off) in LAYER_SCOPED {
+            if !top.keys().any(|own| own.trim().eq_ignore_ascii_case(key)) {
+                content.push_str(&format!("{key} = {off}\n"));
+            }
         }
     }
     content.push_str("TELEMETRY_ENABLED = ON\nTELEMETRY_PORT = 8974\n");
     content
 }
 
-/// `# @layer-action <INPUT> = <verb> <layer id>`
+/// `# @layer-action <INPUT> = <verb> <layer id> [in <layer id>|default]`
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerAction {
     pub input: String,
     pub verb: String,
     pub layer_id: String,
+    /// Where the switch works: "" in every layer, "default" only while no layer
+    /// is on, or a layer's id only while that layer is on ("in driving": R4
+    /// turns Driving off from inside Driving and does nothing on Default).
+    pub scope: String,
+}
+
+/// The scope rides on the input in PreparedLayer's lists ("!MISC6,RSR@driving"),
+/// so layer_activation can read the input and check where it works.
+pub const SCOPE_MARK: char = '@';
+pub fn split_scope(button: &str) -> (&str, Option<&str>) {
+    match button.rsplit_once(SCOPE_MARK) { Some((input, scope)) => (input, Some(scope)), None => (button, None) }
 }
 
 pub fn parse_actions(text: &str, layers: &[Layer]) -> Vec<LayerAction> {
     let mut actions: Vec<LayerAction> = Vec::new();
-    let mut add = |input: &str, verb: &str, layer_id: &str| {
+    let mut add = |input: &str, verb: &str, layer_id: &str, scope: &str| {
         if input.is_empty() || !layers.iter().any(|layer| layer.id == layer_id) { return; }
-        let action = LayerAction { input: input.to_uppercase(), verb: verb.to_string(), layer_id: layer_id.to_string() };
+        let action = LayerAction { input: input.to_uppercase(), verb: verb.to_string(), layer_id: layer_id.to_string(), scope: scope.to_string() };
         if !actions.contains(&action) { actions.push(action); }
     };
     for line in text.lines() {
         let Some(rest) = line.trim().strip_prefix("# @layer-action ") else { continue; };
         let Some((input, tail)) = rest.split_once('=') else { continue; };
-        let mut parts = tail.split_whitespace();
-        let (Some(verb), Some(id)) = (parts.next(), parts.next()) else { continue; };
-        if parts.next().is_some() { continue; }
-        let verb = verb.to_lowercase();
-        if ["hold", "apply", "remove", "toggle"].contains(&verb.as_str()) { add(input.trim(), &verb, id); }
+        let parts: Vec<&str> = tail.split_whitespace().collect();
+        let scope = match parts.as_slice() {
+            [_, _] => "",
+            // A scope names Default or a layer this configuration has.
+            [_, _, word, scope] if word.eq_ignore_ascii_case("in") && (scope.eq_ignore_ascii_case("default") || layers.iter().any(|l| l.id == *scope)) => scope,
+            _ => continue,
+        };
+        let scope = if scope.eq_ignore_ascii_case("default") { "default" } else { scope };
+        let verb = parts[0].to_lowercase();
+        if ["hold", "apply", "remove", "toggle"].contains(&verb.as_str()) { add(input.trim(), &verb, parts[1], scope); }
     }
     // Profiles written before activation moved to the input still carry it on
     // the layer. Read both, so a profile keeps working until it is saved again.
     for layer in layers {
-        if !layer.trigger.is_empty() { add(&layer.trigger, "hold", &layer.id); }
+        if !layer.trigger.is_empty() { add(&layer.trigger, "hold", &layer.id, ""); }
         let (apply, remove) = (&layer.apply_trigger, &layer.remove_trigger);
-        if !apply.is_empty() && apply == remove { add(apply, "toggle", &layer.id); }
+        if !apply.is_empty() && apply == remove { add(apply, "toggle", &layer.id, ""); }
         else {
-            if !apply.is_empty() { add(apply, "apply", &layer.id); }
-            if !remove.is_empty() { add(remove, "remove", &layer.id); }
+            if !apply.is_empty() { add(apply, "apply", &layer.id, ""); }
+            if !remove.is_empty() { add(remove, "remove", &layer.id, ""); }
         }
     }
     actions
@@ -174,8 +213,9 @@ pub fn prepare_for_model(app: &AppHandle, source: &str, model: &str) -> Result<V
         }
         content.push_str("TELEMETRY_ENABLED = ON\nTELEMETRY_PORT = 8974\n");
         runtime::write_file_atomically(root.join(&path), content)?;
-        let inputs = |verb: &str| actions.iter().filter(|a| a.layer_id == layer.id && a.verb == verb).map(|a| a.input.clone()).collect::<Vec<_>>();
-        result.push(PreparedLayer { id: layer.id.clone(), holds: inputs("hold"), applies: inputs("apply"), removes: inputs("remove"), toggles: inputs("toggle"), profile_path: path, name: layer.name.clone(), base: base.clone(), overrides: layer.overrides, suppress_holds: layer.suppress_holds });
+        let inputs = |verb: &str| actions.iter().filter(|a| a.layer_id == layer.id && a.verb == verb)
+            .map(|a| if a.scope.is_empty() { a.input.clone() } else { format!("{}{SCOPE_MARK}{}", a.input, a.scope) }).collect::<Vec<_>>();
+        result.push(PreparedLayer { id: layer.id.clone(), holds: inputs("hold"), applies: inputs("apply"), removes: inputs("remove"), toggles: inputs("toggle"), profile_path: path, name: layer.name.clone(), base: base.clone(), overrides: layer.overrides, suppress_holds: layer.suppress_holds, icon: layer.icon, slot: index });
     }
     Ok(result)
 }
@@ -196,6 +236,25 @@ mod tests {
         let restored = compose_content("N = SPACE", [&a].into_iter());
         assert!(restored.contains("N = J"));
         assert!(!restored.contains("N = NONE"));
+    }
+    #[test]
+    fn trigger_scaled_gyro_belongs_to_the_layer_that_sets_it() {
+        let last_value = |content: &str| content.lines().filter_map(|line| line.split_once('='))
+            .filter(|(k, _)| k.trim().eq_ignore_ascii_case("GYRO_TRIGGER_SCALE")).map(|(_, v)| v.trim().to_string()).last();
+        let base = "GYRO_TRIGGER_SCALE = LEFT\nGYRO_TRIGGER_STOPS = 0:40 100:100";
+        let driving = BTreeMap::from([("ZL".into(), "X_LT".into())]);
+        let aiming = BTreeMap::from([("GYRO_TRIGGER_SCALE".into(), "RIGHT".into())]);
+        // Default sets it up; a driving layer that does not is composed with it off.
+        assert_eq!(last_value(&compose_content(base, [&driving].into_iter())).as_deref(), Some("OFF"));
+        // A layer that sets it keeps its own.
+        assert_eq!(last_value(&compose_content(base, [&aiming].into_iter())).as_deref(), Some("RIGHT"));
+        // Only the topmost layer decides: holding driving over aiming turns it off,
+        // and aiming over driving turns it back on.
+        assert_eq!(last_value(&compose_content(base, [&aiming, &driving].into_iter())).as_deref(), Some("OFF"));
+        assert_eq!(last_value(&compose_content(base, [&driving, &aiming].into_iter())).as_deref(), Some("RIGHT"));
+        // A layer may also switch it off explicitly; that is simply its own value.
+        let off = BTreeMap::from([("gyro_trigger_scale".into(), "OFF".into())]);
+        assert_eq!(last_value(&compose_content(base, [&off].into_iter())).as_deref(), Some("OFF"));
     }
     #[test]
     fn metadata_and_nested_chords() {
@@ -265,7 +324,12 @@ mod action_tests {
         assert!(parse_actions(&orphan, &parse(&orphan)).is_empty());
 
         // Neither is a verb we do not have, or a malformed line.
-        for junk in ["# @layer-action RSR = summon comms", "# @layer-action RSR = hold", "# @layer-action = hold comms"] {
+        // A switch can work in one layer only, or only on Default.
+        let scoped = format!("{LAYERS}# @layer-action !MISC6,RSR = remove map in map\n# @layer-action !MISC6,RSR = apply map in Default\n");
+        let found = parse_actions(&scoped, &parse(&scoped));
+        assert_eq!(found.iter().map(|a| (a.verb.as_str(), a.scope.as_str())).collect::<Vec<_>>(), vec![("remove", "map"), ("apply", "default")]);
+        for junk in ["# @layer-action RSR = summon comms", "# @layer-action RSR = hold", "# @layer-action = hold comms",
+            "# @layer-action RSR = toggle map in nosuchlayer", "# @layer-action RSR = toggle map at map", "# @layer-action RSR = toggle map in"] {
             let text = format!("{LAYERS}{junk}\n");
             assert!(parse_actions(&text, &parse(&text)).is_empty(), "accepted {junk}");
         }

@@ -8,6 +8,8 @@ const { assert, prepare, openGyro, top, openFineTune, openRow, openPart, valueRo
     page.setDefaultTimeout(15000)
     const errors = []; page.on('pageerror', error => errors.push(error.message))
     await prepare(page)
+    // Allow the rail's scheduled initial focus to settle before editing a row.
+    const settleGroupFocus = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     await page.addInitScript(() => {
       let content = 'RESET_MAPPINGS\nMOTION_STICK_MODE = ROTATE_ONLY\nGYRO_ON = MISC6\nGYRO_OUTPUT = MOUSE\nRIGHT_STICK_UNDEADZONE_INNER = 0.2\nRIGHT_STICK_UNPOWER = 2\nLEFT_STICK_UNDEADZONE_INNER = 0.1\nLEFT_TOUCHPAD_MODE = GRID_AND_STICK\nRIGHT_TOUCHPAD_MODE = MOUSE\nUNKNOWN_PARITY_SETTING = preserve_me\n'
       content += 'ONE_EURO_FILTER\nONE_EURO_MIN_CUTOFF = 6 # base smoothing\nONE_EURO_SPEED_COEFF = 0.3\nL,ONE_EURO_MIN_CUTOFF = 0.5 # ADS smoothing\nL,ONE_EURO_SPEED_COEFF = 0.1 # ADS response\n'
@@ -32,6 +34,7 @@ const { assert, prepare, openGyro, top, openFineTune, openRow, openPart, valueRo
     await page.goto(process.env.JSM_TEST_URL || 'http://127.0.0.1:1421')
     await openGyro(page)
     await openFineTune(page, 'speed')
+    await settleGroupFocus()
     const sourceRow = top(page).getByRole('slider', { name: 'Starting sensitivity for left/right aim', exact: true })
     const badge = sourceRow.getByRole('button', { name: 'Layout options' })
     const options = page.getByRole('dialog', { name: 'Layout options' })
@@ -72,6 +75,7 @@ const { assert, prepare, openGyro, top, openFineTune, openRow, openPart, valueRo
     await page.reload()
     await openGyro(page)
     await openFineTune(page, 'speed')
+    await settleGroupFocus()
     assert.equal(await badge.count(), 0)
     assert.equal(await valueText(sourceRow), '2×')
     assert.equal(await selected(), 'Off')
@@ -145,6 +149,7 @@ const { assert, prepare, openGyro, top, openFineTune, openRow, openPart, valueRo
         await page.reload()
         await openGyro(page)
         await openFineTune(page, 'speed')
+    await settleGroupFocus()
         assert.equal(await steadying.getAttribute('aria-checked'), 'false')
       }
       for (const [width, height] of [[1440, 900], [900, 600]]) {
@@ -219,6 +224,7 @@ const { assert, prepare, openGyro, top, openFineTune, openRow, openPart, valueRo
     await page.reload()
     await openGyro(page)
     await openFineTune(page, 'speed')
+    await settleGroupFocus()
     const toggle = () => top(page).getByRole('switch', { name: /Separate vertical sensitivity/ })
     const startingToggle = () => top(page).getByRole('switch', { name: /Separate vertical starting sensitivity/ })
     const pair = title => top(page).getByRole('group', { name: title, exact: true })
@@ -246,6 +252,23 @@ const { assert, prepare, openGyro, top, openFineTune, openRow, openPart, valueRo
     await typeValue(pair('Real-world sensitivity (RWS)').getByRole('slider').nth(1), 4)
     await startingToggle().click()
     assert.equal(await valueText(pair('Real-world sensitivity (RWS)').getByRole('slider').nth(1)), '4×')
+    await top(page).getByRole('radiogroup', { name: 'Recovery curve' }).getByText('Natural', { exact: true }).click()
+    await top(page).getByRole('switch', { name: /Use percentage of base/ }).click()
+    const pct = top(page).getByRole('slider', { name: 'Starting percentage', exact: true })
+    await typeValue(pct, 45)
+    await save(page, /GYRO_STEADYING_PERCENT = 45/)
+    await top(page).locator('button[data-group="steadiness"]').click()
+    await openRow(page, 'Advanced')
+    await top(page).getByRole('switch', { name: /Smooth vertical aim only/ }).click()
+    await save(page, /GYRO_SMOOTH_VERTICAL_ONLY = ON/)
+    await page.reload()
+    await openGyro(page)
+    await openFineTune(page, 'speed')
+    await settleGroupFocus()
+    assert.equal(await valueText(pct), '45%')
+    assert.equal(await top(page).getByRole('radiogroup', { name: 'Recovery curve' }).locator('[data-current]').innerText(), 'Natural')
+    await top(page).getByRole('switch', { name: /Use percentage of base/ }).click()
+    assert.equal(await valueText(top(page).getByRole('slider', { name: 'Starting sensitivity', exact: true })), '2.4×')
     assert.deepEqual(errors, [])
     console.log('PASS: both Sensitivity graphs update for horizontal/vertical floor, cutoff, recovery and motion. Scoped saves, inactive-band editing, Filters relocation and responsive layouts pass.')
   } finally { await browser.close() }

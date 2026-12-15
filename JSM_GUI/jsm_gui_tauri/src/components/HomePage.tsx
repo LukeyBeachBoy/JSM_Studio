@@ -5,6 +5,8 @@ import { ButtonGlyph } from './glyphs/ButtonGlyph'
 import { type StudioTab } from '../shell/pages'
 import { PAD_EVENT, type PadEventDetail } from '../nav/useControllerNavigation'
 import { associationFor, exeFileName } from '../hooks/useAppIcon'
+import { ArtworkSheet } from './library/ArtworkSheet'
+import { artworkPosition, artworkTarget, useCustomArtwork, type ArtworkTarget } from './library/customArtwork'
 import { fallbackCover } from '../hooks/useGameArt'
 import { utilityArtwork } from './library/utilityArtwork'
 import { useGameGroups, type GameGroup } from './library/useGameGroups'
@@ -83,12 +85,15 @@ function GameCover({ group, caption, onOpen, onApply, busy }: {
 }) {
   const { name, steamAppId, exePath } = group
   const many = group.profiles.length > 1
-  const art = useSteamArt({ steamAppId, exePath }, ['capsule', 'header']).url ?? utilityArtwork(name)
+  const custom = useCustomArtwork(group.key)
+  const steam = useSteamArt({ steamAppId, exePath }, ['capsule', 'header']).url ?? utilityArtwork(name)
+  const art = custom?.image ?? steam
+  const backgroundImage = useMemo(() => art ? `url(${art})` : fallbackCover(name), [art, name])
   return (
     <div className={styles.coverGroup}>
       <button type="button" className={styles.cover} onClick={onOpen} aria-haspopup={many ? 'dialog' : undefined} aria-keyshortcuts={busy ? undefined : 'X'}
         data-hints={many ? 'A:Choose configuration;X:Apply;Y:Switch game' : 'A:Edit;X:Apply;Y:Switch game'}
-        data-caption={`${name} · ${caption}`} style={{ backgroundImage: art ? `url(${art})` : fallbackCover(name) }} data-art={art ? 'steam' : 'flat'}>
+        data-caption={`${name} · ${caption}`} style={{ backgroundImage, backgroundPosition: custom ? artworkPosition(custom) : undefined }} data-art={custom ? 'custom' : art ? 'steam' : 'flat'}>
         {!art && exePath && <span className={styles.coverIcon} aria-hidden="true"><AppIconImage exePath={exePath} size={24} alt="" fallback={null} /></span>}
         <span className={styles.coverText}>
           <b className={styles.coverName}>{name}</b>
@@ -134,14 +139,19 @@ export function HomePage(props: HomePageProps) {
   const name = props.configName ?? 'No configuration'
   const game = associationFor(library.rules, props.configName)
   const steamAppId = readGameMeta(props.configText ?? '')?.steamAppId
-  const hero = useSteamArt({ steamAppId, exePath: game?.exePath }, ['hero', 'header']).url ?? utilityArtwork(name)
+  const [editingArt, setEditingArt] = useState<ArtworkTarget | null>(null)
+  const target = artworkTarget(name, groups)
+  const custom = useCustomArtwork(props.configName ? target.key : '')
+  const steamHero = useSteamArt({ steamAppId, exePath: game?.exePath }, ['hero', 'header']).url ?? utilityArtwork(name)
+  const hero = custom?.image ?? steamHero
+  const heroImage = useMemo(() => hero ? `url(${hero})` : fallbackCover(name), [hero, name])
   // X tests and Y switches game from anywhere on Home (console v2, 01), unless
   // the focused element claims the button itself.
   const { onTest, onSwitch, testReason } = props
   useEffect(() => {
     const onPad = (event: Event) => {
       const { button } = (event as CustomEvent<PadEventDetail>).detail
-      if (event.defaultPrevented || choosingGroup) return
+      if (event.defaultPrevented || choosingGroup || editingArt) return
       if (button === 'X') {
         event.preventDefault()
         const apply = (event.target as HTMLElement)?.closest?.(`.${styles.coverGroup}`)?.querySelector<HTMLButtonElement>('[data-game-apply]')
@@ -152,7 +162,7 @@ export function HomePage(props: HomePageProps) {
     }
     document.addEventListener(PAD_EVENT, onPad)
     return () => document.removeEventListener(PAD_EVENT, onPad)
-  }, [onTest, onSwitch, testReason, choosingGroup])
+  }, [onTest, onSwitch, testReason, choosingGroup, editingArt])
 
   // Home opens with its primary action focused, in every input mode, so the
   // first A or Enter acts (UX review, B5): Edit layout, or New for a game on
@@ -191,8 +201,12 @@ export function HomePage(props: HomePageProps) {
   return (
     <div ref={root} className={styles.home}>
       <section className={styles.main} aria-labelledby="home-config-title" data-nav-region="config">
-        <div className={styles.hero} style={{ backgroundImage: hero ? `url(${hero})` : fallbackCover(name) }} data-art={hero ? 'steam' : 'flat'}>
+        <div className={styles.hero} style={{ backgroundImage: heroImage, backgroundPosition: custom ? artworkPosition(custom) : undefined }} data-art={custom ? 'custom' : hero ? 'steam' : 'flat'}>
           <span className={styles.heroShade} aria-hidden="true" />
+          {hasConfig && <button className={styles.artButton} type="button" data-nav-entry-skip="" aria-haspopup="dialog" data-hints="A:Change artwork;B:Back"
+            data-caption="Change the artwork on Home and in the Library" onClick={() => setEditingArt(target)}>
+            <Icon name="appearance" size={18} />Artwork
+          </button>}
           <div className={styles.heroText}>
             <div className={styles.heroMeta}>
               {props.applied || props.liveVersionDiffers
@@ -262,6 +276,7 @@ export function HomePage(props: HomePageProps) {
         </div>
       </section>
 
+      {editingArt && <ArtworkSheet target={editingArt} onClose={() => setEditingArt(null)} />}
       {baseOpen && props.configName && <BasePickerSheet open onClose={() => setBaseOpen(false)} name={name}
         current={props.currentBase} builtin={library.builtinBases}
         userBases={library.graph.bases.filter(base => base !== name && base !== BUILTIN_CHORD_NAME)}

@@ -1,7 +1,7 @@
 import { selectedControllerSample } from '../../../utils/controllerSelection'
 import { useEffect, useRef, useState } from 'react'
 import { desktopBridge } from '../../../platform/desktopBridge'
-import { getPressedControllerCommandSet } from '../../../utils/controllerStatus'
+import { holdInputSupport } from './inputGroups'
 import type { TelemetryDevice } from '../../../hooks/useTelemetry'
 import { deliberatePresses } from '../../../nav/usePressToFind'
 
@@ -20,15 +20,13 @@ export function usePressedInput(active: boolean, onPress: (input: string) => voi
   const [listening, setListening] = useState(false)
   useEffect(() => {
     if (!active) return
+    const support = holdInputSupport()
     let previous: Set<string> | null = null
     setListening(true)
     const stop = desktopBridge.onTelemetrySample(payload => {
       const device = selectedControllerSample(payload as { devices?: TelemetryDevice[] } | null)?.devices?.[0]
+      setSupported(support(device))
       if (!device) return
-      if (typeof device.supportedButtons === 'number' && device.supportedButtons > 0) {
-        const all = getPressedControllerCommandSet({ ...device, status: { ...device.status, buttons: device.supportedButtons } } as TelemetryDevice)
-        setSupported(current => current && current.size === all.size ? current : all)
-      }
       // Only real presses: a thumb resting on a pad or stick, or a hand on the
       // grip sensors, is not "pressing" anything (those are picked from the list).
       const pressed = deliberatePresses(device)

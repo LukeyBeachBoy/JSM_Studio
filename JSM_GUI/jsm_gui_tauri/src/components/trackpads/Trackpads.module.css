@@ -19,9 +19,48 @@
 .part span { font-size: var(--fs-hint); }
 .part[data-current='true'] { background: var(--surface-row-hover); }
 .feelColumns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
-@media (max-width: 1279px) { .feelColumns { grid-template-columns: minmax(0, 1fr); } }
+
 .feelColumn { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4); border-radius: var(--r-card, 16px); background: rgba(255, 255, 255, .03); }
+.clickMeter { width: 100%; display: grid; gap: var(--sp-1); font-variant-numeric: tabular-nums; color: var(--text-1); }
+.clickMeter progress { width: 100%; accent-color: var(--telemetry); }
+.clickMeter[data-clicked='true'] { color: var(--accent); }
+.clickMeter[data-clicked='true'] progress { accent-color: var(--accent); }
+
+.touchModes { container: pad-modes / inline-size; }
+.touchModes [role='radio'] { display: grid; grid-template-columns: min(32%, 112px) 1fr; align-items: center; padding-right: var(--sp-6); }
+.touchModes [role='radio'] > span:first-child { aspect-ratio: 2; }
+@container pad-modes (width < 590px) {
+  .touchModes [role='radiogroup'] { grid-template-columns: minmax(0, 1fr); }
+}
+@container pad-feel (width < 1080px) {
+  .feelColumns { grid-template-columns: minmax(0, 1fr); }
+}
+@container pad-feel (710px <= width < 1080px) {
+  .feelColumn { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: stretch; }
+  .feelColumn > :is(b, span, small) { grid-column: 1 / -1; }
+}
 .feelColumn > span { color: var(--text-2); font-size: var(--fs-hint); }
 .feelNote { color: var(--text-3); font-size: var(--fs-hint); }
 
 .zoneExplanation { margin: 0; color: var(--text-2); font-size: var(--fs-hint); line-height: var(--lh-hint); }
+
+.peaks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-1) var(--sp-2);
+  width: 100%;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-hint);
+}
+.peaks dd { margin: 0; color: var(--text-1); text-align: right; font-variant-numeric: tabular-nums; }
+
+.thresholds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  font-size: var(--fs-hint);
+  font-variant-numeric: tabular-nums;
+}
+.thresholds span::before { content: ''; display: inline-block; width: 1em; margin-right: var(--sp-1); vertical-align: middle; border-top: 2px solid var(--accent); }
+.thresholds [data-damping]::before { border-top: 2px dashed var(--text-2); }

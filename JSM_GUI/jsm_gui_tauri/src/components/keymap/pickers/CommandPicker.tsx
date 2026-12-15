@@ -13,7 +13,7 @@ import styles from './Pickers.module.css'
 // Command · any JoyShockMapper command, typed on the on-screen keyboard
 // (console v2, PickerFamily). Command | Raw binding, a monospace field, the
 // config keys that match what is being typed as chips, and a keyboard of its
-// own laid out for commands: capitals, digits, = _ . and ". Menu is Done; a
+// own laid out for commands: capitals, digits, = _ . and ". Enter is Done; a
 // real keyboard types here too.
 
 type Kind = 'command' | 'raw'
@@ -77,16 +77,15 @@ export function CommandPicker(props: ActionPickerProps & { onSearch?: () => void
 
   const rows = symbols ? SYMBOLS : LETTERS
   const keyName = (key: string) => KEY_NAMES[key] ?? (lower ? key.toLowerCase() : key)
-  const hintFor = (label: string) => `A:${label};X:${t('pickers.backspace', 'Backspace')};Y:${t('pickers.space', 'Space')};MENU:${t('pickers.done', 'Done')};B:${t('common.cancel', 'Cancel')}`
+  const hintFor = (label: string) => `A:${label};X:${t('pickers.backspace', 'Backspace')};Y:${t('pickers.space', 'Space')};B:${t('common.cancel', 'Cancel')}`
 
   return (
     <PickerPage kind="command" onClose={onClose} backLabel={t('common.cancel', 'Cancel')} input={command.physicalInput} eyebrow={words.eyebrow}
       title={t('pickers.commandTitle', 'Command')} where={words.where(t('pickers.commandTitle', 'Command'))}
-      hints={[{ button: 'LT/RT', label: `${t('pickers.shift', 'Shift')} · ${t('pickers.symbols', 'Symbols')}` }, { button: 'MENU', label: t('pickers.done', 'Done') }]}
+      hints={[{ button: 'LT/RT', label: `${t('pickers.shift', 'Shift')} · ${t('pickers.symbols', 'Symbols')}` }]}
       onPad={button => {
         if (button === 'X') { backspace(); return true }
         if (button === 'Y') { space(); return true }
-        if (button === 'MENU') { done(); return true }
         return false
       }}>
       <div onKeyDownCapture={onKeyDown} className={styles.commandLayout}
@@ -110,9 +109,10 @@ export function CommandPicker(props: ActionPickerProps & { onSearch?: () => void
             ))}
           </div>
           <span className={styles.commandHint} aria-live="polite">{focusedKey
-            ? t('pickers.commandKeyHint', '{{key}} · A types it, Menu when done', { key: keyName(focusedKey) })
-            : t('pickers.commandHint', 'A types the key · Menu when done · a real keyboard types here too')}</span>
+            ? t('pickers.commandKeyHint', '{{key}} · A types it', { key: keyName(focusedKey) })
+            : t('pickers.commandHint', 'A types the key · Enter confirms a typed command')}</span>
           <span className={styles.triggerNote}>
+            <button type="button" className="console-btn console-btn--primary" onClick={done} data-hints="A:Done;B:Cancel">{t('pickers.done', 'Done')}</button>
             <span><ButtonGlyph button="LT" size={20} family={glyphFamily} />{lower ? t('pickers.capitals', 'Capitals') : t('pickers.shift', 'Shift')}</span>
             <span><ButtonGlyph button="RT" size={20} family={glyphFamily} />{symbols ? t('pickers.letters', 'Letters') : t('pickers.symbols', 'Symbols')}</span>
           </span>

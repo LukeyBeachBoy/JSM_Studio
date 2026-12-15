@@ -90,16 +90,22 @@ export function TrackpadsPage(props: TrackpadsPageProps) {
   const [drawing, setDrawing] = useState(false)
   useEffect(() => desktopBridge.onMouseAreaPicked(() => setDrawing(false)), [])
   useEffect(() => { if (!drawing) return; const id = window.setTimeout(() => setDrawing(false), 120000); return () => window.clearTimeout(id) }, [drawing])
-  useEffect(() => { setFineTune(null) }, [side])
+  const pendingMousePad = useRef<PadConfig['side'] | null>(null)
+  useEffect(() => {
+    setFineTune(pendingMousePad.current === side ? 'smoothing' : null)
+    pendingMousePad.current = null
+  }, [side])
   const request = useFineTuneRequestVersion()
   useEffect(() => {
     const taken = takeFineTuneRequest('touchpad')
     if (!taken) return
     if (taken.group === 'mouse') {
-      // Trackpad feel (Home): the first pad set to Mouse, at Glide.
+      // Trackpad feel (Home): the first pad set to Mouse, at Smoothing.
       const mousePad = pads.find(item => padCardOf(readText, item.side) === 'MOUSE')
-      if (mousePad && mousePad.side !== 'single') setInputSide('touchpad', mousePad.side)
-      setFineTune('glide')
+      if (mousePad && mousePad.side !== 'single' && mousePad.side !== side) {
+        pendingMousePad.current = mousePad.side
+        setInputSide('touchpad', mousePad.side)
+      } else setFineTune('smoothing')
     } else setFineTune(taken.group ?? 'speed')
   }, [request]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -241,7 +247,7 @@ export function TrackpadsPage(props: TrackpadsPageProps) {
           {card === 'ZONES' && <p className={styles.zoneExplanation}>Zones belong to this trackpad and fire its bindings when touched or clicked. Their overlay mirrors the pad. Reusable menus opened by buttons live on the Virtual menus page.</p>}
           {rows}
           {!props.modeShift && <ModeShiftRow count={shifts.length} onOpen={() => setHolding(true)} />}
-          <OpenRow label="Fine-tune" hint={card === 'ZONES' ? 'Zone shape, touch stick, orientation, haptics and bindings' : card === 'MOUSE_AREA' ? 'Mouse area and pad fit, click, orientation, haptics and bindings' : card === 'MOUSE' ? 'Sensitivity, trackball, click, orientation, haptics and bindings' : 'Touch stick, orientation, haptics and bindings'}
+          <OpenRow label="Fine-tune" hint={card === 'ZONES' ? 'Zone shape, touch stick, click, orientation, haptics and bindings' : card === 'MOUSE_AREA' ? 'Mouse area and pad fit, click, orientation, haptics and bindings' : card === 'MOUSE' ? 'Sensitivity, smoothing, momentum, click, orientation, haptics and bindings' : 'Touch stick, click, orientation, haptics and bindings'}
             value="Open" hints={`A:Open;${stepHints}`} data={{ 'data-trackpad-fine-tune': side }} onOpen={() => setFineTune(card === 'MOUSE' ? 'speed' : card === 'MOUSE_AREA' ? 'area' : card === 'TOUCH_STICK' ? 'zones:stick' : 'zones')} />
         </div>
       </div>
@@ -253,7 +259,7 @@ export function TrackpadsPage(props: TrackpadsPageProps) {
           ...(pad.click ? [{ id: 'click', label: 'Click', hint: 'Pressing the pad in', value: props.describe(pad.click.command).binding || 'Unbound', onSelect: () => setFineTune('more') }] : []),
           { id: 'directions', label: 'Touch-stick directions', hint: 'Up, down, left, right and ring, shared by every touch stick', onSelect: () => setDirections(true) },
           ...(pad.other?.length ? [{ id: 'other', label: 'Other controller types', hint: `${pad.other.length} bindings for inputs this pad doesn’t have`, onSelect: () => setOthers(true) }] : []),
-          { id: 'fine-tune', label: 'Fine-tune', hint: 'Sensitivity, trackball, zones, click, orientation, haptics and bindings', onSelect: () => setFineTune(card === 'MOUSE' ? 'speed' : 'zones') },
+          { id: 'fine-tune', label: 'Fine-tune', hint: 'Sensitivity, smoothing, momentum, zones, click, orientation, haptics and bindings', onSelect: () => setFineTune(card === 'MOUSE' ? 'speed' : 'zones') },
         ]} />
       <WhileHoldingPage open={holding} onClose={() => setHolding(false)} trail={['Trackpads', name]}>{props.renderModeshifts(pad.modeshiftTarget)}</WhileHoldingPage>
       <SubPage open={directions} onClose={() => setDirections(false)} trail={['Trackpads', name]} title="Touch-stick directions" backLabel="Back to Trackpads">

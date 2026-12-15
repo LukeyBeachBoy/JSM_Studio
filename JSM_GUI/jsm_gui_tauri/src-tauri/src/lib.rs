@@ -61,6 +61,7 @@ pub fn run() {
             let state = app.state::<AppState>().inner().clone();
             runtime::ensure_required_files(&app.handle()).map_err(std::io::Error::other)?;
             services::slots::initialize(app.handle()).map_err(std::io::Error::other)?;
+            services::layer_toast::initialize(app.handle());
             telemetry::start(app.handle().clone(), state.clone());
             // Whether Studio is in front, from Windows rather than the
             // window's focus events (services/foreground.rs).
@@ -248,6 +249,9 @@ pub fn run() {
             commands::save_slots,
             commands::activate_slot,
             commands::slot_toast_ready,
+            commands::layer_toast_ready,
+            commands::get_layer_toast_settings,
+            commands::save_layer_toast_settings,
             commands::assign_slot,
             commands::read_config_file,
             commands::start_input_debug_hook,
@@ -265,6 +269,9 @@ pub fn run() {
             services::bases::list_builtin_bases,
             services::steam_library::list_recent_steam_games,
             services::steam_library::steam_game_art,
+            services::game_artwork::load_game_artwork,
+            services::game_artwork::pick_game_artwork,
+            services::game_artwork::save_game_artwork,
             services::steam_library::steam_app_for_exe,
             services::steam_library::list_running_games,
             commands::get_autostart_enabled,

@@ -233,13 +233,7 @@ export function TitleBar(props: TitleBarProps) {
         <Icon name="save" size={18} /><span className="titlebar__save-label">Save</span> <kbd>Ctrl+S</kbd>
       </button>}
 
-      {props.variant !== 'studio' && <>
-        {props.variant === 'editing' && <StatusChip state={props.state} onPress={props.onStatePress} editingName={props.editingName} />}
-        <button type="button" className="menu-chip" aria-label="Options: review changes, undo, save" onClick={props.onOpenConfigMenu}
-          data-hints="A:Options;B:Back" data-caption="Options · review changes, undo, save, test and more · tap Menu (M) for options · hold to save and make live">
-          <Icon name="more" size={20} />
-        </button>
-      </>}
+      <ConfigurationActions state={props.state} onPress={props.onStatePress} editingName={props.editingName} onMenu={props.onOpenConfigMenu} />
 
       </div>
       {props.variant === 'editing' && props.tabs}
@@ -248,9 +242,22 @@ export function TitleBar(props: TitleBarProps) {
   )
 }
 
-/** The header's one status chip (console v2, V3): the title bar draws it, and
- *  so does every full-screen sub-page's header (ui/SubPage via ShellContext). */
-export function StatusChip({ state, onPress, editingName }: { state: StateButton; onPress: () => void; editingName: string | null }) {
+type ConfigurationActionProps = { state: StateButton; onPress: () => void; editingName: string | null; onMenu: () => void }
+
+export function ConfigurationActions({ onMenu, ...props }: ConfigurationActionProps) {
+  const { state } = props
+  return <span className="configuration-actions">
+    {state.kind !== 'testing' &&
+      <button type="button" className="menu-chip menu-chip--glyph" aria-label="Options: review changes, undo, save (Menu button or M)"
+        aria-haspopup="dialog" onClick={onMenu} title="Tap Menu or M to review, save or discard changes" data-hints="A:Options;B:Back"
+        data-caption="Configuration options · Review changes, undo, save or discard">
+        <ButtonGlyph button="MENU" size={24} /><span>Tap for options</span>
+      </button>}
+    <StatusChip {...props} />
+  </span>
+}
+
+function StatusChip({ state, onPress, editingName }: Omit<ConfigurationActionProps, 'onMenu'>) {
   const name = editingName ?? 'This configuration'
   const showsKeys = useShowsKeys()
   switch (state.kind) {
@@ -261,12 +268,15 @@ export function StatusChip({ state, onPress, editingName }: { state: StateButton
         data-caption={`Testing ${name} · B (Esc), the banner's Stop testing, or holding View + Menu stops it`}><span className="state-button__dot" aria-hidden="true" />{showsKeys ? 'Testing · Esc to stop' : STATUS_TEXT.testing}</button>
     case 'changes':
       // Tap Menu (M) for options; hold to save and make live from anywhere.
-      return <button type="button" className="state-button" data-tone="accent" data-state="unsaved" onClick={onPress} data-hints="A:Save and make live;MENU:Options · hold to save and make live;B:Back"
-        data-caption={`Unsaved · ${state.count} ${state.count === 1 ? 'change' : 'changes'} to ${name}. Tap Menu (M) for options; hold to save and make live (Ctrl+Shift+A)`}>
-        <span className="state-button__dot" aria-hidden="true" />{STATUS_TEXT.unsaved}<span className="state-button__sep" aria-hidden="true">·</span>Make live</button>
+      return <button type="button" className="state-button" data-tone="accent" data-state="unsaved" aria-label={`Unsaved changes to ${name}. Hold Menu or M to save and make live`} onClick={onPress} data-hints="A:Save and make live;MENU:Options · hold to save and make live;B:Back"
+        data-caption={`Unsaved · ${state.count} ${state.count === 1 ? 'change' : 'changes'} to ${name}. Tap Menu or M for options. Hold to save and make live.`}>
+        <span className="state-button__action"><span>{STATUS_TEXT.unsaved}</span>Hold to save &amp; make live</span>
+        <ButtonGlyph button="MENU" className="state-button__glyph" size={24} /></button>
     case 'apply':
-      return <button type="button" className="state-button" data-tone="control" data-state="paused" onClick={onPress} data-hints="A:Make live;B:Back"
-        data-caption={`Paused while you edit · ${state.name || name} is saved but not live. A makes it live (Ctrl+Shift+A)`}><span className="state-button__dot" aria-hidden="true" />{STATUS_TEXT.paused}</button>
+      return <button type="button" className="state-button" data-tone="control" data-state="paused" aria-label={`${name} is saved. Hold Menu or M to make live`} onClick={onPress} data-hints="A:Make live;B:Back"
+        data-caption={`Paused while you edit · ${state.name || name} is saved but not live. A makes it live (Ctrl+Shift+A)`}>
+        <span className="state-button__action"><span>Saved</span>Hold to make live</span>
+        <ButtonGlyph button="MENU" className="state-button__glyph" size={24} /></button>
     case 'applied':
       // Stays focusable; A says so rather than doing nothing silently.
       return <button type="button" className="state-button" data-tone="applied" data-state="live" onClick={onPress} data-hints="A:Live;B:Back"

@@ -44,7 +44,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await page.waitForTimeout(800);
 
     await makeDirty();
-    assert.match(await chipText(), /^Unsaved\u00b7(M)?Holdtosave&makelive$/);
+    assert.match(await chipText(), /^UnsavedHoldtosave&makelive(M)?$/);
     assert.equal(await chip.locator('.state-button__glyph, .hint-key').count(), 1);
     const shot = async width => {
       await page.setViewportSize({ width, height: 900 });

@@ -49,7 +49,7 @@ import { getVirtualControllerLogicalOutput, type VirtualControllerType } from '.
 import { describeCommandOutput, explainCommandOutput } from '../../utils/bindingDescription'
 import { readVirtualMenus } from '../../utils/virtualMenus'
 import { LayerUsageContext } from '../LayerBar'
-import { actionsOnInput, sameLayerAction, type LayerAction } from '../../utils/layers'
+import { actionsOnInput, actionWorksIn, sameLayerAction, type LayerAction } from '../../utils/layers'
 import type { ActivationRef, BindingApi } from './binding/model'
 
 type ButtonBindingsCardProps = {
@@ -265,7 +265,7 @@ export const ButtonBindingsCard = memo(function ButtonBindingsCard({
   const menuItem = Boolean(onBindingIconChange)
   // The LED while held and the layer actions are the input's own (TODO-54,
   // TODO-55): a shifted card and a menu item chord and annotate nothing.
-  const { actions: layerActions, onSetActions, layers, text: menuText } = useContext(LayerUsageContext)
+  const { actions: layerActions, onSetActions, layers, text: menuText, selected: editingLayer } = useContext(LayerUsageContext)
   const menus = useMemo(() => readVirtualMenus(menuText).menus, [menuText])
   const ownsExtras = !menuItem && !isShifted
   const heldLed = useMemo(
@@ -276,9 +276,16 @@ export const ButtonBindingsCard = memo(function ButtonBindingsCard({
     () => (ownsExtras && onSetActions ? actionsOnInput(layerActions, button.command) : undefined),
     [ownsExtras, onSetActions, layerActions, button.command]
   )
+  // The sheet lists the switches that work in the layer being edited (every
+  // layer, or this one only); edits still rewrite the input's whole list, so a
+  // switch that only works elsewhere is kept, not lost.
+  const shownLayerActions = useMemo(
+    () => myLayerActions?.filter(action => actionWorksIn(action, editingLayer?.id)),
+    [myLayerActions, editingLayer?.id]
+  )
   const commands = useMemo(
-    () => parseRowsToCommands(rows, button.command, { specialKey, stickShiftAssignments: stickShiftEntries, heldLed, layerActions: myLayerActions }),
-    [button.command, rows, specialKey, stickShiftEntries, heldLed, myLayerActions]
+    () => parseRowsToCommands(rows, button.command, { specialKey, stickShiftAssignments: stickShiftEntries, heldLed, layerActions: shownLayerActions }),
+    [button.command, rows, specialKey, stickShiftEntries, heldLed, shownLayerActions]
   )
   const rowCapturing = rows.some(row => isCapturing(button.command, row.slot, row.id)) || commands.some(command => isCapturingValue(captureKeyFor(command))) || isCapturingValue(`${domCommand ?? button.command}:new`)
   const buttonHasTrackball = commands.some(command => command.outputValue.toUpperCase().includes('TRACK'))
@@ -347,7 +354,7 @@ export const ButtonBindingsCard = memo(function ButtonBindingsCard({
   // input takes that one's place.
   const setLayerAction = (from: LayerAction | null, to: LayerAction | null) => {
     if (!onSetActions || !myLayerActions) return
-    const rest = myLayerActions.filter(action => !(from && sameLayerAction(action, from)) && !(to && action.layerId === to.layerId && action.input === to.input))
+    const rest = myLayerActions.filter(action => !(from && sameLayerAction(action, from)) && !(to && action.layerId === to.layerId && action.input === to.input && action.scope === to.scope))
     onSetActions(button.command, to ? [...rest, to] : rest)
   }
 

@@ -5,6 +5,7 @@ import type { BindingCommand, BindingCommandPatch, BindingCommandPreset, Binding
 import type { ActionPickerProps } from '../ActionPicker'
 import type { SendKind } from '../pickers/KindPicker'
 import type { ControllerVisualFamily } from '../../../utils/controllerStatus'
+import { activatorReleased } from '../../../utils/layers'
 import type { InputModeshiftsProps } from '../InputModeshifts'
 import type { ButtonDefinition } from '../../../keymap/schema'
 import { parseMenuCommand } from '../../../utils/menuCommands'
@@ -58,7 +59,7 @@ export function activationOf(command: BindingCommand): ActivationRef | null {
   if (command.triggerKind === 'chord') return null
   if (command.triggerKind === 'stickShift' || command.source.kind === 'special' || command.source.kind === 'heldLed') return { kind: 'regular' }
   // A mode switch happens on press (or on let go, "!X"), whatever it does to the mode.
-  if (command.source.kind === 'layerAction') return { kind: command.source.action.input.startsWith('!') ? 'release' : 'regular' }
+  if (command.source.kind === 'layerAction') return { kind: activatorReleased(command.source.action.input) ? 'release' : 'regular' }
   if (command.triggerKind === 'simultaneous' || command.triggerKind === 'diagonal') return { kind: command.triggerKind, with: command.conditionInput ?? '' }
   return { kind: command.triggerKind as Activation }
 }

@@ -91,7 +91,7 @@ export function TriggersPage(props: TriggersPageProps) {
     caption: value === 'GAMEPAD' ? `Analog · sends as ${gamepad ? gamepadTarget(mode) : side} pad trigger` : TRIGGER_MODE_NAMES[value].caption,
     art: <TriggerCardArt mode={value === 'GAMEPAD' ? 'X_LT' : value} side={side} />,
   }))
-  const changed = isSet(readText, 'TRIGGER_THRESHOLD', 'TRIGGER_HYSTERESIS', 'TRIGGER_SKIP_DELAY', 'ADAPTIVE_TRIGGER', 'LEFT_TRIGGER_EFFECT', 'RIGHT_TRIGGER_EFFECT', 'LEFT_TRIGGER_OFFSET', 'LEFT_TRIGGER_RANGE', 'RIGHT_TRIGGER_OFFSET', 'RIGHT_TRIGGER_RANGE')
+  const changed = isSet(readText, 'TRIGGER_THRESHOLD', 'TRIGGER_HYSTERESIS', 'TRIGGER_SKIP_DELAY', 'ADAPTIVE_TRIGGER', 'LEFT_TRIGGER_EFFECT', 'RIGHT_TRIGGER_EFFECT', 'LEFT_TRIGGER_OFFSET', 'LEFT_TRIGGER_RANGE', 'RIGHT_TRIGGER_OFFSET', 'RIGHT_TRIGGER_RANGE', 'LEFT_TRIGGER_ANTIDEADZONE', 'RIGHT_TRIGGER_ANTIDEADZONE')
   const shift: ModeshiftTarget = {
     id: `trigger-${side}`, title: name, settings: triggerModeshiftSettings(side),
     buttons: buttons[side].map(button => ({ command: button.command, label: button.command.endsWith('F') ? 'Full press' : 'Half press', definition: button })),

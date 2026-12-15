@@ -4,13 +4,15 @@ import { controllerDisplayName } from './controllerStatus'
 
 export type ConfigChangeKind = 'entry' | 'layer' | 'property' | 'order' | 'menu' | 'controller'
 export type ConfigChange = {
-  id: string; key: string; before?: string; after?: string; layerId?: string; layerName?: string; kind: ConfigChangeKind; property?: 'name' | 'suppressHolds'
+  id: string; key: string; before?: string; after?: string; layerId?: string; layerName?: string; kind: ConfigChangeKind; property?: 'name' | 'suppressHolds' | 'icon'
   /** A virtual menu change: which menu, and which part of it ("name", "slot:2", "opened"…). */
   menuId?: string; menuName?: string; menuField?: string
   /** A menu slot's binding, before and after, for the reader to describe. */
   binding?: { before?: string; after?: string }
   /** A "# @controller" variant line: which controller model it is only for. */
   model?: string
+  /** A display name edited alongside this binding in the same scope. */
+  displayNameChange?: ConfigChange
 }
 
 const controllerRow = /^\s*#\s*@controller\s+(type-\d+(?:-edge)?(?:-device-[a-f0-9]{16})?)\s+(.+)$/
@@ -18,15 +20,18 @@ const controllerPad = /^\s*#\s*@controller-pad\s+(type-\d+(?:-edge)?(?:-device-[
 const menusLine = /^\s*VIRTUAL_MENUS\s*=/i
 
 /** "DualSense", "DualSense Edge": what a "# @controller type-5" line is for. */
-export const controllerModelLabel = (model: string) => {
+export const controllerModelLabel = (model: string, showDeviceId = true) => {
   const type = Number(model.match(/type-(\d+)/)?.[1])
-  return controllerDisplayName(Number.isFinite(type) ? type : undefined) + (model.split('-device-')[0].endsWith('-edge') ? ' Edge' : '') + (model.includes('-device-') ? ` · ${model.slice(-6).toUpperCase()}` : '')
+  return controllerDisplayName(Number.isFinite(type) ? type : undefined) + (model.split('-device-')[0].endsWith('-edge') ? ' Edge' : '') + (showDeviceId && model.includes('-device-') ? ` · ${model.slice(-6).toUpperCase()}` : '')
 }
 
 /** A line's identity inside a variant: the key it assigns, or the mode it defines. */
 function lineIdentity(line: string): string {
   const layer = line.match(/^\s*#\s*@layer\s+(.+)$/)
   if (layer) { try { return `@layer:${JSON.parse(layer[1]).id}` } catch { return line.trim() } }
+  // A shared switch this controller drops belongs with that input's switches.
+  const dropped = line.match(/^\s*#\s*@layer-action-removed\s+([^=]+?)\s*=/i)
+  if (dropped) return `# @layer-action ${dropped[1].trim().toUpperCase()}`
   const annotation = line.match(/^\s*#\s*@(label|icon|overlay|layer-action|gyro-curve)\s+([^=]+?)\s*(?:=|\s|$)/i)
   if (annotation) return `# @${annotation[1].toLowerCase()} ${annotation[2].trim().toUpperCase()}`
   const assignment = !line.trim().startsWith('#') && line.match(/^([^=]+?)\s*=/)
@@ -61,7 +66,9 @@ function controllerRecords(text: string) {
     const key = lineIdentity(row[2])
     const id = `${row[1]}|${key}`
     const previous = result.get(id)
-    result.set(id, { model: row[1], key, value: row[2].trim(), lines: [...(previous?.lines ?? []), raw] })
+    // An input can have several switches: keep them all, not only the last.
+    const value = key.startsWith('# @layer-action ') && previous ? `${previous.value}\n${row[2].trim()}` : row[2].trim()
+    result.set(id, { model: row[1], key, value, lines: [...(previous?.lines ?? []), raw] })
   }
   return result
 }
@@ -75,7 +82,7 @@ function menuCatalog(text: string): VirtualMenu[] | null {
 
 const TYPE_WORD: Record<string, string> = { RADIAL: 'Wheel', TOUCH: 'Grid', HOTBAR: 'Hotbar' }
 const SOURCE_WORD: Record<string, string> = { RIGHT: 'Right pad', LEFT: 'Left pad', RSTICK: 'Right stick', LSTICK: 'Left stick', DPAD: 'D-pad', ABXY: 'Face buttons' }
-const describeLook = (menu: VirtualMenu) => `${menu.placement.size} px · names ${menu.placement.labelFontSize ?? 18} px · keys ${menu.placement.outputFontSize ?? menu.placement.fontSize} px${[menu.placement.showLabels ? '' : 'no names', menu.placement.showKeys ? '' : 'no keys', menu.placement.showIcons ? '' : 'no icons'].filter(Boolean).map(part => ` · ${part}`).join('')}`
+const describeLook = (menu: VirtualMenu) => `${menu.placement.size} px${menu.placement.iconSize === undefined ? '' : ` · icons ${menu.placement.iconSize} px`} · names ${menu.placement.labelFontSize ?? 18} px · keys ${menu.placement.outputFontSize ?? menu.placement.fontSize} px${[menu.placement.showLabels ? '' : 'no names', menu.placement.showKeys ? '' : 'no keys', menu.placement.showIcons ? '' : 'no icons'].filter(Boolean).map(part => ` · ${part}`).join('')}`
 const describePosition = (menu: VirtualMenu) => `${Math.round(menu.placement.x * 100)}% across, ${Math.round(menu.placement.y * 100)}% down · ${({ touch: 'shows when opened', navigate: 'shows while moving', ring: 'shows on a slice', never: 'hidden' } as Record<string, string>)[menu.placement.reveal] ?? menu.placement.reveal}`
 const describeOpeners = (menu: VirtualMenu) => menu.attachments.length ? menu.attachments.map(attachment => `${SOURCE_WORD[attachment.source] ?? attachment.source}${attachment.activation === 'ALWAYS' ? ' · always ready' : attachment.activation === 'COMMAND' ? '' : ` · ${attachment.activation === 'HOLD' ? 'hold' : 'toggle'} ${attachment.input.replace(/^!/, '')}${attachment.input.startsWith('!') ? ' (let go)' : ''}`}`).join('; ') : 'Nothing opens it'
 const slotLabel = (menu: VirtualMenu, index: number) => menu.actions[index]?.label || `Slice ${index + 1}`
@@ -126,7 +133,7 @@ export function configChanges(from: string, to: string): ConfigChange[] {
     if (!before || !after) changes.push({ id: JSON.stringify([id, 'layer']), key: 'Layer', kind: 'layer', layerId: id, layerName: layer.name, before: before?.name, after: after?.name })
     else {
       diff(new Map(Object.entries(before.overrides)), new Map(Object.entries(after.overrides)), after)
-      for (const property of ['name', 'suppressHolds'] as const) if (before[property] !== after[property]) changes.push({ id: JSON.stringify([id, property]), key: property === 'name' ? 'Mode name' : 'Pause holds while it’s on', before: String(before[property] ?? false), after: String(after[property] ?? false), layerId: id, layerName: after.name, kind: 'property', property })
+      for (const property of ['name', 'suppressHolds', 'icon'] as const) if (before[property] !== after[property]) changes.push({ id: JSON.stringify([id, property]), key: property === 'name' ? 'Mode name' : property === 'icon' ? 'Layer icon' : 'Pause holds while it’s on', before: property === 'icon' ? before.icon ?? '' : String(before[property] ?? false), after: property === 'icon' ? after.icon ?? '' : String(after[property] ?? false), layerId: id, layerName: after.name, kind: 'property', property })
     }
   }
   // The order modes are listed in is their colour and their place on the
@@ -155,6 +162,10 @@ export function changeSourceLine(text: string, change: ConfigChange): number | u
 
 /** Restore this setting from the saved baseline while keeping unrelated edits. */
 export function revertConfigChange(current: string, baseline: string, change: ConfigChange): string {
+  if (change.displayNameChange) {
+    const { displayNameChange, ...binding } = change
+    return revertConfigChange(revertConfigChange(current, baseline, binding), baseline, displayNameChange)
+  }
   if (change.kind === 'order') {
     const layers = readLayers(current), saved = readLayers(baseline)
     const ordered = [...saved.flatMap(layer => layers.filter(l => l.id === layer.id)), ...layers.filter(layer => !saved.some(s => s.id === layer.id))]
@@ -227,7 +238,20 @@ export function revertConfigChange(current: string, baseline: string, change: Co
   return kept.join('\n')
 }
 
-export const countChanges = (from: string, to: string) => configChanges(from, to).length
+export function reviewChanges(from: string, to: string): ConfigChange[] {
+  const changes = configChanges(from, to)
+  const entryId = (change: ConfigChange, key: string) => JSON.stringify([change.kind, change.model, change.layerId, key])
+  const entries = new Map(changes.filter(change => change.kind === 'entry' || change.kind === 'controller')
+    .map(change => [entryId(change, change.key), change]))
+  const prefix = '# @label '
+  return changes.flatMap(change => {
+    if (change.key.startsWith(prefix) && entries.has(entryId(change, change.key.slice(prefix.length)))) return []
+    const displayNameChange = entries.get(entryId(change, prefix + change.key))
+    return [displayNameChange ? { ...change, displayNameChange } : change]
+  })
+}
+
+export const countChanges = (from: string, to: string) => reviewChanges(from, to).length
 
 /** A short name for what a change touched ("Vehicles mode", "Weapon wheel menu"),
  *  for the Configuration menu's Undo and Redo. */

@@ -826,7 +826,12 @@ impl TouchFilter {
 }
 fn filtered_pad<'a>(pad:std::borrow::Cow<'a,Value>,filter:&mut TouchFilter,now:f64,smoothing:f64,steadying:f64)->std::borrow::Cow<'a,Value> {
     let Some([x,y])=filter.update(touch_point(&pad),now,smoothing,steadying) else {return pad};
-    let mut pad=pad.into_owned();pad["x"]=Value::from(x);pad["y"]=Value::from(y);
+    // Scale around the home row after filtering so sideways steadying still
+    // follows the physical swipe direction.
+    const VERTICAL_GAIN:f64=1.25;
+    let mut pad=pad.into_owned();
+    pad["x"]=Value::from(x);
+    pad["y"]=Value::from((y*VERTICAL_GAIN).clamp(-1.0,1.0));
     std::borrow::Cow::Owned(pad)
 }
 fn touch_point(p:&Value)->Option<[f64;2]> {
@@ -1036,14 +1041,15 @@ mod input_tests {
                     let mut d=device(0);d["type"]=json!(24);d["status"][other]["touched"]=json!(false);
                     step(&mut e,&d,true,false);
                     let mut column=None;
-                    for y in [-0.6,0.0,0.6] {
+                    for (y,row) in [(-0.55,0),(-0.22,1),(0.0,2),(0.22,3),(0.55,4)] {
                         let (s,c)=(applied.unwrap_or(0.0)-angle).to_radians().sin_cos();
                         d["status"][name]=json!({"x":0.1*c-y*s,"y":0.1*s+y*c,"touched":true});
                         if let Some(applied)=applied {d["status"][name]["rotation"]=json!(applied);}
                         step(&mut e,&d,true,false);
                         let point=if index==0 {e.frame.left_touch} else {e.frame.right_touch}.unwrap();
-                        assert!((point[0]-0.1).abs()<1e-9 && (point[1]-y).abs()<1e-9,"cursor follows a vertical swipe");
+                        assert!((point[0]-0.1).abs()<1e-9 && (point[1]-y*1.25).abs()<1e-9,"cursor follows the amplified vertical swipe");
                         let cell=if index==0 {e.frame.left} else {e.frame.right}.unwrap();
+                        assert_eq!(cell/12,row,"shortened thumb travel reaches each row");
                         assert_eq!(*column.get_or_insert(cell%12),cell%12,"selection stays in the cursor's column");
                         d["status"]["buttons"]=json!(1u64<<if index==0 {29} else {28});
                         assert_eq!(step(&mut e,&d,true,false),vec![e.frame.rows[cell/12][cell%12].clone()]);
@@ -1085,7 +1091,7 @@ mod input_tests {
                 step(&mut e,&d,true,false);
                 let point=if index==0 {e.frame.left_touch} else {e.frame.right_touch}.unwrap();
                 assert!((point[0]-fixed_x).abs()<1e-9,"vertical edge swipe cannot pull sideways");
-                assert!((point[1]-y.min(1.0)).abs()<1e-9);
+                assert!((point[1]-(y*1.25).min(1.0)).abs()<1e-9);
                 let cell=if index==0 {e.frame.left} else {e.frame.right}.unwrap();
                 assert_eq!(cell%12,if index==0 {10} else {1});
             }
@@ -1127,9 +1133,8 @@ mod input_tests {
                     let mut points=Vec::new();
                     for tick in 0..=200 {
                         let t=tick as f64/200.0;
-                        // The segment stays inside the unit circle, so every
-                        // rotation fits without encountering edge saturation.
-                        let raw=[-0.4+0.8*t,-0.75+1.5*t];
+                        // Stay inside the keyboard edges after rotation and vertical gain.
+                        let raw=[-0.4+0.8*t,-0.65+1.3*t];
                         d["status"][format!("{name}Raw")]=json!({"x":raw[0],"y":raw[1]});
                         // Deliberately curved processed coordinates prove the
                         // cursor uses the original stream throughout a swipe.

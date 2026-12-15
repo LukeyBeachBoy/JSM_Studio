@@ -21,6 +21,8 @@ import { Sheet } from './ui/Sheet'
 import { ConfigurationDialog } from './ConfigurationDialog'
 import { useGameGroups } from './library/useGameGroups'
 import { GameConfigurationSheet } from './library/GameConfigurationSheet'
+import { ArtworkSheet } from './library/ArtworkSheet'
+import { artworkTarget, type ArtworkTarget } from './library/customArtwork'
 import { LibraryCover } from './library/LibraryCover'
 import { MoreSheet, BasePickerSheet, type MoreItem } from './library/LibrarySheets'
 import styles from './library/Library.module.css'
@@ -92,6 +94,7 @@ export function ProfileManager(props: ProfileManagerProps) {
     desktopBridge.getConfigDirectory().then(path => { if (active) setConfigDirectory(path) }).catch(error => showToast(String(error), 'error'))
     return () => { active = false }
   }, [])
+  const [editingArt, setEditingArt] = useState<ArtworkTarget | null>(null)
   const [moreFor, setMoreFor] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [baseFor, setBaseFor] = useState<string | null>(null)
@@ -211,6 +214,8 @@ export function ProfileManager(props: ProfileManagerProps) {
     const rule = ruleFor(name)
     const isBase = graph.isBase(name)
     return [
+      ...(view === 'games' ? [{ key: 'artwork', icon: 'appearance' as const, label: 'Game artwork', note: 'Home and Library',
+        run: () => { setMoreFor(null); setEditingArt(artworkTarget(name, groups)) } }] : []),
       { key: 'duplicate', icon: 'copy', label: 'Duplicate', note: 'A copy, opened to edit', run: () => void duplicate(name) },
       { key: 'rename', icon: 'details', label: 'Rename', run: () => rename(name) },
       ...(!rule && groups.length && (!isBase || facts?.game) ? [{
@@ -245,6 +250,13 @@ export function ProfileManager(props: ProfileManagerProps) {
       const { button } = (event as CustomEvent<PadEventDetail>).detail
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, .sheet-layer, .modal-overlay')) return
+      const key = target?.closest<HTMLElement>('[data-game-group]')?.dataset.gameGroup
+      const group = key && groups.find(item => item.key === key)
+      if (button === 'Y' && group && group.profiles.length > 1) {
+        event.preventDefault()
+        setEditingArt(group)
+        return
+      }
       const name = target?.closest<HTMLElement>('[data-profile]')?.dataset.profile ?? (target?.closest('[data-library-detail]') ? current ?? undefined : undefined)
       if (!name) return
       if (button === 'X' && view === 'games') { event.preventDefault(); makeLive(name) }
@@ -344,10 +356,10 @@ export function ProfileManager(props: ProfileManagerProps) {
               const member = chosen ? current : group.profiles.find(profile => liveState(profile)) ?? group.profiles[0]
               const many = group.profiles.length > 1
               return <div key={group.key} role="listitem" data-game-group={group.key} data-profile={many ? undefined : member} data-editing={member === currentProfileName ? 'true' : undefined}>
-                <LibraryCover name={group.name} sub={`${group.profiles.length} ${many ? 'configurations' : 'configuration'}`}
+                <LibraryCover artworkKey={group.key} name={group.name} sub={`${group.profiles.length} ${many ? 'configurations' : 'configuration'}`}
                   live={group.profiles.includes(appliedProfileName ?? '') ? liveState(appliedProfileName!) : null}
                   steamAppId={group.steamAppId} exePath={group.exePath} compact current={Boolean(chosen)}
-                hints={many ? 'A:Choose configuration;B:Home' : liveState(member) === 'live' ? 'A:Edit;Y:More;B:Home' : 'A:Edit;X:Make live;Y:More;B:Home'}
+                hints={many ? 'A:Choose configuration;Y:Artwork;B:Home' : liveState(member) === 'live' ? 'A:Edit;Y:More;B:Home' : 'A:Edit;X:Make live;Y:More;B:Home'}
                   onFocus={() => setSelected(member)} onClick={event => {
                     setSelected(member)
                     if (many) setGroupPicker(group.key)
@@ -362,7 +374,7 @@ export function ProfileManager(props: ProfileManagerProps) {
           <h2 className={styles.sectionTitle}>Standalone configurations</h2>
           <div className={styles.gameGrid} role="list" aria-label="Standalone configurations">
             {unlinked.map(profile => <div key={profile} role="listitem" data-profile={profile} data-editing={profile === currentProfileName ? 'true' : undefined}>
-              <LibraryCover name={profile} sub={coverSub(profile)} live={liveState(profile)} compact current={profile === current}
+              <LibraryCover artworkKey={`profile:${profile}`} name={profile} sub={coverSub(profile)} live={liveState(profile)} compact current={profile === current}
                 desktop={profile === desktopName} hints="A:Edit;X:Make live;Y:More;B:Home"
                 onFocus={() => setSelected(profile)} onClick={event => { setSelected(profile); if (event.detail === 0) edit(profile) }}
                 onDoubleClick={() => edit(profile)} />
@@ -444,6 +456,9 @@ export function ProfileManager(props: ProfileManagerProps) {
               data-reason={live === 'live' ? 'It’s live now' : isCalibrating ? 'Calibrating' : undefined} onClick={() => { if (live !== 'live') makeLive(name) }}>
               <ButtonGlyph button="X" size={26} family={family} pad />{live === 'older' ? 'Make this version live' : live === 'live' ? 'Live now' : 'Make live'}
               {live === 'older' && <small>The live copy is from before your last save.</small>}
+            </button>
+            <button type="button" className={styles.act} aria-haspopup="dialog" data-hints="A:Change artwork;B:Home" onClick={() => setEditingArt(artworkTarget(name, groups))}>
+              <Icon name="appearance" size={24} />Game artwork
             </button>
             <button type="button" className={styles.act} data-hints="A:More;B:Home" onClick={() => { setConfirmDelete(false); setMoreFor(name) }}>
               <ButtonGlyph button="Y" size={26} family={family} pad />Duplicate, rename, file…
@@ -594,6 +609,7 @@ export function ProfileManager(props: ProfileManagerProps) {
         <p className={styles.hint}>Steam Controller (2026) · Shows the saved Windows Sign-in bindings. Touch and grip sensors are not needed. This reference is available in JSM Evolved; it does not overlay the Windows sign-in screen.</p>
         <button type="button" className={styles.act} data-sign-in-guide-back="" data-autofocus="" data-hints="A:Back to library;B:Back" onClick={() => setSignInGuideOpen(false)}>Back to library</button>
       </SubPage>
+      {editingArt && <ArtworkSheet target={editingArt} onClose={() => setEditingArt(null)} />}
       {moreName && (
         <MoreSheet open onClose={() => setMoreFor(null)} eyebrow={`Library · ${view === 'games' ? 'Games' : 'Bases'}`} title={moreName} file={`${moreName}.txt`}
           items={moreItems(moreName)} confirming={confirmDelete} onWhere={setSubWhere}

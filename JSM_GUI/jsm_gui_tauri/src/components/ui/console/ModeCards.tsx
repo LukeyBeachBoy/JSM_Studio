@@ -39,7 +39,7 @@ type ModeCardsProps = {
   more?: { label: string; caption?: ReactNode; count?: number; onOpen: () => void; current?: boolean }
   /** Cards per row (6 on Sticks, 4 on Triggers). */
   columns?: number
-  variant?: 'picture' | 'compare'
+  variant?: 'picture' | 'compare' | 'icon'
   /** Hint for A on a card, given the card's label: "Use Moving". */
   useLabel?: (card: ModeCard) => string
   className?: string
@@ -74,7 +74,7 @@ export function ModeCards({ setting, label, note, options, value, onChange, more
                 {option.caption && <span className={styles.caption}>{option.caption}</span>}
                 {current && variant === 'compare' && <span className={styles.currentTag}>Current</span>}
               </span>
-              {current && variant === 'picture' && <span className={styles.currentDot} aria-hidden="true" />}
+              {current && variant !== 'compare' && <span className={styles.currentDot} aria-hidden="true" />}
             </button>
           )
         })}

@@ -1,7 +1,7 @@
 //! Button-edge tracking for persistent and held configuration layers.
 use std::collections::HashSet;
 use serde_json::Value;
-use super::{config_layers::PreparedLayer, global_chords::layer_pressed};
+use super::{config_layers::{split_scope, PreparedLayer}, global_chords::layer_pressed};
 
 #[derive(Default)]
 pub struct LayerActivation {
@@ -30,12 +30,21 @@ impl LayerActivation {
         let controllers: Vec<_> = devices.iter().enumerate().map(|(index, device)| {
             (device.get("handle").map(Value::to_string).unwrap_or_else(|| format!("index-{index}")), device)
         }).collect();
+        // Which layers were on before this sample: a scoped switch ("in
+        // driving", "in default") is read against them, so one press of R4 can't
+        // turn Driving on from Default and then off again from inside Driving.
+        let on_before: Vec<String> = self.latched.iter().map(|(id, _)| id.clone()).chain(self.held_order.iter().cloned()).collect();
+        let in_scope = |button: &str| match split_scope(button).1 {
+            None => true,
+            Some("default") => on_before.is_empty(),
+            Some(layer) => on_before.iter().any(|id| id == layer),
+        };
         let mut down = HashSet::new();
         for layer in layers {
             for button in layer.holds.iter().chain(&layer.applies).chain(&layer.removes).chain(&layer.toggles) {
                 if button.is_empty() { continue; }
                 for (owner, device) in &controllers {
-                    if layer_pressed(device, button, &layer.base) { down.insert((owner.clone(), button.clone())); }
+                    if layer_pressed(device, split_scope(button).0, &layer.base) { down.insert((owner.clone(), button.clone())); }
                 }
             }
         }
@@ -63,7 +72,7 @@ impl LayerActivation {
             // two can differ -- "L4 and START to enter, START alone to leave" --
             // because each is only read in the state it belongs to.
             let on: Vec<String> = self.latched.iter().map(|(id, _)| id.clone()).collect();
-            let any_rising = |buttons: &Vec<String>| buttons.iter().find_map(|button| rising(button));
+            let any_rising = |buttons: &Vec<String>| buttons.iter().filter(|button| in_scope(button)).find_map(|button| rising(button));
             for layer in layers {
                 let latched_now = on.contains(&layer.id);
                 // Toggle is one input meaning "the other thing": it applies while
@@ -127,7 +136,7 @@ mod tests {
         if button.is_empty() { Vec::new() } else { vec![button.to_string()] }
     }
     fn layer(id: &str, hold: &str, apply: &str, remove: &str) -> PreparedLayer {
-        PreparedLayer { id: id.into(), holds: one(hold), applies: one(apply), removes: one(remove), toggles: Vec::new(), profile_path: id.into(), name: id.into(), base: String::new(), overrides: Default::default(), suppress_holds: false }
+        PreparedLayer { id: id.into(), holds: one(hold), applies: one(apply), removes: one(remove), toggles: Vec::new(), profile_path: id.into(), name: id.into(), base: String::new(), overrides: Default::default(), suppress_holds: false, ..Default::default() }
     }
 
     // Layers design 15e: "Tactical map suppresses holds while active, so L4
@@ -146,6 +155,27 @@ mod tests {
         assert_eq!(run(&mut state, &layers, 0), vec!["map"]);
         assert_eq!(run(&mut state, &layers, RSR), Vec::<String>::new(), "removing the map");
         assert_eq!(run(&mut state, &layers, LSL), vec!["vehicles"], "holds work again once it is off");
+    }
+    // Per-layer switches: R4 turns Driving on only from Default, and off only
+    // from inside Driving -- each press is read against the layers on before it.
+    #[test]
+    fn a_scoped_switch_works_only_in_its_layer() {
+        let mut driving = layer("driving", "", "RSR@default", "RSR@driving");
+        driving.toggles = Vec::new();
+        let mut map = layer("map", "", "RSL", "");
+        map.removes = one("RSL@map");
+        let layers = [driving, map];
+        let mut state = LayerActivation::default();
+        run(&mut state, &layers, 0);
+        assert_eq!(run(&mut state, &layers, RSR), vec!["driving"], "on from Default");
+        assert_eq!(run(&mut state, &layers, 0), vec!["driving"], "one press does not also turn it off");
+        assert_eq!(run(&mut state, &layers, RSR), Vec::<String>::new(), "off from inside Driving");
+        run(&mut state, &layers, 0);
+        assert_eq!(run(&mut state, &layers, RSL), vec!["map"]);
+        run(&mut state, &layers, 0);
+        assert_eq!(run(&mut state, &layers, RSR), vec!["map"], "not Default any more: the Default-only switch does nothing");
+        run(&mut state, &layers, 0);
+        assert_eq!(run(&mut state, &layers, RSL), Vec::<String>::new(), "the map's own switch works inside it");
     }
     fn device(handle: u32, bits: u64) -> Value { json!({"handle":handle,"status":{"buttons":bits}}) }
     fn run(state: &mut LayerActivation, layers: &[PreparedLayer], bits: u64) -> Vec<String> {
@@ -284,7 +314,7 @@ mod toggle_tests {
             id: id.into(), holds: Vec::new(), applies: super::tests::one(apply),
             removes: super::tests::one(remove), toggles: Vec::new(),
             profile_path: id.into(), name: id.into(),
-            base: String::new(), overrides: Default::default(), suppress_holds: false,
+            base: String::new(), overrides: Default::default(), suppress_holds: false, ..Default::default()
         }
     }
     fn device(bits: u64) -> Value { json!({"handle":1,"status":{"buttons":bits}}) }

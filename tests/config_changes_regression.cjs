@@ -10,11 +10,23 @@ function load(file) {
  mod.require=name=>name.startsWith('.')?load(path.resolve(path.dirname(file),name+'.ts')):require(name);
  mod._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,file); return mod.exports;
 }
-const {configChanges,countChanges,revertConfigChange}=load('JSM_GUI/jsm_gui_tauri/src/utils/configChanges.ts');
+const {configChanges,countChanges,revertConfigChange,reviewChanges}=load('JSM_GUI/jsm_gui_tauri/src/utils/configChanges.ts');
 const {readLayers,writeLayers,layerEntries,readLayerActions}=load('JSM_GUI/jsm_gui_tauri/src/utils/layers.ts');
 const baseline=writeLayers('RESET_MAPPINGS\nN = SPACE\nW = TAB\n# @label N = Jump\nRSR,N = ENTER\n',[{id:'vehicles',name:'Vehicles',overrides:{N:'E',RIGHT_TOUCHPAD_SENS:'2'}}]);
 const edited=writeLayers(baseline.replace('N = SPACE','N = F').replace('W = TAB','W = ESC').replace('Jump','Interact').replace('RSR,N = ENTER','RSR,N = LALT'),[{id:'vehicles',name:'Driving',overrides:{N:'Q',RIGHT_TOUCHPAD_SENS:'3'}}]);
-assert.equal(countChanges(baseline,edited),7);
+assert.equal(countChanges(baseline,edited),6);
+{
+  const saved = 'HOME = X_GUIDE\n';
+  const device = '# @controller type-24-device-000000000020c0e2 ';
+  const edited = saved + device + 'HOME = F7\n' + device + '# @label HOME = First person\n# @controller type-24 # @label HOME = Guide\n';
+  const rows = reviewChanges(saved, edited);
+  assert.equal(rows.length, 2, 'group only changes in the same scope');
+  const guide = rows.find(row => row.key === 'HOME');
+  assert.equal(guide.displayNameChange.key, '# @label HOME');
+  const reverted = revertConfigChange(edited, saved, guide);
+  assert.equal(reviewChanges(saved, reverted)[0].model, 'type-24');
+  assert.doesNotMatch(reverted, /F7|First person/);
+}
 let changes=configChanges(baseline,edited);
 const reverted=revertConfigChange(edited,baseline,changes.find(c=>c.key==='N'&&!c.layerId));
 assert.equal(layerEntries(reverted).N,'SPACE');assert.equal(layerEntries(reverted).W,'ESC');assert.equal(layerEntries(reverted)['RSR,N'],'LALT');
@@ -49,5 +61,16 @@ assert.equal(layerEntries(revertConfigChange(duplicates,'N = E\nW = TAB',configC
   let undone=edited;for(const c of all) undone=revertConfigChange(undone,base,c);
   assert.equal(countChanges(base,undone),0,'every kind reverts');
   assert.match(describeChange(base,edited),/more$/);
+}
+{
+  // A controller dropping a shared layer switch and adding its own is one change
+  // to that input's switches, not a raw marker line of its own.
+  const shared='RSR = LMOUSE'+String.fromCharCode(10)+'# @layer-action !MISC6,RSR = toggle drive';
+  const edited=shared+String.fromCharCode(10)+'# @controller type-24 # @layer-action-removed !MISC6,RSR = toggle drive'+String.fromCharCode(10)+'# @controller type-24 # @layer-action !MISC6,RSR = remove drive';
+  const found=configChanges(shared,edited);
+  assert.equal(found.length,1);
+  assert.equal(found[0].key,'# @layer-action !MISC6,RSR');
+  assert.match(found[0].after,/layer-action-removed[^]*remove drive/);
+  assert.equal(configChanges(shared,revertConfigChange(edited,shared,found[0])).length,0,'Revert takes back the drop and the replacement together');
 }
 console.log('PASS: menu, mode order and controller layout changes read by name and revert; selective reverts isolate bindings, modeshifts, labels, layer settings and names; layer lifecycle restores actions; order and whitespace ignored');

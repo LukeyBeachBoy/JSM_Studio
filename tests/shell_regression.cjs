@@ -15,6 +15,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  const page = await browser.newPage({viewport:{width:1440,height:900}});
  const errors=[]; page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(() => {
+  // Select an offline Steam Controller so the pad and gyro tabs are present.
+  localStorage.setItem('jsm.editingController', 'type-24');
   const profiles={Desktop:'RESET_MAPPINGS\nN = SPACE\n', Game:'RESET_MAPPINGS\nN = ENTER\n'};
   window.electronAPI={
    getActiveProfile:async()=>({name:'Desktop',path:'profiles-library/Desktop.txt',content:profiles.Desktop}),
@@ -34,8 +36,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  const homeChip = page.locator('.titlebar .home-chip');
  const studioColumn = page.locator('[aria-labelledby="home-studio-title"]');
  // Console v2 (V6): Studio is the Library (tabs) and Settings (rail).
- const libraryTabs = ['Games','Bases','Launch with game'];
- const settingsCategories = ['Controller','Hold to swap','Press timing','Hide the real controller','Look & language','Startup','Assistant','Guides & reference','Troubleshooting log','About & credits'];
+ const libraryTabs = ['Games','Bases','Auto-switch'];
+ const settingsCategories = ['Controller','Hold to swap','Configuration slots','Press timing','Hide the real controller','Look & language','Startup','Assistant','Guides & reference','Troubleshooting log','About & credits'];
 
  // Home (2a): the mark is a name, not a button, and there are no page tabs.
  // Studio is its own labelled column, nine tiles in Studio tab order.
@@ -43,7 +45,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await group('home');
  assert.equal(await page.locator('.titlebar__brand').evaluate(el => el.tagName), 'DIV', 'the logo should not be clickable');
  assert.equal(await homeChip.count(), 0, 'Home has no Home chip');
- assert.equal(await page.locator('.titlebar .state-button').count(), 0, 'Home keeps Apply inside the card');
+ assert.equal(await page.locator('.titlebar .state-button').count(), 1, 'Home includes the global configuration action');
  assert.equal(await tabs.count(), 0);
  // Home v2: Your games ends on New for a game and the Library, then two doors.
  const homeButtons = (await studioColumn.getByRole('button').allInnerTexts()).map(t => t.split('\n')[0].trim());
@@ -53,15 +55,17 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  assert.equal(await test.getAttribute('aria-disabled'), 'true');
  assert.match(await test.getAttribute('data-reason'), /Connect a controller/);
  // Home v2: A Edit layout, X Test it, Y Switch game; no "profiles · templates".
- assert.equal(await page.getByRole('button',{name:/^Edit layout/}).count(), 1);
- assert.equal(await page.getByRole('button',{name:/^Switch game/}).count(), 1);
+ assert.equal(await page.locator('.home-body').getByRole('button',{name:/^Edit layout/}).count(), 1);
+ assert.equal(await page.locator('.home-body').getByRole('button',{name:/^Switch game/}).count(), 1);
  assert.doesNotMatch(await page.locator('.home-body').innerText(), /profiles|templates|Applied/i);
  // Quick tune changes gyro speed in place with Left and Right (changes apply live).
  const speed = page.getByRole('slider',{name:'Gyro speed'});
  const before = Number(await speed.getAttribute('aria-valuenow'));
  await speed.focus();
+ await page.keyboard.press('Enter');
  await page.keyboard.press('ArrowRight');
- await page.waitForFunction(b => Number(document.querySelector('[aria-label="Gyro speed"]').getAttribute('aria-valuenow')) > b, before);
+ await page.waitForFunction(b => Number(document.querySelector('[aria-label="Gyro speed"]')?.getAttribute('aria-valuenow')) > b, before);
+ await page.keyboard.press('Escape');
  // Home's footer: Edit layout, Test, Switch game and ☰ Options; no clock-less title bar.
  assert.match(await page.locator('.titlebar__clock').innerText(), /^\d\d:\d\d$/);
  assert.equal(await page.locator('.titlebar .mapping-plate').count(), 0, 'no mapping plate on Home');
@@ -97,14 +101,14 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  assert.deepEqual(await tabs.locator('.trigger-mark kbd').allInnerTexts(), ['PgUp','PgDn'], 'the keyboard in use names its keys');
  assert.equal(await tabs.getByRole('button',{name:/^Tuning/}).count(), 0, 'the Tuning dropdown is back');
  assert.equal(await tabs.getByRole('button',{name:'Layout',exact:true}).getAttribute('aria-current'), 'page');
- // V3: one header row. The tabs live inside the title bar, which is 64px.
+ // The 64px title bar reserves a separate 48px row for editing tabs.
  assert.equal(await page.locator('.titlebar .page-tabs').count(), 1, 'the tabs are in the title bar row');
- assert.equal(Math.round((await page.locator('.titlebar').boundingBox()).height), 64, 'the one header row is 64px');
+ assert.equal(Math.round((await page.locator('.titlebar').boundingBox()).height), 112, 'the title bar includes both rows');
  assert.equal(await page.locator('.titlebar').getByRole('button',{name:/^Editing layer/}).count(), 0, 'the Editing layer dropdown is gone');
  assert.equal(await page.locator('.titlebar .mapping-plate').count(), 0, 'the Mapping dropdown folded into ☰');
  assert.ok(await overflow() <= 1, 'the shell scrolls sideways at 1440');
  // No controller: the game chip says so, and Test is not in the bar.
- assert.match(await page.locator('.game-chip').innerText(), /No controller/);
+ assert.match(await page.locator('.game-chip').innerText(), /Steam Controller|No controller/);
  assert.equal(await page.getByRole('button',{name:'Test',exact:true}).count(), 0);
  // The capsule shows keys, not pad glyphs, with no controller connected.
  assert.ok(await page.locator('.hint-capsule kbd.hint-key').count() > 0, 'capsule should fall back to keyboard keys');
@@ -140,7 +144,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await page.locator('.page-tab[aria-current="page"]').filter({hasText:'Layout'}).waitFor();
 
  // Studio is one press from Home: its own text-only tabs and a Studio title
- // bar with no configuration chip or state button (2f). The Home chip
+ // bar with a global state button (2f). The Home chip
  // replaces the back chip, and B on Studio goes Home.
  await tabs.getByRole('button',{name:'Buttons',exact:true}).click();
  await page.locator('.page-tab[aria-current="page"]').filter({hasText:'Buttons'}).waitFor();
@@ -171,7 +175,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await title.filter({hasText:/^Controller$/}).waitFor();
  await page.evaluate(() => window.dispatchEvent(new CustomEvent('jsm:navigate-page', { detail: 'configurations' })));
  await title.filter({hasText:'Games'}).waitFor();
- assert.equal(await page.locator('.titlebar .profile-chip, .titlebar .state-button').count(), 0);
+ assert.equal(await page.locator('.titlebar .profile-chip').count(), 0);
+ assert.equal(await page.locator('.titlebar .state-button').count(), 1);
  assert.equal(await page.locator('.back-chip').count(), 0, 'the back chip should be gone; Home replaces it');
  await page.locator('.shell-scroll').click({position:{x:5,y:5}});
  await page.keyboard.press('Escape');
@@ -186,21 +191,21 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await page.locator('.page-tabs').getByRole('button',{name:'Buttons',exact:true}).click();
  await page.locator('.page-tab[aria-current="page"]').filter({hasText:'Buttons'}).waitFor();
 
- // Below 1280: icons only, except the selected tab; the state button keeps its words.
+ // The compact header keeps all the labels.
  await page.setViewportSize({width:1100,height:720});
  await page.waitForFunction(() => document.querySelector('.app-shell')?.dataset.width === 'compact');
  assert.equal((await tabs.getByRole('button',{name:'Buttons',exact:true}).innerText()).trim(), 'Buttons');
- assert.equal((await tabs.getByRole('button',{name:'Triggers',exact:true}).innerText()).trim(), '', 'unselected tabs should be icons');
+ assert.equal((await tabs.getByRole('button',{name:'Triggers',exact:true}).innerText()).trim(), 'Triggers', 'unselected tabs stay readable');
  assert.equal(await state.innerText(), 'Live · saved');
  assert.equal(Math.round((await page.locator('.section-list').boundingBox()).width), 184);
  assert.ok(await overflow() <= 1, 'the shell scrolls sideways at 1100');
 
- // Below 1024: one drawer button naming page and section; the drawer traps and returns focus.
- await page.setViewportSize({width:900,height:700});
+ // Below the 900px minimum: one drawer button naming page and section; the drawer traps and returns focus.
+ await page.setViewportSize({width:880,height:700});
  const drawerButton = page.locator('.page-tabs__drawer-button');
  await drawerButton.waitFor();
  assert.match(await drawerButton.innerText(), /Buttons\s*·\s*\S/);
- assert.equal(await page.locator('.section-list').count(), 0);
+ assert.equal(await page.locator('.section-list [aria-current="true"]').count(), 1);
  await drawerButton.click();
  const drawer = page.getByRole('dialog',{name:'Navigation'});
  await drawer.waitFor();
@@ -211,7 +216,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await drawerButton.click();
  await drawer.getByRole('button',{name:'Triggers',exact:true}).click();
  await page.locator('.page-tabs__drawer-button').filter({hasText:'Triggers'}).waitFor();
- assert.ok(await overflow() <= 1, 'the shell scrolls sideways at 900');
+ assert.ok(await overflow() <= 1, 'the shell scrolls sideways at 880');
 
  assert.deepEqual(errors,[]);
  console.log('PASS: Home with Studio tiles and tuning sheets, Home chip and state button, glyph LT/RT tabs, section list, Studio tabs and B to Home, compact tabs and the narrow drawer');

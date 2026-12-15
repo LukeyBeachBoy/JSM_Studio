@@ -67,7 +67,34 @@ int main() {
     auto *scheme = new JSMVariable<ControllerScheme>(ControllerScheme::NONE);
     SettingsManager::add(SettingID::VIRTUAL_CONTROLLER, scheme);
     scheme->setFilter([](ControllerScheme,ControllerScheme next){ ProfileOutput::defer(); return next; });
+    JSMButton r4(ButtonID::RSR, Mapping::NO_MAPPING);
     CmdRegistry registry;
+    registry.add(new JSMAssignment<Mapping>(r4));
+    const string device = "type-24-device-0000000000000001";
+    ControllerContext::instanceScopes[14] = device;
+    std::ofstream("r4.txt") << "# @controller type-24 RSR = X_B\n"
+        "# @controller type-24 TOUCH,RSR = X_RT\n"
+        "# @controller type-24-device-0000000000000001 RSR = X_RT\n"
+        "# @controller type-24-device-0000000000000001 TOUCH,RSR = NO_CHORD\n";
+    assert(registry.loadConfigFile("r4.txt"));
+    {
+        ControllerContext::Guard mine("type-24",14,device);
+        assert(r4.value() == Mapping("X_RT"));
+        assert(!r4.chordedValue(ButtonID::TOUCH));
+        registry.processLine("TOUCH,RSR = NONE");
+        assert(r4.chordedValue(ButtonID::TOUCH) == Mapping::NO_MAPPING);
+        registry.processLine("TOUCH,RSR = NO_CHORD");
+        registry.processLine("RSR = X_Y");
+        assert(!r4.chordedValue(ButtonID::TOUCH));
+        assert(r4.chordedValue(ButtonID::NONE) == Mapping("X_Y"));
+    }
+    {
+        ControllerContext::Guard other("type-24",15);
+        assert(r4.chordedValue(ButtonID::TOUCH) == Mapping("X_RT"));
+        assert(r4.value() == Mapping("X_B"));
+    }
+    JSMVariableBase::clearScope(device);
+    ControllerContext::instanceScopes.erase(14);
     registry.add(new JSMAssignment<int>("MARKER", marker));
     registry.add(new JSMAssignment<ControllerScheme>("VIRTUAL_CONTROLLER", *scheme));
     registry.add((new JSMMacro("RESET_MAPPINGS"))->SetMacro([](JSMMacro*,string_view){return true;}));

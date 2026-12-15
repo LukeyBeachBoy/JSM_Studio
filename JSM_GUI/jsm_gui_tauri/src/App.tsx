@@ -32,10 +32,10 @@ import { padAspectFromDevices } from './utils/padGeometry'
 import { inputPage, normalizePreviewInput } from './utils/inputNavigation'
 import { usePressToFind } from './nav/usePressToFind'
 import { formatSectionCount, useSectionCounts } from './components/keymap/binding/sectionCounts'
-import { VariantScopeContext } from './components/keymap/binding/variantScope'
+import { OPEN_INPUT_CHORDS_EVENT, VariantScopeContext, type OpenInputChordsDetail } from './components/keymap/binding/variantScope'
 import { ShellContext, type ShellInfo } from './shell/ShellContext'
 import { ContextActions } from './components/ui/console/ContextActions'
-import { StatusChip } from './shell/TitleBar'
+import { ConfigurationActions } from './shell/TitleBar'
 import { ButtonsPageLayout, FindButtonBar, ListeningBanner, PressToFind } from './components/PressToFind'
 import { AppearancePage } from './components/AppearancePage'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
@@ -422,6 +422,21 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteConfigurationsOnly, setPaletteConfigurationsOnly] = useState(false)
   const [inlineBinding, setInlineBinding] = useState<string | null>(null)
+  // On Layout, another input's sheet asked for from a sheet (the left grip's
+  // "R4 sends nothing") takes the inline sheet's place: no page change.
+  const layoutOpen = useRef(false)
+  layoutOpen.current = primaryTab === 'overview' && inlineBinding !== null
+  useEffect(() => {
+    const open = (event: Event) => {
+      const detail = (event as CustomEvent<OpenInputChordsDetail>).detail
+      const command = normalizePreviewInput(detail.command)
+      if (!layoutOpen.current || inputPage(command) !== 'buttons') return
+      detail.handled = true
+      setInlineBinding(command)
+    }
+    window.addEventListener(OPEN_INPUT_CHORDS_EVENT, open)
+    return () => window.removeEventListener(OPEN_INPUT_CHORDS_EVENT, open)
+  }, [])
   const inlineBindingReturn = useRef<HTMLElement | null>(null)
   const returnToInput = useRef<(() => void) | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -988,6 +1003,7 @@ function App() {
     currentLibraryProfile,
     applyConfig,
     saveConfig,
+    menuResizeDraft,
     appliedProfileName, appliedRevision, runtimeConfig,
     refreshLibraryProfiles,
     handleLoadProfileFromLibrary,
@@ -1157,7 +1173,7 @@ function App() {
       const options = { textOverride: text, profileNameOverride: currentLibraryProfile ?? undefined }
       // Save-and-make-live is one action, so it says one true sentence rather
       // than "saved, not live yet" followed by "is live" (UX review, S9).
-      if (action !== 'apply' && !await saveConfig({ ...options, quiet: action === 'both' })) return
+      if (action !== 'apply' && !await saveConfig({ ...options, quiet: action === 'both', applyFollows: action === 'both' })) return
       if (action !== 'save' && !await applyConfig({ ...options, quiet: action === 'both' })) return
       if (action === 'both') showToast(`Saved ${currentLibraryProfile ?? 'configuration'} · live now`)
     } finally { actionInFlight.current = false; setEditorBusy(false) }
@@ -1685,18 +1701,10 @@ function App() {
     onSectionStep: stepSection,
     onExitTest: exitTest,
     onHome: () => setPrimaryTab('home'),
-    // Menu opens the Configuration menu wherever a configuration is being
-    // edited or shown (Home's card counts); Studio has none to act on.
-    // Menu opens the Configuration menu wherever there is a configuration
-    // to switch to or act on -- with nothing chosen yet, it is where one is
-    // chosen. Studio's own pages apply to every configuration and have none.
-    onMenu: () => {
-      if (isStudioPage(primaryTab)) return false
-      setConfigMenuOpen(true)
-    },
-    // Holding Menu saves and makes live, following the status chip.
+    onMenu: () => setConfigMenuOpen(open => !open),
     onSave: () => {
-      if (isStudioPage(primaryTab) || stateButton.kind === 'idle') return false
+      if (stateButton.kind === 'idle') return false
+      setConfigMenuOpen(false)
       pressStateButton()
     },
   })
@@ -1750,7 +1758,7 @@ function App() {
     resetPendingSensitivityChanges()
     setChangeReviewOpen(true)
   }
-  const testReason = mapperExit ? 'The mapper is stopped. Restart mapper to test.' : configErrors.length ? 'Fix the configuration errors before testing.' : !device ? 'Connect a controller to test' : mappingPlate !== 'studio' ? 'Test it runs while the app has the controller' : !currentLibraryProfile ? 'Choose a configuration to test' : null
+  const testReason = mapperExit ? 'The mapper is stopped. Restart mapper to test.' : configErrors.length ? 'Fix the configuration errors before testing.' : !device?.handle ? 'Connect a controller to test' : mappingPlate !== 'studio' ? 'Test it runs while the app has the controller' : !currentLibraryProfile ? 'Choose a configuration to test' : null
   // What the title bar holds, reachable from the pad through Menu: Apply,
   // then the configuration, layer and output being worked on, then mapping.
   // Console v2 (V3): ☰ opens the configuration menu: Review changes, Undo,
@@ -1799,9 +1807,12 @@ function App() {
     { key: 'undo', icon: 'undo', label: 'Undo', meta: canUndo && !isCalibrating ? `Last change · ${describeChange(undoTarget, documentText) ?? 'configuration'}` : 'Nothing to undo', idle: !canUndo || isCalibrating, onSelect: undo },
     { key: 'redo', icon: 'redo', label: 'Redo', meta: canRedo && !isCalibrating ? describeChange(documentText, redoTarget ?? documentText) ?? 'Last undo' : 'Nothing to redo', idle: !canRedo || isCalibrating, onSelect: redo },
     ...(stateButton.kind === 'changes' || stateButton.kind === 'apply' || stateButton.kind === 'testing'
-      ? [{ key: 'apply', icon: 'apply' as const, label: stateLabel, divider: true, meta: stateButton.kind === 'testing' ? undefined : 'Ctrl+Shift+A', onSelect: pressStateButton }]
+      ? [{ key: 'apply', icon: 'apply' as const, label: stateLabel, divider: true, meta: stateButton.kind === 'changes' ? 'Hold Menu or M' : stateButton.kind === 'apply' ? 'Ctrl+Shift+A' : undefined, onSelect: pressStateButton }]
       : []),
     { key: 'save', icon: 'save', label: 'Save', divider: stateButton.kind === 'applied' || stateButton.kind === 'idle', meta: saveIdleReason ?? 'Ctrl+S', idle: Boolean(saveIdleReason), onSelect: () => void runEditorAction('save') },
+    ...(stateButton.kind === 'changes'
+      ? [{ key: 'applyOnly', icon: 'apply' as const, label: 'Make live without saving', meta: 'Ctrl+Shift+A', onSelect: () => void runEditorAction('apply') }]
+      : []),
     { key: 'copy', icon: 'copy', label: 'Save as copy…', idle: !currentLibraryProfile || isCalibrating, meta: !currentLibraryProfile ? 'Choose a configuration first' : undefined, onSelect: () => void handleSaveAsCopy(finalizePendingValues?.() ?? configText) },
     { key: 'discard', icon: 'remove', label: hasPendingChanges ? `Discard ${changeCount} ${changeCount === 1 ? 'change' : 'changes'}` : 'Discard changes', idle: !hasPendingChanges || isCalibrating, meta: hasPendingChanges ? undefined : 'Nothing unsaved', onSelect: handleCancel },
     { key: 'test', icon: 'test', label: 'Test it', idle: Boolean(testReason) || testing, meta: testing ? 'Testing now' : testReason ?? undefined, onSelect: () => void startTest() },
@@ -2052,7 +2063,7 @@ function App() {
           }} />
         </SettingRows>
       </Sheet>}
-      {changeReviewOpen && <ChangeReview baseline={appliedConfig} text={documentText} family={controllerFamily} disabled={isCalibrating} canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}
+      {changeReviewOpen && <ChangeReview baseline={appliedConfig} text={documentText} family={controllerFamily} devices={rawSample?.devices} disabled={isCalibrating} canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}
         onRevert={change => { resetPendingSensitivityChanges(); setDocumentTextAsAction(previous => revertConfigChange(previous, appliedConfig, change)) }}
         onRevertAll={() => { resetPendingSensitivityChanges(); setDocumentTextAsAction(appliedConfig) }} onApply={() => { setChangeReviewOpen(false); pressStateButton() }} onClose={() => setChangeReviewOpen(false)}
         history={{ past: historyPast, future: historyFuture, at: historyAt }} savedAt={savedAt}
@@ -2427,7 +2438,7 @@ function App() {
       runtimeBusy={runtimeMappingBusy} onAutoloadEnabledChange={handleAutoloadEnabledChange}
       appliedProfileName={mappingEnabled && !mapperExit ? appliedProfileName : null} onWhere={setLibraryWhere} onCount={setLibraryCount} />
     // Menus always save to Default (console v2, D16), whichever mode is chosen.
-    if (primaryTab === 'virtualMenus') return <MenusPage review={menuReview} onReviewOpened={() => setMenuReview(null)} initialMenuId={virtualMenuId} text={defaultText} setText={setDefaultConfigText} configName={configName} deviceType={sample?.devices?.[0]?.type} sample={sample}
+    if (primaryTab === 'virtualMenus') return <MenusPage resizeDraft={menuResizeDraft(currentLibraryProfile ?? '')} controllerScope={editingControllerModel ?? ''} review={menuReview} onReviewOpened={() => setMenuReview(null)} initialMenuId={virtualMenuId} text={defaultText} setText={setDefaultConfigText} configName={configName} deviceType={sample?.devices?.[0]?.type} sample={sample}
       layers={layers} showReason={testReason} onShowInGame={showMenuInGame} />
     if (primaryTab === 'layers') {
       // Live only when the mapper is running the configuration on this page.
@@ -2873,7 +2884,7 @@ function App() {
     controller: Boolean(device),
     configName: currentLibraryProfile,
     modeName: layerId ? layers.find(layer => layer.id === layerId)?.name ?? null : null,
-    statusChip: <StatusChip state={stateButton} onPress={pressStateButton} editingName={currentLibraryProfile} />,
+    statusChip: <ConfigurationActions onMenu={() => setConfigMenuOpen(true)} state={stateButton} onPress={pressStateButton} editingName={currentLibraryProfile} />,
   }
   return (
     <ShellContext.Provider value={shellInfo}>
@@ -3230,11 +3241,11 @@ function App() {
               if (!name || name === currentLibraryProfile) {
                 setConfigText(text)
                 const folded = foldConfigText(text)
-                if (await saveConfig({ textOverride: folded })) await applyConfig({ textOverride: folded })
+                if (await saveConfig({ textOverride: folded, applyFollows: true })) await applyConfig({ textOverride: folded })
                 return
               }
               const saved = serializeConfig(parseConfigText(ensureHeaderLines(text)))
-              if (!await desktopBridge.saveLibraryProfile(name, saved)) throw new Error(t('messages.saveProfileFailed'))
+              if (!await desktopBridge.saveLibraryProfile(name, saved, true)) throw new Error(t('messages.saveProfileFailed'))
               await applyConfig({ textOverride: saved, profileNameOverride: name })
               libraryChanged()
             }}

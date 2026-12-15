@@ -75,9 +75,32 @@ assert.equal(keymap.parseSensitivityValues(exported,{prefix:'ZL,'}).steadyingFlo
 assert(scope.moveGyroSettingChord(saved,'ZL','ZR').includes('ZR,GYRO_STEADYING_FLOOR'))
 assert.equal(keymap.parseSensitivityValues('GYRO_STEADYING_FLOOR = 2').steadyingFloorY,2)
 assert.equal(keymap.parseSensitivityValues(keymap.removeKeymapEntry(saved,'GYRO_STEADYING_FLOOR')).steadyingFloorX,undefined)
+// Relative floors follow the current axis and keep the saved fixed values intact.
+const relative = dreamProfile + 'GYRO_CUTOFF_SPEED = 0\nGYRO_STEADYING_FLOOR = 1\nGYRO_STEADYING_RELATIVE = ON\nGYRO_STEADYING_PERCENT = 40 20\nGYRO_STEADYING_CURVE = NATURAL\n'
+const response = (text,v,axis='x') => curves.accelSensitivityAt(v,effectiveGyroCurveParams(text,text,axis))
+near(response(relative,0),2)
+near(response(relative,0,'y'),.6)
+near(response(relative.replace('5 3','8 3'),0),3.2)
+near(response(relative.replace('RELATIVE = ON','RELATIVE = OFF'),0),1)
+near(response(relative+'GYRO_STEADYING = OFF',0),5)
+near(response('GYRO_SENS = 4\nGYRO_STEADYING_RELATIVE = ON\nGYRO_CUTOFF_RECOVERY = 10',0),1.6)
+for(const [shape,blend] of [['NATURAL',.875],['LINEAR',.5],['SMOOTH',.5]]){
+ const text=relative.replace('NATURAL',shape)
+ near(response(text,2.5),2+blend*(3+16*(2.5/80)**2))
+ near(response(text,50),11.25)
+}
+const {SteadyingModel, readSteadyingSettings}=load('src/utils/gyroSteadiness.ts')
+for (const variant of ['', 'GYRO_SMOOTHING_DECAY = ON', 'ONE_EURO_FILTER']) {
+ const settings=readSteadyingSettings('GYRO_SMOOTH_VERTICAL_ONLY = ON\nGYRO_SMOOTH_THRESHOLD = 5\nGYRO_SMOOTH_TIME = 0.02\n'+variant)
+ const model=new SteadyingModel(settings)
+ model.step(0,0)
+ const [x,y]=model.step(80,1)
+ near(x,80)
+ assert(y>0 && y<1,variant+' should smooth vertical aim while panning')
+}
 const fixture=path.resolve(__dirname,'../tmp/gyro-steadying-native.csv')
 const nativeSource = path.resolve(__dirname, '../JoyShockMapper/JoyShockMapper')
-const nativeInputs = ['src/main.cpp', 'include/GyroSteadying.h', ...['Natural','Power','Quadratic','Sigmoid','Jump'].map(c=>`src/${c}Curve.cpp`)].map(p=>path.join(nativeSource,p))
+const nativeInputs = ['../tests/run_gyro_steadying_harness.py', 'src/main.cpp', 'include/GyroSteadying.h', ...['Natural','Power','Quadratic','Sigmoid','Jump'].map(c=>`src/${c}Curve.cpp`)].map(p=>path.join(nativeSource,p))
 if (!fs.existsSync(fixture) || nativeInputs.some(p=>fs.statSync(p).mtimeMs>fs.statSync(fixture).mtimeMs)) require('node:child_process').execFileSync(process.env.PYTHON || 'python', [path.resolve(__dirname, '../JoyShockMapper/tests/run_gyro_steadying_harness.py')], { stdio: 'inherit' })
 let count=0
 for(const line of fs.readFileSync(fixture,'utf8').trim().split(/\r?\n/)){

@@ -8,7 +8,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 
-const PROFILE = ['RESET_MAPPINGS', 'RSL = SPACE', 'L = G', 'S = E'].join('\n') + '\n'
+const PROFILE = ['RESET_MAPPINGS', 'RSL = SPACE', 'L = G', 'S = E', 'RSR = X_B', 'TOUCH,RSR = X_RT', 'MISC4,RSR = X_A'].join('\n') + '\n'
 
 ;(async () => {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
@@ -44,6 +44,18 @@ const PROFILE = ['RESET_MAPPINGS', 'RSL = SPACE', 'L = G', 'S = E'].join('\n') +
     await page.waitForTimeout(400);
     assert.ok(await page.evaluate(() => document.querySelector('[data-step="1"]')?.contains(document.activeElement)), 'the page opens on panel 1');
 
+    // Both touch sensors are selectable without resting a thumb on either pad.
+    const left = step1.locator('[data-hold-input="MISC4"]')
+    const right = step1.locator('[data-hold-input="TOUCH"]')
+    assert.equal(await left.innerText(), 'Left Trackpad Touch')
+    assert.equal(await right.innerText(), 'Right Trackpad Touch')
+    await left.focus()
+    await pad(['RIGHT'])
+    assert.ok(await right.evaluate(el => el === document.activeElement))
+    await pad(['S'])
+    assert.equal(await step1.locator('h2').innerText(), 'Hold Right Trackpad Touch')
+    await left.focus()
+
     // Nothing on this page says LT/RT.
     assert.doesNotMatch(await activeHints(), /LT\/RT/, `a cap still offers LT/RT: ${await activeHints()}`);
     assert.doesNotMatch(await footer(), /Step/, `the footer still says Step: ${await footer()}`);
@@ -66,10 +78,10 @@ const PROFILE = ['RESET_MAPPINGS', 'RSL = SPACE', 'L = G', 'S = E'].join('\n') +
 
     // Step 2: a key.
     await page.locator('[data-step="2"] [data-kind-tile="key"]').click();
-    const picker = page.getByRole('dialog', { name: /Pick a key/ });
+    const picker = page.locator('[data-picker="actions"]');
     await picker.waitFor();
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-subpage] .hint-capsule')].some(c => getComputedStyle(c).visibility !== 'hidden' && c.getBoundingClientRect().height > 0)), 'the picker renders the shared hint capsule (L3)');
-    await picker.getByRole('button', { name: /^Space( ·|$)/ }).first().click();
+    await picker.locator('[data-token="SPACE"]').first().click();
     await picker.waitFor({ state: 'detached' });
     await page.waitForTimeout(400);
     // The chord reads LB + R5 on the page and in the list.
@@ -83,6 +95,27 @@ const PROFILE = ['RESET_MAPPINGS', 'RSL = SPACE', 'L = G', 'S = E'].join('\n') +
     assert.match(await list.locator('[data-modeshift-row="L"]').innerText(), /LB held/, `the chord is LB's: ${await list.innerText()}`);
     assert.equal(await list.locator('[data-modeshift-row="ZR"]').count(), 0, 'no chord on RT was made');
 
+    // Saved R4 chords retain the side and focus across a controller-only round trip.
+    await pad(['E'])
+    await pad(['E'])
+    const r4 = page.locator('details[data-input-command="RSR"]')
+    await r4.locator('summary').first().click()
+    await r4.locator('[data-fold="while-holding"]').click()
+    await list.waitFor()
+    assert.match(await list.locator('[data-modeshift-row="TOUCH"]').innerText(), /With Right Trackpad Touch held/)
+    const leftRow = list.locator('[data-modeshift-row="MISC4"]')
+    assert.match(await leftRow.innerText(), /With Left Trackpad Touch held/)
+    await pad(['DOWN'])
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 900, height: 600 }]) {
+      await page.setViewportSize(viewport)
+      await pad(['S'])
+      assert.ok(await left.evaluate(el => el === document.activeElement && el.getAttribute('aria-pressed') === 'true'))
+      const a = await left.boundingBox()
+      const b = await right.boundingBox()
+      assert.ok(a.y === b.y && a.x + a.width <= b.x, 'left and right touch are side by side')
+      await pad(['E'])
+      assert.ok(await leftRow.evaluate(el => el === document.activeElement), 'Back restores the selected chord')
+    }
     assert.deepEqual(errors, []);
     console.log('PASS: Chords Step 1 never treats LT/RT as Step; a trigger picks only while panel 1 has focus; a chord begun as LB stays LB');
   } finally { await browser.close(); }

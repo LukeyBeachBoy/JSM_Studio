@@ -12,6 +12,7 @@ import { DirectionAdvanced } from './DirectionAdvanced'
 import { TiltSettings, type TiltPart } from './TiltSettings'
 import { StickSettings, type StickPart } from './StickSettings'
 import { GyroMore, type MoreEntry } from './GyroMore'
+import { TriggerScale } from './TriggerScale'
 
 // Gyro ▸ Fine-tune (GyroFineTune): the rail of five groups (Speed, Steadiness,
 // Direction, Tilt, Rumble), one open at a time beside its live visual; LT / RT
@@ -61,6 +62,8 @@ export function GyroFineTune({ open, onClose, trail, group, onGroup, initialSub,
       case 'speed-advanced':
         return <SpeedAdvanced axes={axes} key={index} open onClose={close} trail={[...fineTrail, aimResponse]} part={sub.part ?? 'speeds'}
           onPart={part => replaceTop({ view: 'speed-advanced', part })} onMatchTurn={() => push({ view: 'match-turn' })} />
+      case 'trigger-scale':
+        return <TriggerScale key={index} open onClose={close} trail={[...fineTrail, aimResponse]} />
       case 'match-turn':
         return <MatchFullTurn key={index} open onClose={close} trail={[...fineTrail, aimResponse]} />
       case 'steadiness-advanced':
@@ -81,7 +84,7 @@ export function GyroFineTune({ open, onClose, trail, group, onGroup, initialSub,
   }
 
   return <>
-    <SubPage open={open} onClose={onClose} trail={trail} title="Fine-tune" stepLabel="Group" backLabel={gyro.held ? 'Back' : 'Back to Gyro'}
+    <SubPage open={open} onClose={onClose} trail={trail} title="Fine-tune" stepLabel="Group" analogTriggers backLabel={gyro.held ? 'Back' : 'Back to Gyro'}
       onStep={direction => onGroup(stepGroup(groups, group, direction) as GyroGroup)}
       hints={tryIt ? [{ button: 'X', label: group === 'rumble' ? rumble.testLabel : 'Try it' }] : undefined}
       where={`${fineTrail.join(' · ')} · ${labelOf(group)}`}>

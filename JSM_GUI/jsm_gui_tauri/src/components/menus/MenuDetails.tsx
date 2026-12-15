@@ -4,6 +4,7 @@ import { SubPage, OpenRow, ValueRow } from '../ui/console'
 import { PAD_EVENT, type PadEventDetail } from '../../nav/useControllerNavigation'
 import { type ControllerVisualFamily } from '../../utils/controllerStatus'
 import { MENU_SELECTIONS, MENU_SOURCES, virtualMenuProblem, type MenuAttachment, type VirtualMenu } from '../../utils/virtualMenus'
+import { menuIconSize } from '../../utils/overlayLayout'
 import { namedMenuOverlay } from '../../utils/namedMenuOverlay'
 import { inputDisplayName } from '../../keymap/inputNames'
 import { MenuPreview } from '../keymap/MenuPreview'
@@ -11,6 +12,7 @@ import { MenuPositionScreen } from '../keymap/VirtualMenuLibrary'
 import { ButtonCapture } from '../modes/ButtonCapture'
 import { useDeleteGuard } from '../modes/deleteGuard'
 import { InputGlyph } from '../glyphs/InputGlyph'
+import { ButtonGlyph } from '../glyphs/ButtonGlyph'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../icons/Icon'
 import { ACTIVATION_CAPTION, ACTIVATION_LABEL, NAVIGATION_CAPTION, NAVIGATION_LABEL, REVEAL_CAPTION, REVEAL_LABEL, selectionCaption, selectionLabel, SOURCE_CAPTION, menuSourceAvailable, menuSourceLabel, unitOf } from './menuText'
@@ -214,7 +216,7 @@ function OpenedByPage({ menu, menus, deviceType, family, onChange, onClose }: Pr
           {attachment && <button type="button" className={`${styles.stepRow} ${styles.dangerRow}`} data-hints="A:Remove;B:Back to the menu"
             data-caption={`Remove these controls · ${menuSourceLabel(attachment.source, deviceType)} stops opening ${menu.name}`} onClick={removeControls}>
             <span className={styles.stepText}><b><Icon name="remove" size={18} /> Remove these controls</b></span>
-            <span className={styles.stepValue}><span className={styles.key}>Y</span></span>
+            <span className={styles.stepValue}><ButtonGlyph button="Y" family={family} /></span>
           </button>}
         </section>
       </div>
@@ -245,6 +247,7 @@ function MorePage({ menu, menus, onChange, onRename, onEditCentre, onPositionAll
           <header className={styles.panelHead}><h2>More</h2><span>{menu.name}</span></header>
           <OpenRow data={{ 'data-review-field': 'name' }} label="Menu name" hint="On the rail, in pickers and the overlay" value={menu.name} onOpen={onRename} hints="A:Rename;B:Back to the menu" />
           <span className={styles.eyebrow}>Text and icons</span>
+          <ValueRow label="Icon size" value={menuIconSize(menu.placement)} min={4} max={80} step={1} format={value => `${value} px`} onChange={iconSize => onChange({ placement: { ...menu.placement, iconSize } })} />
           <ValueRow label="Slice name size" value={menu.placement.labelFontSize ?? 18} min={8} max={40} step={1} format={value => `${value} px`} onChange={labelFontSize => onChange({ placement: { ...menu.placement, labelFontSize } })} />
           <ValueRow label="Key size" value={menu.placement.outputFontSize ?? menu.placement.fontSize} min={8} max={40} step={1} format={value => `${value} px`} onChange={outputFontSize => onChange({ placement: { ...menu.placement, outputFontSize } })} />
           <div className={styles.shows} role="group" aria-label="Shows">

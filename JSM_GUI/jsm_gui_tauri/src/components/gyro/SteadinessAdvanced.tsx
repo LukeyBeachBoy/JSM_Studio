@@ -20,8 +20,8 @@ export function SteadinessAdvanced({ open, onClose, trail, part, onPart }: Props
   const reasons = useOutputReasons()
   const s = readSteadyingSettings(gyro.text, { oneEuro: isOneEuroOn(gyro.rootText), tickMs: readSteadyingSettings(gyro.rootText).tickMs })
   const motion = gyro.sample?.devices?.[0]?.status?.motion
-  const inputSpeed = motion ? Math.hypot(motion.input.x, motion.input.y) : null
-  const derivative = motion?.derivative ? Math.max(Math.abs(motion.derivative.x), Math.abs(motion.derivative.y)) : null
+  const inputSpeed = motion ? s.verticalOnly ? Math.abs(motion.input.y) : Math.hypot(motion.input.x, motion.input.y) : null
+  const derivative = motion?.derivative ? s.verticalOnly ? Math.abs(motion.derivative.y) : Math.max(Math.abs(motion.derivative.x), Math.abs(motion.derivative.y)) : null
   const snap = gyro.num('GYRO_ANGLE_SNAP', 0)
   const brake = gyro.num('DECEL_BRAKE_STRENGTH', 0)
   const click = gyro.num('GYRO_CLICK_DAMPEN', 0)
@@ -35,7 +35,7 @@ export function SteadinessAdvanced({ open, onClose, trail, part, onPart }: Props
     snap: [snap > 0 ? `snap within ${snap}°` : '', brake > 0 ? `brake ${Math.round(brake * 100)}%` : '', click > 0 ? `click ${Math.round(click * 100)}%` : ''].filter(Boolean).join(' · ') || 'All off',
   }
   const changed = {
-    smoothing: gyro.changed('GYRO_SMOOTH_THRESHOLD', 'GYRO_SMOOTH_TIME', 'GYRO_SMOOTHING_DECAY'),
+    smoothing: gyro.changed('GYRO_SMOOTH_THRESHOLD', 'GYRO_SMOOTH_TIME', 'GYRO_SMOOTHING_DECAY', 'GYRO_SMOOTH_VERTICAL_ONLY'),
     adaptive: s.oneEuro || gyro.changed('ONE_EURO_MIN_CUTOFF', 'ONE_EURO_SPEED_COEFF'),
     snap: gyro.changed('GYRO_ANGLE_SNAP', 'GYRO_ANGLE_SNAP_EASE', 'DECEL_BRAKE_STRENGTH', 'DECEL_BRAKE_THRESHOLD', 'GYRO_CLICK_DAMPEN', 'TRACKBALL_DECAY'),
   }
@@ -54,15 +54,17 @@ export function SteadinessAdvanced({ open, onClose, trail, part, onPart }: Props
       content: <>
         <KeyNumberRow k="GYRO_SMOOTH_THRESHOLD" hero label="Smooth turns slower than" fallback={0} min={0} max={360} step={1} fineStep={0.1} format={value => (value > 0 ? sp(value) : 'Off')} disabled={filters}
           caption="Turns slower than this are smoothed, faster ones go straight through. Set it just above how fast your hands shake." />
+        <KeySwitchRow k="GYRO_SMOOTH_VERTICAL_ONLY" label="Smooth vertical aim only" disabled={filters}
+          hint="Leave left/right aim unfiltered. This also applies to the One Euro filter." />
         <KeyNumberRow k="GYRO_SMOOTH_TIME" label="Smoothing time" hint="Longer is calmer but adds a little delay" fallback={0.125} min={0} max={1} step={0.025} fineStep={0.001} format={value => `${value} s`} disabled={filters} />
         <KeySwitchRow k="GYRO_SMOOTHING_DECAY" label="Exponential smoothing" hint="Give recent movement more weight, so older movements gradually stop affecting your aim." disabled={filters} />
       </>,
       visual: <>
-        <VisualTitle title="Smoothing weight by input speed" live={inputSpeed === null ? undefined : sp(inputSpeed)} />
+        <VisualTitle title={s.verticalOnly ? 'Smoothing by vertical speed' : 'Smoothing weight by input speed'} live={inputSpeed === null ? undefined : sp(inputSpeed)} />
         <FractionGraph yLabel="Smoothed →" xMax={Math.max(24, s.smoothThreshold * 3)} live={inputSpeed} curves={[{ fn: speed => smoothedAt(speed, s) }]}
           marks={s.smoothThreshold > 0 ? [{ at: s.smoothThreshold, label: sp(s.smoothThreshold) }] : []}
           bands={s.smoothThreshold > 0 && s.smoothTime > 0 ? [...(s.decay ? [{ from: 0, to: s.smoothThreshold, label: 'Quadratic blend' }] : [{ from: 0, to: s.smoothThreshold / 2, label: 'Fully smoothed' }, { from: s.smoothThreshold / 2, to: s.smoothThreshold, label: 'Blend' }]), { from: s.smoothThreshold, to: Math.max(24, s.smoothThreshold * 3), label: 'Straight through' }] : []} />
-        {strip('smoothing', s.smoothThreshold > 0 ? `Your movement passes through these in order. At ${s.smoothTime} s, slow aim lags by about ${Math.round(lag)} ms.` : 'Your movement passes through these in order. Smoothing is off.')}
+        {strip('smoothing', s.smoothThreshold > 0 ? `Your movement passes through these in order. At ${s.smoothTime} s, ${s.verticalOnly ? 'vertical' : 'slow'} aim lags by about ${Math.round(lag)} ms.` : 'Your movement passes through these in order. Smoothing is off.')}
       </>,
     },
     {
@@ -115,7 +117,7 @@ export function SteadinessAdvanced({ open, onClose, trail, part, onPart }: Props
   ]
 
   return (
-    <SubPage open={open} onClose={onClose} trail={trail} title="Advanced" stepLabel="Part" backLabel="Back to Filters"
+    <SubPage open={open} onClose={onClose} trail={trail} title="Advanced" stepLabel="Part" analogTriggers backLabel="Back to Filters"
       onStep={direction => onPart(stepGroup(groups, part, direction) as SteadinessPart)}
       hints={gyro.callbacks.onTryIt ? [{ button: 'X', label: 'Try it' }] : undefined}
       where={`${trail.join(' · ')} · Advanced · ${groups.find(group => group.id === part)?.label ?? ''}`}>

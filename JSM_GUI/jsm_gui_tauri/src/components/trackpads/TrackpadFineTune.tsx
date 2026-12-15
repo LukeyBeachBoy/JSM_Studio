@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { padCurveSpeed } from '../../hooks/useTelemetry'
+import { RAW_BUTTONS } from '../../utils/controllerStatus'
+import { activeOverlay } from '../../nav/activeOverlay'
+import { padCurveSpeed, type TelemetryDevice, type TelemetryPadState } from '../../hooks/useTelemetry'
 import type { ButtonDefinition } from '../../keymap/schema'
 import { SubPage, FineTune, AdvancedParts, ModeCards, OpenRow, SegmentedRow, ValueRow, stepGroup, type FineTuneGroup } from '../ui/console'
 import { SummaryRow } from '../ui/SummaryRow'
 import { MenuPreview } from '../keymap/MenuPreview'
 import { ScreenAreaPreview } from '../keymap/ScreenAreaPreview'
-import { PAD_EVENT, type PadEventDetail } from '../../nav/useControllerNavigation'
+import { PAD_EVENT, padOwnedElsewhere, type PadEventDetail } from '../../nav/useControllerNavigation'
 import { getKeymapValue, updateKeymapEntry } from '../../utils/keymap'
 import { HAPTIC_EFFECT_CHOICES } from '../../utils/hapticBindings'
 import { previewHaptic } from '../../utils/hapticPreview'
@@ -26,11 +28,10 @@ import styles from './Trackpads.module.css'
 
 // Trackpads ▸ Fine-tune (console v2: TrackpadsFineTune, TrackpadsGlideClick,
 // TrackpadsFineTuneMore, TrackpadsTouchClick, TrackpadsTouchStick,
-// TrackpadsClick, TrackpadsFeel). The groups are Speed & curve, Glide, Zones
+// TrackpadsClick, TrackpadsFeel). The groups include Sensitivity, Smoothing, Momentum, Zones
 // (with Layout, Touch and click and Touch stick parts on LB / RB), Click,
 // Mouse area, Feel, and More (Touch, Click, While holding…, directions).
-// Speed, glide, click and the shared feel are one setting for both pads
-// (TOUCHPAD_*): the rail note says so.
+// The pad click threshold is per side. Mouse damping and filters are shared.
 
 type Props = {
   page: TrackpadsPageProps
@@ -96,45 +97,65 @@ export function TrackpadFineTune(props: Props) {
     } : {}),
   })
   const previewSpeed = padCurveSpeed(page.liveDevice?.status, side === 'right' ? 'right' : 'left', sens, sensY)
+  const status = page.liveDevice?.status
+  const touch = side === 'right' ? status?.rightPad : status?.leftPad
+  const velocity = side === 'right' ? status?.rightPadVelocity : status?.leftPadVelocity
+  const touching = !!touch?.touched
+  const contactKey = `${page.liveDevice?.handle}:${side}:${sens}:${sensY}`
+  const peaks = useRef({ key: '', curve: 0, speed: 0 })
+  if (!touching || peaks.current.key !== contactKey) peaks.current = { key: contactKey, curve: 0, speed: 0 }
+  if (touching) {
+    peaks.current.curve = Math.max(peaks.current.curve, previewSpeed ?? 0)
+    if (velocity) peaks.current.speed = velocity.peakSpeed ?? Math.max(peaks.current.speed, Math.hypot(velocity.x, velocity.y))
+  }
   const restRadius = readNumber(text, 'TOUCHPAD_REST_RADIUS', 0)
+  const edgeRadius = readNumber(text, 'TOUCHPAD_EDGE_REST_RADIUS', 0)
+  const lift = readNumber(text, 'TOUCHPAD_LIFT_SPEED', 150)
+  const boost = readNumber(text, 'TOUCHPAD_ACCELERATION', 0)
   const movement = readNumber(text, 'TOUCHPAD_MOVEMENT_THRESHOLD', 0)
   const speedGroup: FineTuneGroup = {
     id: 'speed', label: 'Sensitivity & acceleration', title: 'Sensitivity & acceleration', description: 'How far the cursor goes for a swipe, and whether fast swipes go further.',
-    status: !isMouse ? 'Used when this pad is a mouse' : `${isSet(text, `${P}TOUCHPAD_SENS`) ? `${sens.toFixed(2)}×` : 'Default speed'} · ${accelPreset === 'off' ? 'acceleration off' : accelPreset === 'gyro' ? 'same curve as gyro' : `${accelPreset} acceleration`}`,
-    changed: isSet(text, `${P}TOUCHPAD_SENS`, 'TOUCHPAD_ACCEL_MIN_GAIN', 'TOUCHPAD_ACCEL_MAX_GAIN', 'TOUCHPAD_ACCEL_CURVE', 'ACCEL_CURVE_LINK', 'TOUCHPAD_MOVEMENT_THRESHOLD', 'TOUCHPAD_REST_RADIUS', 'TOUCHPAD_ACCELERATION'),
+    status: !isMouse ? 'Used when this pad is a mouse' : `${isSet(text, `${P}TOUCHPAD_SENS`) ? `${sens.toFixed(2)}×` : 'Default speed'} · ${boost > 0 ? (accelPreset === 'off' ? 'Swipe boost' : 'Curve + boost') : accelPreset === 'off' ? 'acceleration off' : accelPreset === 'gyro' ? 'same curve as gyro' : `${accelPreset} acceleration`}`,
+    changed: isSet(text, `${P}TOUCHPAD_SENS`, 'TOUCHPAD_ACCEL_MIN_GAIN', 'TOUCHPAD_ACCEL_MAX_GAIN', 'TOUCHPAD_ACCEL_CURVE', 'ACCEL_CURVE_LINK', 'TOUCHPAD_MOVEMENT_THRESHOLD', 'TOUCHPAD_REST_RADIUS', 'TOUCHPAD_EDGE_REST_RADIUS', 'TOUCHPAD_ACCELERATION'),
     content: <>
       {!isMouse && <Note>{name} isn’t set to Mouse, so these only apply once it is.</Note>}
       <ValueRow hero label="Sensitivity" setting={`${P}TOUCHPAD_SENS`} value={sens} min={0} max={10} step={0.05} fineStep={0.01} format={value => `${value.toFixed(2)}×`}
-        caption="Up and down follow this; Advanced can set them apart." onX={tryIt} onChange={value => writeSens(value, near(sens, sensY) ? undefined : sensY)} onReset={() => writeKey(setText, `${P}TOUCHPAD_SENS`, null)} />
-      <SegmentedRow label="Acceleration" hint="Slow swipes stay precise; quick flicks cross the screen." setting="TOUCHPAD_ACCEL_MAX_GAIN" value={accelPreset} onX={tryIt}
-        options={[...TOUCHPAD_ACCEL_PRESETS.map(item => ({ value: item.value, label: item.label, caption: item.caption })), { value: 'gyro', label: 'Same as gyro', caption: 'Same as gyro: borrows the gyro’s curve shape.' }, { value: 'custom', label: 'Custom', caption: 'Custom: your own curve, under Advanced.' }]}
+        caption="Set a separate vertical sensitivity under Advanced." onX={tryIt} onChange={value => writeSens(value, near(sens, sensY) ? undefined : sensY)} onReset={() => writeKey(setText, `${P}TOUCHPAD_SENS`, null)} />
+      <SegmentedRow label="Acceleration curve" setting="TOUCHPAD_ACCEL_MAX_GAIN" value={accelPreset} onX={tryIt}
+        options={[...TOUCHPAD_ACCEL_PRESETS.map(item => ({ value: item.value, label: item.label, caption: boost ? 'Swipe boost is on. Choose Off to use boost alone.' : item.value === 'off' ? 'No curve. For simple acceleration, use Swipe boost under Advanced.' : item.caption })), { value: 'gyro', label: 'Same as gyro', caption: 'Use the gyro’s curve shape.' }, { value: 'custom', label: 'Custom', caption: 'Edit your curve or add swipe boost under Advanced.' }]}
         onChange={value => {
           const found = TOUCHPAD_ACCEL_PRESETS.find(item => item.value === value)
           if (value === 'gyro') writeKeys(setText, { ACCEL_CURVE_LINK: 'TOUCHPAD_USES_GYRO' })
           else if (found) writeChoice(setText, { ACCEL_CURVE_LINK: link === 'TOUCHPAD_USES_GYRO' ? null : page.accel?.link ?? null, TOUCHPAD_ACCEL_CURVE: found.curve === 'LINEAR' ? null : found.curve, TOUCHPAD_ACCEL_MIN_GAIN: found.minGain === 1 ? null : found.minGain, TOUCHPAD_ACCEL_MAX_GAIN: found.maxGain === 1 ? null : found.maxGain }, { TOUCHPAD_ACCEL_CURVE: 'LINEAR', TOUCHPAD_ACCEL_MIN_GAIN: 1, TOUCHPAD_ACCEL_MAX_GAIN: 1 })
           else setAdvanced('curve')
         }} />
-      <ValueRow label="Resting thumb radius" hint="Ignore small shifts when your thumb lands or rests. Slide past this distance to start moving." setting="TOUCHPAD_REST_RADIUS"
+      <ValueRow label="Resting thumb radius" hint="After you touch down or pause, the cursor stays still until your thumb moves this far. The radius resets when you pause again." setting="TOUCHPAD_REST_RADIUS"
         value={restRadius} min={0} max={100} step={2} fineStep={1} format={value => value ? `${value} pad px` : 'Off'}
         onChange={value => writeKey(setText, 'TOUCHPAD_REST_RADIUS', value)} onReset={() => writeKey(setText, 'TOUCHPAD_REST_RADIUS', null)} />
-      <ValueRow label="Movement threshold" hint="Ignore a thumb creeping slower than this" setting="TOUCHPAD_MOVEMENT_THRESHOLD" value={movement} min={0} max={500} step={5} format={value => value === 0 ? 'Off' : `${value} px/s`}
-        onChange={value => writeKey(setText, 'TOUCHPAD_MOVEMENT_THRESHOLD', value || null)} onReset={() => writeKey(setText, 'TOUCHPAD_MOVEMENT_THRESHOLD', null)} />
-      <OpenRow label="Advanced" hint="Vertical sensitivity, legacy acceleration, curve type, speed thresholds, gain range and curve linking" onOpen={() => setAdvanced('vertical')} />
+      <ValueRow label="Edge resting radius" hint="Use a larger radius near the rim to prevent drift when you rest or lift your thumb. It fades to the normal radius toward the centre."
+        setting="TOUCHPAD_EDGE_REST_RADIUS" value={edgeRadius} min={0} max={250} step={2} fineStep={1}
+        format={v => !v ? 'Off' : `${v} pad px`}
+        onChange={v => writeKey(setText, 'TOUCHPAD_EDGE_REST_RADIUS', v)} onReset={() => writeKey(setText, 'TOUCHPAD_EDGE_REST_RADIUS', null)} />
+      {edgeRadius > 0 && edgeRadius <= restRadius && <Note>Set the edge radius above {restRadius} pad px for extra protection.</Note>}
+      <ValueRow label="Movement threshold" hint="Minimum thumb speed throughout a swipe. Even past the radius, slower movement is ignored. Lower this for fine aiming." setting="TOUCHPAD_MOVEMENT_THRESHOLD" value={movement} min={0} max={2000} step={5} format={value => value === 0 ? 'Off' : `${value} pad px/s`}
+        onChange={value => writeKey(setText, 'TOUCHPAD_MOVEMENT_THRESHOLD', value)} onReset={() => writeKey(setText, 'TOUCHPAD_MOVEMENT_THRESHOLD', null)} />
+      <OpenRow label="Advanced" hint="Vertical sensitivity, swipe boost, custom curves and gyro linking" onOpen={() => setAdvanced('vertical')} />
     </>,
-    visual: <AccelVisual speed={previewSpeed ?? null} current={params()} presets={TOUCHPAD_ACCEL_PRESETS.map(item => ({ label: item.label, params: params(item) }))} />,
+    visual: <AccelVisual boost={boost} touching={touching} peak={peaks.current.curve} padPeak={velocity ? peaks.current.speed : undefined}
+      distance={touching ? velocity?.maxDistance : undefined} width={page.liveDevice?.touchpadWidth} speed={previewSpeed ?? null} current={params()} presets={TOUCHPAD_ACCEL_PRESETS.map(item => ({ label: item.label, params: params(item) }))} />,
   }
 
-  // ---- Glide
+  // ---- Momentum and smoothing
   const decay = readNumber(text, 'TOUCHPAD_TRACKBALL_DECAY', 0)
   const minVelocity = readNumber(text, 'TOUCHPAD_TRACKBALL_MIN_VELOCITY', 200)
   const cutoff = readNumber(text, 'TOUCHPAD_MIN_CUTOFF', 6)
   const speedCoeff = readNumber(text, 'TOUCHPAD_SPEED_COEFF', 0.6)
   const dCutoff = readNumber(text, 'TOUCHPAD_D_CUTOFF', 15)
-  const smoothing = smoothingPreset(cutoff, speedCoeff)
+  const smoothing = cutoff === 0 ? 'off' : smoothingPreset(cutoff, speedCoeff)
   const glideGroup: FineTuneGroup = {
-    id: 'glide', label: 'Momentum', title: 'Momentum', description: 'Whether the cursor keeps going after a flick, and how steady a resting thumb is.',
-    status: `${decay > 0 ? `Coasts · flicks over ${minVelocity} px/s` : 'Stops when you lift'} · ${smoothing === 'custom' ? 'custom smoothing' : `${SMOOTHING_PRESETS.find(item => item.id === smoothing)?.label ?? ''} smoothing`}`,
-    changed: isSet(text, 'TOUCHPAD_TRACKBALL_DECAY', 'TOUCHPAD_TRACKBALL_MIN_VELOCITY', 'TOUCHPAD_MIN_CUTOFF', 'TOUCHPAD_SPEED_COEFF', 'TOUCHPAD_D_CUTOFF'),
+    id: 'glide', label: 'Momentum', title: 'Momentum', description: 'Let the cursor coast like a trackball after you lift your thumb.',
+    status: decay > 0 ? `Coasts from ${minVelocity} px/s` : 'Off · stops on lift',
+    changed: isSet(text, 'TOUCHPAD_TRACKBALL_DECAY', 'TOUCHPAD_TRACKBALL_MIN_VELOCITY'),
     content: <>
       <ValueRow hero label="Trackball decay" setting="TOUCHPAD_TRACKBALL_DECAY" value={decay} min={0} max={60} step={1} format={value => value === 0 ? 'Off' : `On · ${value}`}
         caption={decay === 0 ? 'Default. Off stops the cursor the moment you lift.' : 'Higher values end the coast sooner.'} onX={tryIt}
@@ -142,19 +163,31 @@ export function TrackpadFineTune(props: Props) {
       <ValueRow label="Trackball minimum velocity" hint="Used once coasting is on" setting="TOUCHPAD_TRACKBALL_MIN_VELOCITY" value={minVelocity} min={0} max={2000} step={25} fineStep={1} format={value => `${value} px/s`}
         disabled={decay === 0 ? 'Set a nonzero Trackball decay first.' : undefined}
         onChange={value => writeKey(setText, 'TOUCHPAD_TRACKBALL_MIN_VELOCITY', value)} onReset={() => writeKey(setText, 'TOUCHPAD_TRACKBALL_MIN_VELOCITY', null)} />
-      <SegmentedRow label="One Euro smoothing" hint="Smooths slow movement; quick flicks escape it." setting="TOUCHPAD_MIN_CUTOFF" value={smoothing}
-        options={[...SMOOTHING_PRESETS.map(item => ({ value: item.id, label: item.label })), { value: 'custom', label: 'Custom' }]}
+    </>,
+    visual: <GlideVisual key={contactKey} decay={decay} minVelocity={minVelocity} touching={touching}
+      speed={previewSpeed == null ? null : previewSpeed * swipeGain(previewSpeed, params(), boost)} />,
+  }
+  const smoothingGroup: FineTuneGroup = {
+    id: 'smoothing', label: 'Smoothing', description: 'Reduce small shakes while keeping quick swipes responsive.',
+    status: cutoff === 0 ? 'Off' : `${SMOOTHING_PRESETS.find(item => item.id === smoothing)?.label ?? 'Custom'} · ${cutoff} Hz`,
+    changed: isSet(text, 'TOUCHPAD_LIFT_SPEED', 'TOUCHPAD_MIN_CUTOFF', 'TOUCHPAD_SPEED_COEFF', 'TOUCHPAD_D_CUTOFF'),
+    content: <>
+      <SegmentedRow label="One Euro smoothing" hint="Choose a preset or adjust the filter below." setting="TOUCHPAD_MIN_CUTOFF" value={smoothing}
+        options={[...SMOOTHING_PRESETS.map(item => ({ value: item.id, label: item.label })), ...(smoothing === 'custom' ? [{ value: 'custom', label: 'Custom' }] : [])]}
         onChange={value => { const found = SMOOTHING_PRESETS.find(item => item.id === value); if (found) writeKeys(setText, { TOUCHPAD_MIN_CUTOFF: found.cutoff, TOUCHPAD_SPEED_COEFF: found.speed }) }}
         onReset={() => writeKeys(setText, { TOUCHPAD_MIN_CUTOFF: null, TOUCHPAD_SPEED_COEFF: null })} />
-      <SubHead>{smoothing === 'custom' ? 'Custom, exactly' : `${SMOOTHING_PRESETS.find(item => item.id === smoothing)?.label} · detailed controls`}</SubHead>
+      <SubHead>{smoothing === 'custom' ? 'Custom smoothing' : `${SMOOTHING_PRESETS.find(item => item.id === smoothing)?.label} · detailed controls`}</SubHead>
       <ValueRow label="Minimum cutoff frequency" hint="Lower filters out more tiny shakes when pointing at small buttons, but makes slow movement trail your thumb" setting="TOUCHPAD_MIN_CUTOFF" value={cutoff} min={0} max={20} step={0.5} fineStep={0.1} format={value => `${value} Hz`}
         onChange={value => writeKey(setText, 'TOUCHPAD_MIN_CUTOFF', value)} onReset={() => writeKey(setText, 'TOUCHPAD_MIN_CUTOFF', null)} />
       <ValueRow label="Speed coefficient (beta)" hint="Raise this if quick swipes feel delayed; lower it if the pointer becomes shaky as you speed up" setting="TOUCHPAD_SPEED_COEFF" value={speedCoeff} min={0} max={5} step={0.05} fineStep={0.01}
         onChange={value => writeKey(setText, 'TOUCHPAD_SPEED_COEFF', value)} onReset={() => writeKey(setText, 'TOUCHPAD_SPEED_COEFF', null)} />
       <ValueRow label="Derivative cutoff frequency" hint="Higher notices a slow-to-fast swipe sooner; lower makes smoothing change more gradually if movement feels twitchy" setting="TOUCHPAD_D_CUTOFF" value={dCutoff} min={0.01} max={120} step={1} fineStep={0.1} format={value => `${value} Hz`}
         onChange={value => writeKey(setText, 'TOUCHPAD_D_CUTOFF', value)} onReset={() => writeKey(setText, 'TOUCHPAD_D_CUTOFF', null)} />
+      {side !== 'single' && <ValueRow label="Lift-off guard" hint="When pressure drops as you lift, reduce drift below this pad speed, even without a click. Faster swipes pass through."
+        setting="TOUCHPAD_LIFT_SPEED" value={lift} min={0} max={1000} step={10} format={v => v ? `${v} pad px/s` : 'Off'}
+        onChange={v => writeKey(setText, 'TOUCHPAD_LIFT_SPEED', v)} onReset={() => writeKey(setText, 'TOUCHPAD_LIFT_SPEED', null)} />}
     </>,
-    visual: <GlideVisual decay={decay} minVelocity={minVelocity} speed={pad.speed ?? 0} />,
+    visual: <SmoothingVisual key={contactKey} touch={touch} cutoff={cutoff} beta={speedCoeff} derivative={dCutoff} />,
   }
 
   // ---- Zones (parts)
@@ -180,7 +213,7 @@ export function TrackpadFineTune(props: Props) {
   // Touch and click: how the pad's touch and click bindings share a press. Any mode with
   // those bindings uses it, so a mouse pad has it under Click and a pad of zones under Zones.
   const touchAndClick = (partHints?: string) => <>
-        <ModeCards columns={4} value={dual} useLabel={() => 'Use this'} hints={partHints}
+        <ModeCards className={styles.touchModes} label="Touch and click" columns={2} value={dual} useLabel={() => 'Use this'} hints={partHints}
           options={TOUCHPAD_DUAL_STAGE_OPTIONS.map(option => ({ value: option.value, label: option.label, caption: DUAL_CAPTIONS[option.value], art: <DualStageArt mode={option.value} /> }))}
           onChange={value => writeKey(setText, dualKey, value === 'NO_SKIP' ? null : value)} />
         <Note>{DUAL_EXPLAIN[dual] ?? ''}</Note>
@@ -216,25 +249,36 @@ export function TrackpadFineTune(props: Props) {
   }
 
   // ---- Click
+  const pressureKey = `${P}TOUCHPAD_CLICK_THRESHOLD`
+  const clickAt = side === 'single' ? 0 : readNumber(text, pressureKey, 0)
+  const feedback = (field: string) => padFeedbackValue(key => getKeymapValue(text, key) ?? undefined, side === 'right' ? 'RIGHT' : 'LEFT', field)
+  const clickEffect = feedback('CLICK_HAPTIC_EFFECT').toUpperCase()
+  const clickStrength = Number(feedback('CLICK_HAPTIC_INTENSITY')) || 0
   const dampen = readNumber(text, 'TOUCHPAD_CLICK_DAMPEN', 0)
   const dampenAt = readNumber(text, 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD', 0)
-  const lift = readNumber(text, 'TOUCHPAD_LIFT_SPEED', 150)
   const fit = pad.card.mouseAreaFit ?? 'STRETCH'
   const clickGroup: FineTuneGroup = {
-    id: 'click', label: 'Click', title: 'Click', description: 'Keep your aim still while you press the pad in, and as your thumb lifts off.',
-    status: `${dampen ? `Damping ${Math.round(dampen * 100)}%` : 'Damping off'} · ${dampenAt ? `full at ${dampenAt.toFixed(2)}` : 'full at the click'} · lift guard ${lift ? `${lift} px/s` : 'off'}`,
-    changed: isSet(text, 'TOUCHPAD_CLICK_DAMPEN', 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD', 'TOUCHPAD_LIFT_SPEED'),
+    id: 'click', label: 'Click', title: 'Click', description: side === 'single' ? 'Keep your aim still as you click.' : `Set when the ${name.toLowerCase()} clicks and how touch and click work together.`,
+    status: `${clickAt ? `Pressure ${clickAt.toFixed(3)}` : 'Hardware click'}${isMouse ? ` · ${Math.round(dampen * 100)}% damping` : ''}`,
+    changed: isSet(text, pressureKey, 'TOUCHPAD_CLICK_DAMPEN', 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD'),
     content: <>
-      <ValueRow hero label="Hold still while clicking" setting="TOUCHPAD_CLICK_DAMPEN" value={Math.round(dampen * 100)} min={0} max={100} step={5} fineStep={1} format={value => value === 0 ? 'Off' : `${value}%`}
-        caption="How much cursor movement a press takes away. 100% stops it." onChange={value => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN', value ? value / 100 : null)} onReset={() => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN', null)} />
-      <ValueRow label="Fully still from" hint="Used once holding still is on. Read the pressure on the right." setting="TOUCHPAD_CLICK_DAMPEN_THRESHOLD" value={dampenAt} min={0} max={1} step={0.01} fineStep={0.001}
-        format={value => value === 0 ? 'At the click' : `pressure ${value.toFixed(3)}`} disabled={dampen === 0 ? 'Turn on Hold still while clicking first.' : undefined}
-        onChange={value => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD', value || null)} onReset={() => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD', null)} />
-      <ValueRow label="Lift-off guard" hint="Holds the cursor as your thumb rolls off" setting="TOUCHPAD_LIFT_SPEED" value={lift} min={0} max={1000} step={10} format={value => value === 0 ? 'Off' : `${value} px/s`}
-        onChange={value => writeKey(setText, 'TOUCHPAD_LIFT_SPEED', value)} onReset={() => writeKey(setText, 'TOUCHPAD_LIFT_SPEED', null)} />
+      {side !== 'single' && <ValueRow hero label="Click pressure" setting={pressureKey} value={clickAt} min={0} max={1} step={0.01} fineStep={0.001}
+        format={v => v === 0 ? 'Hardware click' : v.toFixed(3)}
+        caption="Lower pressure clicks sooner. Zero uses the hardware switch. Press the pad to feel the click without running its binding."
+        onChange={v => writeKey(setText, pressureKey, v)} onReset={() => writeKey(setText, pressureKey, null)} />}
+      {isMouse && <>
+        <ValueRow hero={side === 'single'} label="Hold still while clicking" setting="TOUCHPAD_CLICK_DAMPEN" value={Math.round(dampen * 100)} min={0} max={100} step={5} fineStep={1} format={value => value === 0 ? 'Off' : `${value}%`}
+          hint="Reduce cursor motion as you press. 100% stops it." onChange={value => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN', value ? value / 100 : null)} onReset={() => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN', null)} />
+        <ValueRow label={dampen === 1 ? 'Fully still from' : 'Full damping from'} hint="Choose “At the click” to follow the click, or a lower pressure to steady the cursor earlier." setting="TOUCHPAD_CLICK_DAMPEN_THRESHOLD" value={dampenAt} min={0} max={1} step={0.01} fineStep={0.001}
+          format={value => value === 0 ? 'At the click' : `pressure ${value.toFixed(3)}`} disabled={dampen === 0 ? 'Turn on Hold still while clicking first.' : undefined}
+          onChange={value => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD', value)} onReset={() => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD', null)} />
+      </>}
+      <OpenRow label="Click haptics" value={clickStrength && clickEffect !== 'OFF' ? `${clickStrength}%` : 'Off'}
+        hint="Choose the click effect and strength in Haptics." onOpen={() => onGroup('feel')} />
       {(card === 'MOUSE' || card === 'MOUSE_AREA') && touchAndClick()}
     </>,
-    visual: <PressureVisual key={`${page.liveDevice?.handle}:${side}`} packet={page.liveDevice?.status} pressure={page.liveDevice?.status ? pad.pressure ?? 0 : null} dampenAt={dampenAt} />,
+    visual: <PressureVisual key={`${page.liveDevice?.handle}:${side}`} device={page.liveDevice} side={side}
+      effect={clickEffect} intensity={clickStrength} pressure={status ? pad.pressure ?? null : null} clickAt={clickAt} dampenAt={isMouse && dampen ? dampenAt : 0} />,
   }
 
   // ---- Mouse area
@@ -282,37 +326,43 @@ export function TrackpadFineTune(props: Props) {
   }
 
   // Only what the pad's current mode uses: a pad set to Mouse has no zones, a pad of zones has no speed.
+  const pressureGroups = side === 'single' ? [] : [clickGroup]
   const groups = {
-    MOUSE: [speedGroup, glideGroup, clickGroup, orientationGroup, feelGroup, moreGroup],
+    MOUSE: [speedGroup, smoothingGroup, glideGroup, clickGroup, orientationGroup, feelGroup, moreGroup],
     MOUSE_AREA: [areaGroup, clickGroup, orientationGroup, feelGroup, moreGroup],
-    ZONES: [zonesGroup, orientationGroup, feelGroup, moreGroup],
-    TOUCH_STICK: [zonesGroup, orientationGroup, feelGroup, moreGroup],
-  }[card as 'MOUSE' | 'MOUSE_AREA' | 'ZONES' | 'TOUCH_STICK'] ?? [orientationGroup, feelGroup, moreGroup]
+    ZONES: [zonesGroup, ...pressureGroups, orientationGroup, feelGroup, moreGroup],
+    TOUCH_STICK: [zonesGroup, ...pressureGroups, orientationGroup, feelGroup, moreGroup],
+  }[card as 'MOUSE' | 'MOUSE_AREA' | 'ZONES' | 'TOUCH_STICK'] ?? [...pressureGroups, orientationGroup, feelGroup, moreGroup]
   const active = groups.some(item => item.id === groupId) ? groupId : groups[0].id
-  const shared = active === 'orientation' ? 'Orientation belongs to this pad across its modes and mode shifts. Adjust it on the normal pad.' : page.modeShift ? `Changes apply while ${page.modeShift.label}. Speed, glide and click tuning affect both pads during that shift.` : active === 'speed' || active === 'glide' || active === 'click' ? 'Shared by both pads: acceleration, trackball and click tuning apply to every pad.' : active === 'feel' ? 'Each pad can have its own haptics, or share them.' : undefined
+  const shared = active === 'orientation' ? 'Orientation belongs to this pad across its modes and mode shifts. Adjust it on the normal pad.'
+    : page.modeShift ? `Changes apply while ${page.modeShift.label}.`
+    : active === 'click' && isMouse && side !== 'single' ? 'Both pads share damping.'
+    : active === 'speed' && side !== 'single' ? 'Both pads share the curve and thresholds.'
+    : side !== 'single' && ['glide', 'smoothing'].includes(active) ? 'These settings apply to both pads.'
+    : active === 'feel' ? 'Each pad can have its own haptics, or share them.' : undefined
 
   return (
     <>
       <SubPage open onClose={onClose} trail={['Trackpads', name]} title="Fine-tune" stepLabel="Group" backLabel="Back to Trackpads"
         onStep={direction => onGroup(stepGroup(groups, active, direction))}
         where={`Trackpads · ${name} · Fine-tune · ${groups.find(item => item.id === active)?.label ?? ''}${active === 'zones' ? ` · ${PARTS.find(item => item.id === zonePart)?.label}` : ''}`}>
-        <div data-trackpad-fine-tune-page={side}>
+        <div data-trackpad-fine-tune-page={side} data-pad-haptics={active === 'feel' || undefined} data-pad-preview={['speed', 'glide', 'smoothing', 'click'].includes(active) || undefined}>
           <FineTune groups={groups} active={active} onActive={onGroup} railNote={shared} />
         </div>
       </SubPage>
       <SubPage open={advanced !== null} onClose={() => setAdvanced(null)} trail={['Trackpads', name, 'Fine-tune']} title="Advanced" stepLabel="Part" backLabel="Back to Fine-tune"
         onStep={direction => setAdvanced(value => stepGroup([{ id: 'vertical' }, { id: 'curve' }], value ?? 'vertical', direction))}>
         <AdvancedParts active={advanced ?? 'vertical'} onActive={setAdvanced} parts={[
-          { id: 'vertical', eyebrow: 'Sensitivity & acceleration', title: 'Vertical sensitivity & legacy acceleration', description: 'Set a separate vertical sensitivity, or use the legacy acceleration multiplier.',
+          { id: 'vertical', eyebrow: 'Sensitivity & acceleration', title: 'Vertical sensitivity', description: 'Set how far up and down swipes move the cursor compared with sideways swipes.',
             content: <>
               <SummaryRow label="Separate vertical sensitivity" hint={near(sens, sensY) ? 'Same as left/right' : 'Its own speed'} setting={`${P}TOUCHPAD_SENS`} toggle={{ on: !near(sens, sensY), onChange: on => writeSens(sens, on ? Number((sens * 0.8).toFixed(2)) : undefined) }} />
               {!near(sens, sensY) && <ValueRow label="Vertical sensitivity" setting={`${P}TOUCHPAD_SENS`} value={sensY} min={0} max={10} step={0.05} fineStep={0.01} format={value => `${value.toFixed(2)}×`} onChange={value => writeSens(sens, value)} />}
-              <ValueRow label="Legacy acceleration" hint="Legacy multiplier: quick swipes go up to 4× further. 0 is off." setting="TOUCHPAD_ACCELERATION" value={readNumber(text, 'TOUCHPAD_ACCELERATION', 0)} min={0} max={10} step={0.1} fineStep={0.01}
-                format={value => value === 0 ? 'Off' : value.toFixed(2)} onChange={value => writeKey(setText, 'TOUCHPAD_ACCELERATION', value || null)} onReset={() => writeKey(setText, 'TOUCHPAD_ACCELERATION', null)} />
             </> },
-          { id: 'curve', eyebrow: 'Sensitivity & acceleration', title: 'Curve', description: 'Curve type, speed range, start and top gain and the curve’s shape, in the curve editor.',
+          { id: 'curve', eyebrow: 'Sensitivity & acceleration', title: 'Acceleration', description: 'Use swipe boost alone with the curve off, or combine them. The curve applies first.',
             content: <>
-              <OpenRow label="Edit the curve" hint="Curve type, speed range, start and top gain, curve shape" value={curveType.toLowerCase()} onOpen={() => window.dispatchEvent(new CustomEvent('jsm:accel-curve', { detail: 'touchpad' }))} />
+              <ValueRow label="Swipe boost" hint="Faster swipes travel up to 4× farther. Raise this to reach that limit sooner." setting="TOUCHPAD_ACCELERATION" value={boost} min={0} max={10} step={0.1} fineStep={0.01}
+                format={v => v === 0 ? 'Off' : v.toFixed(2)} onChange={v => writeKey(setText, 'TOUCHPAD_ACCELERATION', v)} onReset={() => writeKey(setText, 'TOUCHPAD_ACCELERATION', null)} />
+              <OpenRow label="Edit the curve" hint="Curve type, speed range, start and top gain, curve shape" value={accelPreset === 'off' ? 'Off' : curveType.toLowerCase()} onOpen={() => window.dispatchEvent(new CustomEvent('jsm:accel-curve', { detail: 'touchpad' }))} />
               <SummaryRow label="Link gyro to trackpad curve" hint="The gyro borrows the trackpad’s curve shape" setting="ACCEL_CURVE_LINK"
                 toggle={{ on: link === 'GYRO_USES_TOUCHPAD', onChange: on => writeKey(setText, 'ACCEL_CURVE_LINK', on ? 'GYRO_USES_TOUCHPAD' : null) }} />
               <SummaryRow label="Link trackpad to gyro curve" hint="The trackpad borrows the gyro’s curve shape" setting="ACCEL_CURVE_LINK"
@@ -479,26 +529,82 @@ function TouchStickVisual({ live, radius }: { live: { x: number; y: number } | n
   )
 }
 
-function AccelVisual({ speed, current, presets }: { speed: number | null; current: AccelCurveParams; presets: { label: string; params: AccelCurveParams }[] }) {
+// Replay the One Euro position filter at preview cadence, in normalized pad units.
+function SmoothingVisual({ touch, cutoff, beta, derivative }: { touch?: TelemetryPadState; cutoff: number; beta: number; derivative: number }) {
+  const trail = useRef<{ x: number; y: number; time: number; packet: TelemetryPadState }[]>([])
+  const now = performance.now()
+  if (!touch?.touched) trail.current = []
+  else if (trail.current[trail.current.length - 1]?.packet !== touch) {
+    trail.current.push({ x: touch.x, y: touch.y, time: now, packet: touch })
+    trail.current = trail.current.filter(p => now - p.time < 1000)
+  }
+  const points = trail.current
+  let dx = 0, dy = 0
+  let x = points[0]?.x ?? 0, y = points[0]?.y ?? 0
+  const xy = (a: number, b: number) => `${150 + a * 113},${125 + b * 113}`
+  const raw = points.map(p => xy(p.x, p.y)).join(' ')
+  const filtered = points.map((p, i) => {
+    if (!i || !cutoff) return xy(p.x, p.y)
+    const prev = points[i - 1]
+    const dt = Math.max(.001, (p.time - prev.time) / 1000)
+    const alpha = (hz: number) => 1 - 1 / (1 + 2 * Math.PI * hz * dt)
+    dx += alpha(derivative) * ((p.x - prev.x) / (2 * dt) - dx)
+    dy += alpha(derivative) * ((p.y - prev.y) / (2 * dt) - dy)
+    x += alpha(cutoff + beta * Math.abs(dx)) * (p.x - x)
+    y += alpha(cutoff + beta * Math.abs(dy)) * (p.y - y)
+    return xy(x, y)
+  }).join(' ')
+  return (
+    <VisualPanel title="Thumb movement" chip={!touch ? 'No input' : touch.touched ? 'Touching' : 'Swipe to preview'}
+      caption="The dashed line follows your thumb. The solid line estimates the filtered path from the latest second of samples.">
+      <svg viewBox="0 0 300 250" role="img" aria-label="Raw and smoothed thumb paths">
+        <rect x="30" y="5" width="240" height="240" rx="18" stroke="var(--line-2)" fill="none" />
+        <polyline points={raw} fill="none" stroke="var(--text-2)" strokeWidth="2" strokeDasharray="4 3" />
+        <polyline points={filtered} fill="none" stroke="var(--accent)" strokeWidth="2" />
+        {touch?.touched && <circle cx={150 + touch.x * 113} cy={125 + touch.y * 113} r="5" fill="var(--telemetry)" />}
+      </svg>
+    </VisualPanel>
+  )
+}
+
+// TouchMousePipeline::accelerate applies a second gain after the curve.
+function swipeGain(speed: number, curve: AccelCurveParams, boost: number) {
+  const gain = accelSensitivityAt(speed, curve)
+  return gain * Math.min(4, 1 + Math.max(0, boost) * speed * gain * .003)
+}
+
+function AccelVisual({ boost, speed, current, presets, peak, padPeak, distance, width, touching }: {
+  boost: number; peak: number; padPeak?: number; distance?: number; width?: number; touching: boolean
+  speed: number | null; current: AccelCurveParams; presets: { label: string; params: AccelCurveParams }[] }) {
   const all = [current, ...presets.map(preset => preset.params)]
   const top = niceCeil(Math.max(3000, ...all.map(params => accelCurveSettleSpeed(params) * 1.1)))
-  const maxGain = Math.max(1, ...all.flatMap(params => [params.minSens, params.maxSens])) * 1.1
-  const path = (p: AccelCurveParams) => Array.from({ length: 61 }, (_, index) => { const v = (index / 60) * top; return `${index ? 'L' : 'M'}${40 + (v / top) * 320},${190 - (accelSensitivityAt(v, p) / maxGain) * 160}` }).join(' ')
+  const maxGain = Math.max(1, ...all.flatMap(params => [params.minSens, params.maxSens]), Math.max(current.minSens, current.maxSens) * (boost > 0 ? 4 : 1)) * 1.1
+  const path = (p: AccelCurveParams) => Array.from({ length: 61 }, (_, index) => { const v = (index / 60) * top; return `${index ? 'L' : 'M'}${40 + (v / top) * 320},${190 - (swipeGain(v, p, p === current ? boost : 0) / maxGain) * 160}` }).join(' ')
   return (
-    <VisualPanel title="Acceleration gain" chip={speed === null ? 'No live input' : speed === 0 ? 'Swipe to preview' : `${Math.round(speed)} px/s · ${accelSensitivityAt(speed, current).toFixed(2)}×`} caption={`Swipe this pad to preview gain at your edited sensitivity. The chart spans 0–${top} px/s and 0–${Number(maxGain.toFixed(2))}× gain.`}>
-      <svg viewBox="0 0 380 220" role="img" aria-label={`Trackpad acceleration curve. Swipe speed from 0 to ${top} pixels per second; gain from 0 to ${Number(maxGain.toFixed(2))}.${speed === null ? '' : ` Live: ${Math.round(speed)} pixels per second, ${accelSensitivityAt(speed, current).toFixed(2)} times gain.`}`}>
+    <VisualPanel title="Acceleration gain" chip={speed === null ? 'No live input' : !touching ? 'Swipe to preview' : `${Math.round(speed)} px/s · ${swipeGain(speed, current, boost).toFixed(2)}×`}
+      caption={<>{boost > 0 && 'Gain includes swipe boost. '}Curve speed includes sensitivity. Pad px measures distance{width ? ` (${width} across)` : ''}. Pad px/s is speed before filtering. Lift to reset.</>}>
+      <dl className={styles.peaks}>
+        <dt>Peak curve speed</dt><dd>{touching ? `${Math.round(peak)} px/s` : '—'}</dd>
+        <dt>Peak pad speed</dt><dd>{touching && padPeak != null ? `${Math.round(padPeak)} pad px/s` : '—'}</dd>
+        <dt>Farthest from touchdown</dt><dd>{distance != null ? `${distance.toFixed(1)} pad px` : '—'}</dd>
+      </dl>
+      <svg viewBox="0 0 380 220" role="img" aria-label={`Trackpad acceleration curve. Swipe speed from 0 to ${top} pixels per second; gain from 0 to ${Number(maxGain.toFixed(2))}.${speed === null ? '' : ` Live: ${Math.round(speed)} pixels per second, ${swipeGain(speed, current, boost).toFixed(2)} times gain.`}`}>
         <path d="M40 30 V190 H360" stroke="var(--line-2)" strokeWidth="1.5" fill="none" />
         {presets.map(preset => <g key={preset.label}><path d={path(preset.params)} stroke="var(--text-2)" strokeWidth="1.5" strokeDasharray="4 4" fill="none" /><text x="356" y={190 - (accelSensitivityAt(top, preset.params) / maxGain) * 160 - 4} fill="var(--text-2)" fontSize="10" textAnchor="end">{preset.label}</text></g>)}
         <path d={path(current)} stroke="var(--accent)" strokeWidth="2" fill="none" />
-        {speed !== null && <circle cx={40 + (Math.min(speed, top) / top) * 320} cy={190 - (accelSensitivityAt(speed, current) / maxGain) * 160} r="5" fill="var(--telemetry)" stroke="var(--art-line)" strokeWidth="2"><title>{Math.round(speed)} px/s · {accelSensitivityAt(speed, current).toFixed(2)}×{speed > top ? ' · beyond chart range' : ''}</title></circle>}
+        {speed !== null && <circle cx={40 + (Math.min(speed, top) / top) * 320} cy={190 - (swipeGain(speed, current, boost) / maxGain) * 160} r="5" fill="var(--telemetry)" stroke="var(--art-line)" strokeWidth="2"><title>{Math.round(speed)} px/s · {swipeGain(speed, current, boost).toFixed(2)}×{speed > top ? ' · beyond chart range' : ''}</title></circle>}
         <text x="200" y="212" fill="var(--text-2)" fontSize="10" textAnchor="middle">How fast you swipe →</text>
       </svg>
     </VisualPanel>
   )
 }
 
-function GlideVisual({ decay, minVelocity, speed }: { decay: number; minVelocity: number; speed: number }) {
-  const launch = speed > 0 ? speed : 1200
+function GlideVisual({ decay, minVelocity, speed, touching }: { decay: number; minVelocity: number; speed: number | null; touching: boolean }) {
+  const last = useRef<number | null>(null)
+  if (touching || speed === null) last.current = speed
+  const launch = last.current ?? 0
+  const label = speed === null ? 'No live input' : last.current == null ? 'Swipe to preview'
+    : `${touching ? 'Live' : 'Last lift'} · ${Math.round(launch)} px/s`
   const seconds = decay > 0 ? Math.max(0.1, Math.min(5, Math.log2(Math.max(launch / 40, 1)) / decay * 1.1)) : 1
   const top = Math.max(launch, minVelocity, 1) * 1.1
   const velocity = (time: number) => {
@@ -508,9 +614,12 @@ function GlideVisual({ decay, minVelocity, speed }: { decay: number; minVelocity
   }
   const path = Array.from({ length: 101 }, (_, i) => `${i ? 'L' : 'M'}${40 + i * 3.2},${170 - velocity(seconds * i / 100) / top * 140}`).join(' ')
   return (
-    <VisualPanel title="Coast velocity" chip={`Example launch: ${Math.round(launch)} px/s`} caption="Straight-line coast example using the latest swipe speed, or 1200 px/s at rest. The mapper launches from its remaining filtered momentum.">
+    <VisualPanel title="Coast velocity" chip={label}
+      caption={decay === 0 ? 'Momentum is off. Swipe to see your estimated speed. Raise Trackball decay to preview a coast.'
+        : 'Estimated from your swipe, sensitivity and gain. Filtering and lift-off protection can reduce the actual launch speed.'}>
       <svg viewBox="0 0 380 220" role="img" aria-label={`Coast velocity after a ${Math.round(launch)} pixels per second launch. Launch threshold: ${minVelocity} pixels per second. Decay: ${decay}. Time range: 0 to ${seconds.toFixed(2)} seconds.`}>
         <path d="M40 30 V170 H360" stroke="var(--line-2)" fill="none" />
+        {last.current != null && <circle cx="40" cy={170 - launch / top * 140} r="5" fill="var(--telemetry)" />}
         <path d={path} stroke="var(--accent)" strokeWidth="2.5" fill="none" />
         <path d={`M40 ${170 - minVelocity / top * 140} H360`} stroke="var(--text-2)" strokeDasharray="3 3" />
         <text x="356" y={Math.max(16, 166 - minVelocity / top * 140)} fill="var(--text-2)" fontSize="10" textAnchor="end">Launch threshold: {minVelocity} px/s</text>
@@ -522,7 +631,44 @@ function GlideVisual({ decay, minVelocity, speed }: { decay: number; minVelocity
   )
 }
 /** Pressure over the last few seconds, buffered from telemetry. */
-function PressureVisual({ pressure, dampenAt, packet }: { pressure: number | null; dampenAt: number; packet?: object }) {
+function PressureVisual({ pressure, clickAt, dampenAt, device, side, effect, intensity }: {
+  clickAt: number; pressure: number | null; dampenAt: number; device?: TelemetryDevice | null; side: PadSide; effect: string; intensity: number
+}) {
+  const packet = device?.status
+  const pad = side === 'right' ? packet?.rightPad : side === 'left' ? packet?.leftPad : undefined
+  const bit = side === 'right' ? RAW_BUTTONS.MISC2 : side === 'left' ? RAW_BUTTONS.MISC3 : RAW_BUTTONS.CAPTURE
+  const hardware = pad?.hardwareClick ?? Boolean((packet?.buttons ?? 0) & (1 << bit))
+  const meter = useRef<HTMLDivElement>(null)
+  const previous = useRef<{ down: boolean; threshold: number; count?: number } | null>(null)
+  const [observed, setObserved] = useState(0)
+  const [clicked, setClicked] = useState(false)
+  const target = clickAt || pad?.lastClickPressure || observed
+  useEffect(() => {
+    const last = previous.current
+    const down = clickAt ? Boolean(pad?.touched && (pressure ?? 0) >= clickAt * (last?.down ? .9 : 1)) : hardware
+    // A hardware press can start and end between two telemetry frames.
+    const count = pad?.hardwareClicks
+    const missed = !clickAt && count !== undefined && last?.count !== undefined && count > last.count
+    previous.current = { down, threshold: clickAt, count }
+    if (hardware && pressure && !last?.down) setObserved(pressure)
+    const pressed = last?.threshold === clickAt && ((down && !last.down) || missed)
+    if (!pressed) {
+      if (down !== last?.down || last?.threshold !== clickAt) setClicked(down)
+      return
+    }
+    setClicked(true)
+    // In Test mode the mapper itself plays the configured pulse.
+    if (device && !padOwnedElsewhere(device.activeProfile) &&
+        document.hasFocus() && meter.current?.closest('[data-subpage]') === activeOverlay()) {
+      previewHaptic(effect, intensity, side === 'single' ? 'both' : side, false, device.handle)
+    }
+  }, [device, pad, hardware, pressure, clickAt, effect, intensity, side])
+  useEffect(() => {
+    if (!clicked || previous.current?.down) return
+    const timer = window.setTimeout(() => setClicked(false), 240)
+    return () => window.clearTimeout(timer)
+  }, [clicked, hardware])
+  const progress = target ? Math.min(100, Math.floor((pressure ?? 0) / target * 100)) : 0
   const history = useRef<{ at: number; value: number }[]>([])
   const previousPacket = useRef<object | undefined>(undefined)
   const now = performance.now()
@@ -530,12 +676,25 @@ function PressureVisual({ pressure, dampenAt, packet }: { pressure: number | nul
   else if (packet !== previousPacket.current) history.current.push({ at: now, value: pressure })
   previousPacket.current = packet
   history.current = history.current.filter(entry => now - entry.at <= 2000)
-  const points = history.current.map(({ at, value }, index) => `${index ? 'L' : 'M'}${360 - (now - at) / 2000 * 330},${170 - Math.max(0, Math.min(1, value)) * 140}`).join(' ')
+  const top = Math.min(1, Math.max(.1, target, dampenAt, ...history.current.map(p => p.value)) * 1.15)
+  const y = (v: number) => 170 - Math.min(1, Math.max(0, v / top)) * 140
+  const together = clickAt > 0 && clickAt === dampenAt
+  const points = history.current.map(({ at, value }, index) => `${index ? 'L' : 'M'}${360 - (now - at) / 2000 * 330},${y(value)}`).join(' ')
   return (
-    <VisualPanel title="Press, click, let go" chip={pressure === null ? 'No live pressure' : `pressure ${pressure.toFixed(3)}`} caption="Press the pad and read the pressure; set Fully still just below where it clicks.">
+    <VisualPanel title="Pad pressure" chip={pressure === null ? 'No live pressure' : pressure.toFixed(3)}
+      caption={clickAt ? 'Release below 90% or lift to click again.' : target ? 'The estimate uses your last press. The hardware switch decides when you click.' : 'Press until it clicks once to measure the hardware click pressure.'}>
+      <div ref={meter} className={styles.clickMeter} data-clicked={clicked}>
+        {clicked ? 'Clicked' : !target ? 'Hardware click' : `${progress}% of ${clickAt ? 'click pressure' : 'last click'}`}
+        <progress aria-label={target ? 'Pressure toward click' : 'Pad pressure'} max={target || 1} value={Math.min(target || 1, pressure ?? 0)} />
+      </div>
+      {(target > 0 || dampenAt > 0) && <div className={styles.thresholds}>
+        {target > 0 && <span>{!clickAt ? 'Last click ≈' : together ? 'Click + damping' : 'Click'} {target.toFixed(3)}</span>}
+        {dampenAt > 0 && !together && <span data-damping="">Full damping {dampenAt.toFixed(3)}</span>}
+      </div>}
       <svg viewBox="0 0 380 200" role="img" aria-label={pressure === null ? 'No live pressure' : `Pressure ${pressure.toFixed(3)}`}>
         <path d="M30 170 H360 M30 20 V170" stroke="var(--line-2)" />
-        {dampenAt > 0 && <><path d={`M30 ${170 - dampenAt * 140} H360`} stroke="var(--accent)" strokeDasharray="4 4" /><text x="358" y={166 - dampenAt * 140} fill="var(--accent)" fontSize="10" textAnchor="end">Fully still</text></>}
+        {target > 0 && <path strokeDasharray={clickAt ? undefined : '5 3'} d={`M30 ${y(target)} H360`} stroke="var(--accent)" strokeWidth="2" />}
+        {dampenAt > 0 && !together && <path d={`M30 ${y(dampenAt)} H360`} stroke="var(--text-2)" strokeDasharray="4 4" />}
         <path d={points} stroke="var(--telemetry)" strokeWidth="2" fill="none" />
         <text x="195" y="192" fill="var(--text-2)" fontSize="10" textAnchor="middle">Last 2 seconds →</text>
       </svg>
@@ -560,15 +719,15 @@ function feelGroupFor(page: TrackpadsPageProps, pad: PadConfig, name: string): F
     const strength = FEEL_STRENGTHS.find(item => item.intensity === intensity)?.value ?? (intensity === 0 ? 'off' : 'custom')
     const effects = HAPTIC_EFFECT_CHOICES.filter(item => item !== 'OFF').map(item => ({ value: item, label: EFFECT_NAMES[item] ?? item }))
     if (!effects.some(item => item.value === effect)) effects.push({ value: effect as typeof effects[number]['value'], label: `${effect.toLowerCase()} (imported)` })
-    const feel = { label: 'Try it', run: () => previewHaptic(effect, intensity || 50, previewSide) }
+    const feel = { label: 'Try it', run: () => previewHaptic(effect, intensity || 50, previewSide, false, page.liveDevice?.handle) }
     return (
       <div className={styles.feelColumn} data-feel={title.toLowerCase()}>
         <b>{title}</b><span>{intro}</span>
         <SegmentedRow label="Strength" setting={key(intensityField)} value={strength} onX={feel}
           options={[...FEEL_STRENGTHS.map(item => ({ value: item.value, label: item.label })), ...(strength === 'custom' ? [{ value: 'custom', label: `${intensity}%` }] : [])]}
-          onChange={next => { const found = FEEL_STRENGTHS.find(item => item.value === next); if (found) { writeChoice(page.setText, { [key(intensityField)]: found.intensity || (separate ? 0 : null) }, { [key(intensityField)]: 0 }); if (found.intensity) previewHaptic(effect, found.intensity, previewSide) } }} />
+          onChange={next => { const found = FEEL_STRENGTHS.find(item => item.value === next); if (found) { writeChoice(page.setText, { [key(intensityField)]: found.intensity || (separate ? 0 : null) }, { [key(intensityField)]: 0 }); if (found.intensity) previewHaptic(effect, found.intensity, previewSide, false, page.liveDevice?.handle) } }} />
         <SegmentedRow label="Effect" setting={key(effectField)} value={effect} options={effects} onX={feel} disabled={intensity === 0 ? 'Pick a strength first.' : undefined}
-          onChange={next => { writeKey(page.setText, key(effectField), next); previewHaptic(next, intensity, previewSide) }} />
+          onChange={next => { writeKey(page.setText, key(effectField), next); previewHaptic(next, intensity, previewSide, false, page.liveDevice?.handle) }} />
         {extra}
       </div>
     )

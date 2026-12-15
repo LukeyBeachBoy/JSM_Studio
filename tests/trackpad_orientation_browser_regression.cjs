@@ -48,7 +48,7 @@ const cases = native.stdout.trim().split(/\r?\n/).map(line => line.split(',').ma
     await patch({angle:-90});assert.equal(Number(await point.getAttribute('cx')),228)
     // Actual mapper remains at90; changing configuration must use raw input exactly once.
     await patch({angle:90,point:{x:.8,y:0}});assert.equal(Number(await point.getAttribute('cy')),168)
-    const slider=page.getByRole('slider').filter({hasText:'Pad rotation'});await slider.focus();await page.keyboard.press('ArrowRight')
+    const slider=page.getByRole('slider').filter({hasText:'Pad rotation'});await slider.locator('button').filter({hasText:'▸'}).click()
     await page.waitForFunction(()=>document.querySelector('[data-pad-orientation]').getAttribute('aria-label').includes('95 degrees'))
     await patch({side:'left',angle:90,point:{x:0,y:-.8}});assert.equal(Number(await point.getAttribute('cx')),340)
     await patch({handle:2,point:{x:-.8,y:0}});assert.equal(Number(await point.getAttribute('cy')),56)
@@ -59,10 +59,10 @@ const cases = native.stdout.trim().split(/\r?\n/).map(line => line.split(',').ma
     for(const theme of ['dark','light']) for(const width of [1440,900]){
       await page.evaluate(theme=>{document.documentElement.dataset.theme=theme},theme)
       await page.setViewportSize({width,height:width===900?600:1000})
-      for(const group of ['orientation','speed','glide','feel']){
+      for(const group of ['orientation','speed','smoothing','glide','click','feel']){
         await patch({group,online:true,touched:true,raw:true,angle:45})
         if(group==='orientation') await svg.scrollIntoViewIfNeeded()
-        if(group==='speed') await page.getByText('Acceleration',{exact:true}).waitFor()
+        if(group==='speed') await page.getByText('Acceleration curve',{exact:true}).waitFor()
         if(group==='feel') await page.getByRole('heading',{name:'Haptics',exact:true}).waitFor()
         const sheet=page.locator('[data-subpage]').last()
         const overflow=await sheet.evaluate(el=>el.scrollWidth>el.clientWidth+1);assert.equal(overflow,false,`${group} overflow at${width}`)

@@ -135,7 +135,7 @@ function VariantPage({ onClose, text, effectiveText, configName, devices, model,
             </section>
             </details>
             {connected.length + savedModels.length > 1 && <SegmentedRow label="Controller" hint="Each controller gets its own bindings in this game config" value={target}
-              options={[...connected.map(candidate => ({ value: controllerTargetKey(candidate), label: controllerVariantLabel(candidate) })), ...savedModels.map(key => ({ value: key, label: `${controllerVariantLabel(deviceFor(key))} (${targetModel(key) === key ? 'model default' : 'disconnected'})` }))]}
+              options={[...connected.map(candidate => ({ value: controllerTargetKey(candidate), label: controllerVariantLabel(candidate, connected) })), ...savedModels.map(key => ({ value: key, label: `${controllerVariantLabel(deviceFor(key))} (${targetModel(key) === key ? 'model default' : 'disconnected'})` }))]}
               onChange={key => { setTarget(key); if (model) onModel(key) }} />}
             {single && dualLayout && target && <SegmentedRow label="Touchpad uses" hint={`${name} has one. The other pad’s layout stays saved.`} value={controllerPadSource(text, target)}
               options={[{ value: 'right', label: 'Right trackpad', caption: 'The Steam right trackpad’s layout' }, { value: 'left', label: 'Left trackpad', caption: 'The Steam left trackpad’s layout' }]}

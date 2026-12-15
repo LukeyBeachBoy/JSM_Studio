@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import { Icon, type IconName } from '../components/icons/Icon'
 
@@ -93,7 +94,7 @@ export function ConfigurationMenu({ open, configName, status, items, onClose }: 
   // on "Review changes · Nothing unsaved" (UX review, S1).
   const landing = items.find(item => item.defaultFocus && !item.idle) ?? items.find(item => !item.idle && item.defaultFocus !== false)
 
-  return (
+  return createPortal(
     <div className="modal-overlay config-menu-overlay" onMouseDown={event => { if (event.target === event.currentTarget) { event.preventDefault(); onClose() } }}
       // B inside a list goes back up to the menu, not out of it. Handled
       // before useKeyboardNav, which would press Close.
@@ -152,6 +153,6 @@ export function ConfigurationMenu({ open, configName, status, items, onClose }: 
           </div>
         )}
       </div>
-    </div>
+    </div>, document.body,
   )
 }

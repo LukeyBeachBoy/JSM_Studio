@@ -1,4 +1,5 @@
 import { detachStickMenu, stickMenuLinks, isDirectStickMenu } from '../utils/stickMenus'
+import { activatorTarget } from '../utils/layers'
 import { readVirtualMenus, writeVirtualMenus } from '../utils/virtualMenus'
 import { ProfileTiming } from './ProfileTiming'
 import { resolveOverlayMenus } from '../utils/overlayLayout'
@@ -875,7 +876,7 @@ export function KeymapControls({
   const { actions: buttonLayerActions } = useContext(LayerUsageContext)
   useEffect(() => {
     if (!focusedMappingGroups.includes('face')) return
-    const set = (command: string) => isCommandBound(command) || Boolean(specialsByButton[command.toUpperCase()]) || buttonLayerActions.some(action => action.input.replace(/^!/, '') === command)
+    const set = (command: string) => isCommandBound(command) || Boolean(specialsByButton[command.toUpperCase()]) || buttonLayerActions.some(action => activatorTarget(action.input) === command)
     publishSectionCounts(Object.fromEntries(listMappingGroups.map(([key, group]) => [key, { bound: group.buttons.filter(button => set(button.command)).length, total: group.buttons.length }])))
   }, [focusedMappingGroups, listMappingGroups, isCommandBound, specialsByButton, buttonLayerActions])
 
@@ -1287,7 +1288,9 @@ export function KeymapControls({
 
   if (inlineCommand) {
     const button = visualButtonByCommand[inlineCommand.toUpperCase()]
-    return button ? <InlineBindingHost onClose={onInlineClose}>{renderButtonCard(button, { defaultOpen: true, modeshifts: true })}</InlineBindingHost> : null
+    // Keyed by input: a sheet that hands over to another input (the left grip's
+    // "R4 sends nothing") starts R4's afresh rather than keeping the grip's state.
+    return button ? <InlineBindingHost key={inlineCommand.toUpperCase()} onClose={onInlineClose}>{renderButtonCard(button, { defaultOpen: true, modeshifts: true })}</InlineBindingHost> : null
   }
 
   return (

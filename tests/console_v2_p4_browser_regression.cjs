@@ -252,17 +252,17 @@ const PROFILE = [
     assert.equal(await current(rightPad), 'MOUSE')
     await page.locator(`${rightPad} [data-trackpad-fine-tune]`).click()
     await group('speed')
-    await pick('Acceleration', 'Gentle')
+    await pick('Acceleration curve', 'Gentle')
     text = await saved()
     assert.deepEqual([keyOf(text, 'TOUCHPAD_ACCEL_CURVE'), keyOf(text, 'TOUCHPAD_ACCEL_MAX_GAIN')], ['NATURAL', '1.6'], 'Gentle is a natural curve up to 1.6×')
-    await pick('Acceleration', 'Strong')
+    await pick('Acceleration curve', 'Strong')
     assert.equal(keyOf(await saved(), 'TOUCHPAD_ACCEL_MAX_GAIN'), '2.5', 'Strong is up to 2.5×')
-    await pick('Acceleration', 'Off')
+    await pick('Acceleration curve', 'Off')
     text = await saved()
     assert.deepEqual([keyOf(text, 'TOUCHPAD_ACCEL_CURVE'), keyOf(text, 'TOUCHPAD_ACCEL_MAX_GAIN')], [null, null], 'Off removes the curve')
     // Advanced: TOUCHPAD_ACCELERATION is reachable.
     await sub().locator('button').filter({ hasText: /^Advanced/ }).click()
-    await sub().last().locator('[role="slider"]').filter({ hasText: 'Legacy acceleration' }).first().waitFor()
+    await sub().last().locator('[role="slider"]').filter({ hasText: 'Swipe boost' }).first().waitFor()
     await shot('trackpads-speed-advanced')
     await page.keyboard.press('Escape'); await page.waitForTimeout(250)
     await group('feel')
@@ -271,7 +271,7 @@ const PROFILE = [
 
     // =============================================================== Home ▸ Trackpad feel
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('jsm:open-sheet', { detail: 'mouseFeel' })))
-    await sub().locator('[data-group="glide"][aria-current="true"]').waitFor({ timeout: 5000 })
+    await sub().locator('[data-group="smoothing"][aria-current="true"]').waitFor({ timeout: 5000 })
     assert.equal(await page.locator('[data-trackpad-page]').count() > 0, true, 'the Trackpad feel link lands on Trackpads')
     await closeSub()
 

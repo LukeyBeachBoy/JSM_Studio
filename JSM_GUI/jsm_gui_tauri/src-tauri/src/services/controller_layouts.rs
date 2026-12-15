@@ -11,6 +11,7 @@ pub fn target(device: &Value) -> String {
 pub fn translate(key: &str, left: bool) -> String {
     fn token(t: &str, left: bool) -> String {
         let side = if left { "LEFT_" } else { "RIGHT_" };
+        if t == format!("{side}TOUCHPAD_CLICK_THRESHOLD") {return t.into();}
         if t == format!("{side}GRID_REQUIRES_CLICK") {return "TOUCHPAD_GRID_REQUIRES_CLICK".into();}
         if let Some(rest) = t.strip_prefix(side) { if rest.starts_with("TOUCH") || rest.starts_with("GRID_") {return rest.into();} }
         let grid = if left {"LT"} else {"RT"};
@@ -64,11 +65,45 @@ pub fn project(text: &str, model: &str) -> String {
         } else {result.push(line.clone());}
     }
     // Runtime model rows must not override composed layer assignments later.
-    result.extend(additions); result.extend(overrides.iter().filter(|l|!l.starts_with("# @layer ")).cloned());
+    result.extend(additions);
+    // A removed chord falls through to the next active binding. A deliberate
+    // NONE remains in the projection and suppresses the button instead.
+    let chord = |line: &str| {
+        let (key, value) = line.split('#').next()?.split_once('=')?;
+        key.contains(',').then(|| (key.split_whitespace().collect::<String>().to_uppercase(), value.trim() == "NO_CHORD"))
+    };
+    for line in overrides.iter().filter(|l| !l.starts_with("# @layer ")) {
+        if let Some((removed, true)) = chord(line) {
+            result.retain(|previous| chord(previous).map_or(true, |(key, _)| key != removed));
+        } else {
+            result.push(line.clone());
+        }
+    }
     for layer in layers.iter().filter(|l|l["deleted"].as_bool()!=Some(true)) {result.push(format!("# @layer {layer}"));}
+    // "# @layer-action-removed X = toggle id": this controller drops a switch the
+    // shared layout has (the editor writes it when one is removed or replaced).
+    let action_key = |rest: &str| rest.split_once('=').map(|(input, value)| format!("{}={}", input.trim().to_uppercase(), value.trim()));
+    let removed: Vec<String> = overrides.iter().filter_map(|l| l.trim().strip_prefix("# @layer-action-removed ")).filter_map(action_key).collect();
+    result.retain(|line| {
+        let line = line.trim();
+        if line.starts_with("# @layer-action-removed ") { return false; }
+        line.strip_prefix("# @layer-action ").and_then(action_key).map_or(true, |key| !removed.contains(&key))
+    });
     result.join("\n")
 }
 #[cfg(test)] mod tests {use super::*;
+#[test] fn removing_a_chord_skips_only_that_condition_on_that_device() {
+    let device = "type-24-device-0000000000000001";
+    let text = format!("L,RSR = X_A\n# @controller type-24 TOUCH,RSR = X_RT\n# @controller {device} RSR = X_RT\n# @controller {device} TOUCH,RSR = NO_CHORD");
+    let view = project(&text, device);
+    assert!(!view.contains("TOUCH,RSR"));
+    assert!(view.contains("L,RSR = X_A"));
+    assert!(view.lines().any(|line| line == "RSR = X_RT"));
+    assert!(project(&text, "type-24").contains("TOUCH,RSR = X_RT"));
+    let rebound = project(&format!("{text}\n# @controller {device} TOUCH,RSR = NONE"), device);
+    assert!(rebound.contains("TOUCH,RSR = NONE"));
+    assert!(!rebound.contains("NO_CHORD"));
+}
 #[test] fn identical_controllers_keep_separate_gyro_and_layers() {
  let a="type-24-device-0000000000000001"; let b="type-24-device-0000000000000002";
  let text=format!("GYRO_SENS = 2\nS = SPACE\n# @controller type-24 S = ENTER\n# @controller {b} GYRO_SENS = 0\n# @controller {b} # @layer {{\"id\":\"drive\",\"name\":\"Driving\",\"overrides\":{{\"S\":\"J\"}}}}");
@@ -82,5 +117,11 @@ pub fn project(text: &str, model: &str) -> String {
  let ds=project(text,"type-5");assert!(ds.contains("TOUCHPAD_MODE =  MOUSE"));assert!(ds.ends_with("S = ENTER"));assert!(ds.contains("T1 =  J"));
  let steam=project(text,"type-24");assert!(steam.ends_with("S = F"));assert!(!steam.contains("T1 =  J"));
  assert_eq!(translate("MISC3,LT2",true),"CAPTURE,T2");
+}
+#[test] fn a_controller_can_drop_a_shared_layer_switch() {
+ let text="RSR = LMOUSE\n# @layer-action !MISC6,RSR = toggle drive\n# @controller type-24 # @layer-action-removed !MISC6,RSR = toggle drive\n# @controller type-24 # @layer-action !MISC6,RSR = remove drive";
+ let steam=project(text,"type-24");
+ assert!(!steam.contains("= toggle drive")); assert!(steam.contains("# @layer-action !MISC6,RSR = remove drive")); assert!(!steam.contains("layer-action-removed"));
+ assert!(project(text,"type-5").contains("toggle drive"));
 }
 }

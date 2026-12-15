@@ -68,7 +68,7 @@ export const MINI_BUTTONS: ButtonDefinition[] = [
 ]
 
 export const TOUCH_BUTTONS: ButtonDefinition[] = [
-  { command: 'TOUCH', descriptionKey: 'buttons.descriptions.touchContact', playstation: 'Touch', xbox: 'Touch', steam: 'Right pad touch' },
+  { command: 'TOUCH', descriptionKey: 'buttons.descriptions.touchContact', playstation: 'Touch', xbox: 'Touch', steam: 'Right Trackpad Touch' },
   { command: 'CAPTURE', descriptionKey: 'buttons.descriptions.touchpadClick', playstation: 'Touchpad click', xbox: 'Click' },
 ]
 
@@ -109,7 +109,7 @@ export const MISC_BUTTONS: ButtonDefinition[] = [
   ...AZERON_BUTTONS,
   { command: 'MISC2', descriptionKey: 'buttons.descriptions.extraButton2', playstation: 'Misc 2', xbox: 'Misc 2', steam: 'Right pad click' },
   { command: 'MISC3', descriptionKey: 'buttons.descriptions.extraButton3', playstation: 'Misc 3', xbox: 'Misc 3', steam: 'Left pad click' },
-  { command: 'MISC4', descriptionKey: 'buttons.descriptions.extraButton4', playstation: 'Misc 4', xbox: 'Misc 4', steam: 'Left pad touch' },
+  { command: 'MISC4', descriptionKey: 'buttons.descriptions.extraButton4', playstation: 'Misc 4', xbox: 'Misc 4', steam: 'Left Trackpad Touch' },
   { command: 'MISC5', descriptionKey: 'buttons.descriptions.extraButton5', playstation: 'Misc 5', xbox: 'Misc 5', steam: 'Right grip' },
   { command: 'MISC6', descriptionKey: 'buttons.descriptions.extraButton6', playstation: 'Misc 6', xbox: 'Misc 6', steam: 'Left grip' },
 ]

@@ -16,7 +16,7 @@ import {
 } from '../utils/keymap'
 import { bindingSpecialKeys, keyName } from '../constants/configKeys'
 import type { GyroActivationMode } from '../utils/gyroActivation'
-import { parseGyroActivation, writeGyroActivation } from '../utils/gyroActivation'
+import { activationInputs, activationWithInputs, parseGyroActivation, writeGyroActivation } from '../utils/gyroActivation'
 import { bindingTargetAlias } from '../utils/bindingAliases'
 import {
   analyzeVirtualControllerConfig,
@@ -54,9 +54,16 @@ const removeTrackballDecayIfUnused = (text: string) => {
   return isTrackballBindingPresent(text) ? text : removeKeymapEntry(text, keyName.TRACKBALL_DECAY)
 }
 
-const clearSpecialAssignmentsForButton = (text: string, button: string) => {
+// GYRO_ON / GYRO_OFF = <buttons> is the Gyro tab's "When is gyro on?", which
+// works alongside whatever those buttons are bound to (GYRO_ON = ZL with
+// ZL = X_LT aims and sends the trigger). Editing a button's binding must leave
+// it there; only giving the button a gyro action of its own replaces it.
+const GYRO_ACTIVATION_SETTINGS = new Set<string>(TOGGLE_SPECIALS)
+
+const clearSpecialAssignmentsForButton = (text: string, button: string, keepActivation = false) => {
   let next = text
   SPECIAL_COMMANDS.forEach(cmd => {
+    if (keepActivation && GYRO_ACTIVATION_SETTINGS.has(cmd)) return
     const assignment = getKeymapValue(next, cmd)
     if (!assignment) return
     const tokens = assignment.split(/\s+/).filter(Boolean)
@@ -93,8 +100,7 @@ export function useBindingsConfig({ configText, readText, setConfigText }: Bindi
     options?: { modifier?: string; writeMode?: BindingWriteMode }
   ) => {
     setConfigText(prev => {
-      let next = clearSpecialAssignmentsForButton(prev, button)
-      next = clearToggleAssignments(next, button)
+      let next = clearSpecialAssignmentsForButton(prev, button, true)
       const assignmentKey = slot === 'double' ? `${button},${button}`
         : options?.modifier ? `${options.modifier}${slot === 'chord' ? ',' : slot === 'simultaneous' ? '+' : '*'}${button}` : button
       const inherited = getKeymapValue(readSource, assignmentKey)
@@ -181,6 +187,17 @@ export function useBindingsConfig({ configText, readText, setConfigText }: Bindi
   }
 
   const handleClearSpecialAction = (specialCommand: string, buttonCommand: string) => {
+    if (GYRO_ACTIVATION_SETTINGS.has(specialCommand)) {
+      const current = parseGyroActivation(readSource)
+      const mode = specialCommand === keyName.GYRO_ON ? 'hold_on' : 'hold_off'
+      if (current.mode !== mode) return
+      const { match, conditions } = activationInputs(current.button)
+      const remaining = conditions.filter(condition => condition.input !== buttonCommand.toUpperCase())
+      if (remaining.length === conditions.length) return
+      const next = activationWithInputs(mode, match, remaining)
+      setConfigText(prev => writeGyroActivation(prev, next.mode, next.button))
+      return
+    }
     setConfigText(prev => {
       const assignment = getKeymapValue(prev, specialCommand)
       if (assignment) {

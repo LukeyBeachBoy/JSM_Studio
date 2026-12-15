@@ -83,7 +83,7 @@ export type AccelCurveParams = {
    * held at the top past this input's maximum.
    */
   ownRange?: { min: number; max: number }
-  steadying?: { cutoff: number; recovery: number; floor: number; enabled: boolean }
+  steadying?: { cutoff: number; recovery: number; floor: number; enabled: boolean; curve?: string }
 }
 
 const clampUnit = (value: number) => Math.min(Math.max(value, 0), 1)
@@ -103,8 +103,10 @@ export function accelSensitivityAt(speed: number, p: AccelCurveParams): number {
   const base = baseAccelSensitivityAt(speed, p)
   if (factor >= 1) return base
   const floor = Number.isFinite(s.floor) ? Math.min(Math.max(0, s.floor), Math.max(0, base)) : 0
-  // Match gyroSteadyingSensitivity: C2-continuous, stateless floor recovery.
-  const blend = clampUnit(factor * factor * factor * (10 + factor * (-15 + 6 * factor)))
+  // Match the native stateless recovery, including its legacy smooth default.
+  const blend = s.curve === 'NATURAL' ? 1 - (1 - factor) ** 3
+    : s.curve === 'LINEAR' ? factor
+    : clampUnit(factor * factor * factor * (10 + factor * (-15 + 6 * factor)))
   return floor + blend * (base - floor)
 }
 

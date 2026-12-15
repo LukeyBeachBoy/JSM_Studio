@@ -113,12 +113,17 @@ fn extract(_exe_path: &str) -> Option<AppIcon> {
 /// when cancelled or unavailable.
 #[cfg(target_os = "windows")]
 pub fn pick_executable() -> Option<String> {
-    std::thread::spawn(windows::pick_executable).join().ok().flatten()
+    std::thread::spawn(|| windows::pick_file("Programs (*.exe)\0*.exe\0All files (*.*)\0*.*\0", "Choose the game or app")).join().ok().flatten()
 }
 
 #[cfg(not(target_os = "windows"))]
 pub fn pick_executable() -> Option<String> {
     None
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn pick_artwork() -> Option<String> {
+    windows::pick_file("Images (*.jpg, *.png, *.webp)\0*.jpg;*.jpeg;*.png;*.webp\0", "Choose game artwork")
 }
 
 #[cfg(target_os = "windows")]
@@ -234,10 +239,10 @@ mod windows {
         (rows > 0).then_some((width, height, pixels))
     }
 
-    pub fn pick_executable() -> Option<String> {
+    pub(super) fn pick_file(filter: &str, title: &str) -> Option<String> {
         let mut file = vec![0u16; 32 * 1024];
-        let filter = wide("Programs (*.exe)\0*.exe\0All files (*.*)\0*.*\0");
-        let title = wide("Choose the game or app");
+        let filter = wide(filter);
+        let title = wide(title);
         let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
         ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
         ofn.lpstrFilter = filter.as_ptr();

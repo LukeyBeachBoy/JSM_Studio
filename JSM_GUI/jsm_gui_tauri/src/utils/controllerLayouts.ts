@@ -53,6 +53,7 @@ export const hasEffectiveControllerVariant = (text: string, target: string) => h
 
 export function translateControllerToken(token: string, side: 'left' | 'right') {
   const prefix = `${side.toUpperCase()}_`
+  if (token === `${prefix}TOUCHPAD_CLICK_THRESHOLD`) return token // No single-pad pressure equivalent
   if (token === `${prefix}GRID_REQUIRES_CLICK`) return 'TOUCHPAD_GRID_REQUIRES_CLICK'
   if (token.startsWith(prefix) && /^(TOUCH|GRID_)/.test(token.slice(prefix.length))) return token.slice(prefix.length)
   if (new RegExp(`^${side === 'left' ? 'LT' : 'RT'}\\d+$`).test(token)) return token.slice(1)
@@ -92,13 +93,37 @@ export function projectController(text: string, model: string, effectiveBase = c
   const adapted = adaptControllerBase(inherited, model, controllerPadSource(text, model), text.split(/\r?\n/).some(line => line.match(pad)?.[1] === model))
   const overrides = controllerOverrides(effectiveBase, model).concat(controllerOverrides(text, model))
   const baseLayers = readLayers(adapted), variantLayers = [...new Map(overrides.flatMap(line => readLayers(line)).map(layer => [layer.id, layer])).values()]
-  const merged = baseLayers.filter(layer => !variantLayers.some(variant => variant.id === layer.id)).concat(variantLayers.filter(layer => !(layer as typeof layer & { deleted?: boolean }).deleted))
-  return writeLayers([adapted, ...overrides.filter(line => !/^#\s*@layer\s/.test(line))].join('\n'), merged)
+  // A layer this controller overrides stays in the shared layout's place: its
+  // colour is its place, so a rename or an icon here must not move it to the end.
+  const deleted = (layer: (typeof variantLayers)[number]) => (layer as typeof layer & { deleted?: boolean }).deleted
+  const merged = baseLayers.map(layer => variantLayers.find(variant => variant.id === layer.id) ?? layer)
+    .concat(variantLayers.filter(layer => !baseLayers.some(base => base.id === layer.id))).filter(layer => !deleted(layer))
+  // "# @layer-action-removed X = toggle id": this controller drops a switch the
+  // shared layout has (foldController writes it when one is removed or replaced).
+  const removed = new Set(overrides.filter(line => removedActionMarker.test(line)).map(line => identity(line)))
+  let lines = adapted.split(/\r?\n/)
+  // NO_CHORD skips this condition entirely. NONE is still a real binding
+  // that consumes the button while the condition holds.
+  for (const line of overrides) {
+    if (/^#\s*@layer\s/.test(line) || removedActionMarker.test(line)) continue
+    if (/=\s*NO_CHORD\s*$/.test(stripComment(line))) {
+      const key = commandKey(line)
+      if (key?.includes(',')) {
+        lines = lines.filter(previous => commandKey(previous) !== key)
+        continue
+      }
+    }
+    lines.push(line)
+  }
+  return writeLayers(lines.filter(line => !removed.has(identity(line))).join('\n'), merged)
 }
+const removedActionMarker = /^\s*#\s*@layer-action-removed\s/
 
 function identity(line: string): string | null {
   const layer = line.match(/^\s*#\s*@layer\s+(.+)$/)
   if (layer) { try { return `@layer:${JSON.parse(layer[1]).id}` } catch { return null } }
+  const removedAction = line.match(/^\s*#\s*@layer-action-removed\s+([^=]+)=(.*)$/)
+  if (removedAction) return `@layer-action:${removedAction[1].trim().toUpperCase()}:${removedAction[2].trim()}`
   const annotation = line.match(/^\s*#\s*@(label|icon|overlay|layer-action|gyro-curve)\s+([^=]+)=/)
   if (annotation?.[1] === 'layer-action') return `@layer-action:${annotation[2].trim().toUpperCase()}:${line.slice(line.indexOf('=') + 1).trim()}`
   if (annotation) return `@${annotation[1]}:${annotation[2].trim().toUpperCase()}`
@@ -180,8 +205,13 @@ export function foldController(text: string, model: string, before: string, afte
     else if (key.startsWith('@layer:')) {
       const previous = JSON.parse(old.get(key)!.replace(/^#\s*@layer\s+/, ''))
       overrides.set(key, `# @layer ${JSON.stringify({ ...previous, overrides: {}, deleted: true })}`)
-    } else if (!key.startsWith('@')) { if (bindingAssignment(key)) overrides.set(key, `${key} = NONE`); else overrides.delete(key) }
+    } else if (!key.startsWith('@')) {
+      if (bindingAssignment(key)) overrides.set(key, `${key} = ${key.includes(',') ? 'NO_CHORD' : 'NONE'}`)
+      else overrides.delete(key)
+    }
     else if (/^@(label|icon):/.test(key)) overrides.set(key, old.get(key)!.split('=')[0].trimEnd() + ' =')
+    // A layer switch the shared layout has: say this controller drops it.
+    else if (key.startsWith('@layer-action:') && base?.has(key)) overrides.set(key, old.get(key)!.replace(/@layer-action\s+/, '@layer-action-removed '))
     else overrides.delete(key)
   }
   const kept = foldSharedOverlays(sharedText.split(/\r?\n/).filter(line => line.match(row)?.[1] !== model), before, after)
@@ -280,7 +310,15 @@ export function rebindForController(text: string, effectiveText: string, model: 
   }
   return foldController(text, model, before, after)
 }
-export const controllerVariantLabel = (device?: TelemetryDevice) => device ? controllerDisplayName(device.type) + (controllerModelKey(device).endsWith('-edge') ? ' Edge' : '') + (device.controllerId && device.type !== 25 ? ` · ${device.controllerId.slice(-6).toUpperCase()}` : '') : 'Shared base'
+/** A controller's plain name ("Steam Controller"). Pass `peers` (the controllers
+ *  shown alongside it) to add a short ID only when another one has the same name,
+ *  so a lone controller never shows a cryptic number. */
+export const controllerVariantLabel = (device?: TelemetryDevice, peers: TelemetryDevice[] = []) => {
+  if (!device) return 'Shared base'
+  const name = (candidate: TelemetryDevice) => controllerDisplayName(candidate.type) + (controllerModelKey(candidate).endsWith('-edge') ? ' Edge' : '')
+  const twin = peers.some(peer => peer !== device && peer.controllerId !== device.controllerId && name(peer) === name(device))
+  return name(device) + (twin && device.controllerId ? ` · ID ${device.controllerId.slice(-4).toUpperCase()}` : '')
+}
 
 /** Relocate the original assignments, including both axes and inline comments.
  * Moving every occurrence keeps an earlier shared assignment from resurfacing. */

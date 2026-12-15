@@ -1316,6 +1316,10 @@ GYRO_OFF = RIGHT_STICK   # Gyro off when using right stick
 ZLF,GYRO_OFF = NONE\     # RS does not turn gyro off when ZLF is pressed
 ZLF,GYRO_OFF = NONE      # oops undo
 8. Touchpad  8. 触摸板
+On the 2026 Steam Controller, `LEFT_TOUCHPAD_CLICK_THRESHOLD` and `RIGHT_TOUCHPAD_CLICK_THRESHOLD` set the pressure for the click binding and its haptic. Zero keeps the hardware click. A positive value up to 1 replaces that switch for the selected pad. Lift or ease below 90% of the threshold to release. Choose a value you can reach on the live pressure chart. `TOUCHPAD_CLICK_DAMPEN_THRESHOLD` separately lets the cursor settle before the click. Set it to zero to follow the click.
+
+The 2026 Steam Controller pad is 1920 pad pixels across. `TOUCHPAD_REST_RADIUS` measures distance from a resting position. `TOUCHPAD_MOVEMENT_THRESHOLD` measures pad pixels per second after smoothing and before sensitivity. In Fine-tune, hold your thumb still and compare its maximum drift and peak pad speed with these settings. The live pad readings are sampled before smoothing, so they give a starting point. The acceleration curve includes sensitivity.
+
 The touchpad always offers the TOUCH button binding. It will be pressed if there is any touch point active. This binding will overlap with other touch buttons and can be useful to disable gyro for example, or bring up the game map. There is also a dual stage mode setting for the touchpad touch and click: TOUCHPAD_DUAL_STAGE_MODE which can be any mode explained in the analog triggers, where CAPTURE is the full press or click and TOUCH is the soft press. The default setting is NO_SKIP.
 触控板始终提供 TOUCH 按钮绑定。只要有触摸点处于激活状态，该按钮就会被按下。此绑定会与其他触摸按钮的功能重叠，例如，可用于禁用陀螺仪或调出游戏地图。触控板的触摸和点击还有一个双段模式设置： TOUCHPAD_DUAL_STAGE_MODE ，它可以是模拟扳机键中描述的任何模式，其中 CAPTURE 表示完全按下或点击，TOUCH 表示轻按。默认设置为 NO_SKIP。
 The most important setting for the touchpad is simply TOUCHPAD_MODE which will determine the primary functionality of the touchpad. Here are two possible values:
@@ -1594,8 +1598,8 @@ A deadzone produces no output for small movement. A positive Steadying Floor
 preserves tiny intentional movement with reduced sensitivity. It is useful for
 high dynamic-range setups, including Quadratic acceleration, and composes with
 LINEAR, NATURAL, POWER, QUADRATIC, SIGMOID, JUMP and static sensitivity.
-Zero on both axes retains the original velocity attenuation, including its effect
-on the speed entering acceleration. When either axis has a positive floor, the
+With the default SMOOTH curve and fixed RWS, zero on both axes retains the original velocity attenuation, including its effect
+on the speed entering acceleration. When either floor is positive or relative mode or a different curve is selected, the
 normal curve is evaluated at the unattenuated speed, then both axes use
 `floor + blend * (curveSensitivity - floor)`, where
 `t = clamp(speed / recovery, 0, 1)` and
@@ -1603,6 +1607,28 @@ normal curve is evaluated at the unattenuated speed, then both axes use
 and curvature at its endpoints, joining the normal curve without a corner
 at recovery. The zero-floor legacy path still uses its original linear factor.
 No extra filtering, latency or sample history is added.
+
+### GYRO_STEADYING_CURVE — Recovery shape
+
+Choose `SMOOTH` (the default blend above), `LINEAR` (blend = t) or `NATURAL`
+(blend = 1 − (1 − t)³). Natural responds quickly to small movements and levels
+off at full recovery. The acceleration curve remains independent.
+
+### GYRO_STEADYING_RELATIVE and GYRO_STEADYING_PERCENT
+
+Turn `GYRO_STEADYING_RELATIVE = ON` to follow changes to slow-turn or static
+sensitivity. `GYRO_STEADYING_PERCENT = X [Y]` accepts 0 to 100 per axis.
+The default of 40 gives 2 RWS at a base of 5 RWS. Set relative mode to OFF
+(the default) to restore the saved fixed floor.
+
+### GYRO_SMOOTH_VERTICAL_ONLY — Vertical smoothing
+
+With `GYRO_SMOOTH_VERTICAL_ONLY = ON`, the moving average and exponential
+filters respond to vertical speed alone. Horizontal aim bypasses those filters
+and the One Euro filter. OFF (default) smooths both axes. Set a smoothing
+threshold and time or enable One Euro for this option to have an effect.
+
+### Steadying cutoff and recovery
 
 The gyro cutoff suppresses turns strictly slower than `GYRO_CUTOFF_SPEED`.
 Set it to zero to allow every turn. `GYRO_STEADYING = OFF` uses the base

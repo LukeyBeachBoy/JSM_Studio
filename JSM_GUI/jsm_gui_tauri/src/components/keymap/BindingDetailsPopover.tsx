@@ -8,6 +8,7 @@ import { describeBinding } from '../../utils/bindingDescription'
 import { useSettingOriginInfo } from './settingOriginInfo'
 import { Dialog } from '../ui/Dialog'
 import { useShell } from '../../shell/ShellContext'
+import { inputDisplayName } from '../../keymap/inputNames'
 import { describeValue } from '../modes/modeText'
 import { useInputVariant, requestOpenBinding } from './binding/variantScope'
 import styles from './binding/binding.module.css'
@@ -45,7 +46,7 @@ export function BindingDetailsPopover({ command, title, label, glyph, summary, m
   const uses = useInputUses(command)
   const variant = useInputVariant(command)
   const { actions, layers, onSelect, selected } = useContext(LayerUsageContext)
-  const layerActions = actionsOnInput(actions, command).map(action => describeAction(action, layers))
+  const layerActions = actionsOnInput(actions, command).map(action => describeAction(action, layers, input => inputDisplayName(input, shell.family)))
   const [focusedMode, setFocusedMode] = useState<string | null>(null)
   const key = command.toUpperCase()
   const config = shell.configName ?? 'This configuration'
@@ -131,8 +132,8 @@ export function BindingDetailsPopover({ command, title, label, glyph, summary, m
             <div className={styles.detailRow}>
               <span />
               <span className={styles.detailRowText}>
-                <b>{variant.label} layout</b>
-                <span>{variant.changed ? `Changed for this controller only · other controllers use the shared layout` : 'Shared with every controller · nothing changed for this one'}</span>
+                <b>{variant.label}</b>
+                <span>{variant.changed ? `Just for your ${variant.label} · ${variant.shared ? `other controllers send ${describeBinding(variant.shared, t) || 'nothing'}` : 'other controllers keep the usual binding'}` : 'Same on every controller'}</span>
               </span>
               <span className={styles.tag} data-tone={variant.changed ? 'accent' : undefined}>{variant.changed ? 'Only here' : 'Shared'}</span>
             </div>

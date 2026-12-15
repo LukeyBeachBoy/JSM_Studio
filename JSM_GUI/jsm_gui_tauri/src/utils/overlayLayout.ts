@@ -34,6 +34,10 @@ import { getKeymapValue } from './keymap'
  * drag positioning -- is the same for both, so a stick wheel is not a second
  * implementation of the pad one.
  */
+export function menuIconSize(placement: OverlayPlacement) {
+  return placement.iconSize ?? Math.round(placement.fontSize * 1.9)
+}
+
 export type OverlaySurface = 'LEFT' | 'RIGHT' | 'LSTICK' | 'RSTICK'
 /** @deprecated kept so existing pad-only call sites read unchanged. */
 export type OverlayPad = OverlaySurface
@@ -61,6 +65,7 @@ export type OverlayPlacement = {
   fontSize: number
   /** Named-menu action label size. Older placements fall back to fontSize. */
   labelFontSize?: number
+  iconSize?: number
   /** Named-menu output value size. Older placements fall back to fontSize. */
   outputFontSize?: number
   /**

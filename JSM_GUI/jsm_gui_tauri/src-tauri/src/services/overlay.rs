@@ -211,7 +211,7 @@ pub fn start_stacking_guard(app: AppHandle) {
 
 /// Every window of ours that must stay above a game. Hidden ones are skipped
 /// inside `repair`, so this is cheap while nothing is on screen.
-const TOPMOST_LABELS: [&str; 4] = [OVERLAY_LABEL, crate::services::hud::HUD_LABEL, crate::services::virtual_keyboard::LABEL, crate::services::slot_toast::LABEL];
+const TOPMOST_LABELS: [&str; 5] = [OVERLAY_LABEL, crate::services::hud::HUD_LABEL, crate::services::virtual_keyboard::LABEL, crate::services::slot_toast::LABEL, crate::services::layer_toast::LABEL];
 
 /// Raise any of our topmost windows that another window has climbed above.
 /// Never shows a hidden window or moves keyboard focus; when nothing covers

@@ -1,10 +1,13 @@
+import { LayerIcon } from '../icons/LayerIcon'
+import { LAYER_ICONS, isLayerIcon } from '../icons/layerIcons'
+import { LayerMark } from './LayerMark'
 import { InputText } from '../glyphs/InputText'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SubPage } from '../ui/console'
 import { PAD_EVENT, type PadEventDetail } from '../../nav/useControllerNavigation'
 import type { ControllerVisualFamily } from '../../utils/controllerStatus'
-import { actionsForLayer, convertModeshifts, inputDefinitions, inputUsage, layerHue, layerSlotOf, modeActivation, onVerbs, ordinal, readLayers, replaceLayerActions, writeLayers, type ConfigLayer, type LayerAction } from '../../utils/layers'
+import { actionsForLayer, convertModeshifts, inputDefinitions, inputUsage, layerHue, layerSlotOf, modeActivation, onVerbs, ordinal, readLayers, replaceLayerActions, writeLayers, type ConfigLayer, type LayerAction, activatorTarget, activatorReleased, withActivatorRelease, describeConditions, parseActivator } from '../../utils/layers'
 import { InputGlyph } from '../glyphs/InputGlyph'
 import { inputDisplayName } from '../../keymap/inputNames'
 import { ButtonCapture } from './ButtonCapture'
@@ -35,6 +38,8 @@ type Props = {
   onChange: (next: string | ((previous: string) => string)) => void
   onMove: (to: number) => void
   onRename: () => void
+  /** Opens the icon picker (LayerIconPicker). */
+  onPickIcon?: () => void
   onDelete: () => void
   onOpenHow: () => void
   onGoTo: (key: string) => void
@@ -46,7 +51,7 @@ type Props = {
   disabled?: boolean
 }
 
-export function ModeChanges({ layer, index, layers, text, actions, family, defaults, focus, onChange, onMove, onRename, onDelete, onOpenHow, onGoTo, onEditOnLayout, onTry, tryReason, onClose, disabled }: Props) {
+export function ModeChanges({ layer, index, layers, text, actions, family, defaults, focus, onChange, onMove, onRename, onPickIcon, onDelete, onOpenHow, onGoTo, onEditOnLayout, onTry, tryReason, onClose, disabled }: Props) {
   const { t } = useTranslation()
   const shell = useShell()
   const root = useRef<HTMLDivElement>(null)
@@ -62,16 +67,19 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
   const mine = actionsForLayer(actions, layer.id)
   const activation = modeActivation(actions, layer.id, name)
   const { primary } = activation
-  const releasedAll = mine.length > 0 && mine.every(action => action.input.startsWith('!'))
+  const releasedAll = mine.length > 0 && mine.every(action => activatorReleased(action.input))
   const sources = useMemo(() => SHIFT_SOURCES.map(command => ({ command, count: inputUsage(text, command, []).filter(use => use.kind === 'shift').length })).filter(source => source.count > 0), [text])
   const [source, setSource] = useState(0)
   const chosen = sources[Math.min(source, sources.length - 1)]
 
-  const sentence = !primary ? 'Nothing turns it on yet'
-    : primary.verb === 'hold' ? `On while you ${primary.input.startsWith('!') ? 'let go of' : 'hold'} ${name(primary.input.replace(/^!/, ''))}`
-    : primary.verb === 'toggle' ? `${primary.input.startsWith('!') ? 'Let go of' : 'Tap'} ${name(primary.input.replace(/^!/, ''))} to turn it on and off`
-    : `${name(primary.input.replace(/^!/, ''))} turns it on${activation.closes ? `; ${activation.closes.replace(/ closes$/, ' turns it off')}` : ''}`
+  const sentenceBase = !primary ? 'Nothing turns it on yet'
+    : primary.verb === 'hold' ? `On while you ${activatorReleased(primary.input) ? 'let go of' : 'hold'} ${name(activatorTarget(primary.input))}`
+    : primary.verb === 'toggle' ? `${activatorReleased(primary.input) ? 'Let go of' : 'Tap'} ${name(activatorTarget(primary.input))} to turn it on and off`
+    : `${name(activatorTarget(primary.input))} turns it on${activation.closes ? `; ${activation.closes.replace(/ closes$/, ' turns it off')}` : ''}`
+  // A switch that only counts while another input is held or let go says so.
+  const primaryOnly = primary && parseActivator(primary.input).conditions.length ? `, only while ${describeConditions(parseActivator(primary.input).conditions, name)}` : ''
 
+  const sentence = sentenceBase + primaryOnly
   const restore = (keys: string[]) => onChange(previous => writeLayers(previous, readLayers(previous).map(item => {
     if (item.id !== layer.id) return item
     const overrides = { ...item.overrides }
@@ -79,7 +87,7 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
     return { ...item, overrides }
   })))
   const writeActions = (next: LayerAction[]) => onChange(previous => replaceLayerActions(previous, layer.id, next))
-  const actWhenLetGo = (on: boolean) => writeActions(mine.map(action => ({ ...action, input: on ? `!${action.input.replace(/^!/, '')}` : action.input.replace(/^!/, '') })))
+  const actWhenLetGo = (on: boolean) => writeActions(mine.map(action => ({ ...action, input: withActivatorRelease(action.input, on) })))
   const bringIn = () => {
     if (!chosen || disabled) return
     onChange(previous => {
@@ -161,7 +169,7 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
               data-caption="Act when you let go · The button works the other way round: on while it is up"
               onClick={() => { if (mine.length && !disabled) actWhenLetGo(!releasedAll) }}>
               <span className={styles.rowIcon} aria-hidden="true"><Icon name="undo" size={18} /></span>
-              <span className={styles.rowText}><b>Act when you let go</b><span><InputText text={primary ? `On while ${name(primary.input.replace(/^!/, ''))} is up, off while you hold it` : 'Turns the layer’s buttons the other way round'} /></span></span>
+              <span className={styles.rowText}><b>Act when you let go</b><span><InputText text={primary ? `On while ${name(activatorTarget(primary.input))} is up, off while you hold it` : 'Turns the layer’s buttons the other way round'} /></span></span>
               <span className={styles.switch} data-on={releasedAll ? 'true' : undefined} aria-hidden="true"><span /></span>
             </button>
             <button type="button" className={styles.row} aria-disabled={disabled ? 'true' : undefined} data-hints="A:Add a button;X:Edit each one;B:Back to Layers"
@@ -173,7 +181,7 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
               <span className={styles.rowText}><b>More buttons</b><span>Any number of buttons can turn it on or off</span></span>
               <span className={styles.rowValue}>
                 {mine.map(action => <span key={action.input + action.verb} className={styles.pill} data-hue={onVerbs.includes(action.verb) ? '' : undefined}
-                  title={undefined} aria-label={`${name(action.input.replace(/^!/, ''))} ${action.verb}`}><InputGlyph command={action.input.replace(/^!/, '')} family={family} size={20} /></span>)}
+                  title={undefined} aria-label={`${name(activatorTarget(action.input))} ${action.verb}`}><InputGlyph command={activatorTarget(action.input)} family={family} size={20} /></span>)}
                 + Add
               </span>
             </button>
@@ -195,7 +203,7 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
         </div>
 
         <aside ref={menu} className={styles.menu} aria-label={`${layer.name} · More`}>
-          <header className={styles.menuHead}><span className={styles.swatch} style={{ background: hue }} aria-hidden="true" /><b>{layer.name}</b><span className={styles.menuKey}>Y More</span></header>
+          <header className={styles.menuHead}><LayerMark layer={layer} hue={hue} /><b>{layer.name}</b><span className={styles.menuKey}>Y More</span></header>
           {!deleting ? <>
             {onEditOnLayout && <button type="button" className={styles.mi} data-hints="A:See it on Layout;B:Back to Layers" data-caption={`See it on Layout · The controller with ${layer.name}’s changes, where its buttons are edited`} onClick={onEditOnLayout}>
               <Icon name="overview" size={18} /><b>See it on Layout</b><small>Edit its buttons there</small>
@@ -203,8 +211,12 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
             <button type="button" className={styles.mi} data-hints="A:Rename;B:Back to Layers" aria-disabled={disabled ? 'true' : undefined} onClick={() => { if (!disabled) onRename() }}>
               <Icon name="details" size={18} /><b>Rename</b><small>Opens the keyboard</small>
             </button>
+            {onPickIcon && <button type="button" className={styles.mi} data-hints="A:Choose an icon;B:Back to Layers" data-caption={`Icon · On ${layer.name}’s card and in the toast when it turns on`}
+              aria-disabled={disabled ? 'true' : undefined} onClick={() => { if (!disabled) onPickIcon() }}>
+              {isLayerIcon(layer.icon) ? <LayerIcon name={layer.icon} size={18} /> : <Icon name="appearance" size={18} />}<b>Icon</b><small>{isLayerIcon(layer.icon) ? LAYER_ICONS[layer.icon].label : 'None'} ▸</small>
+            </button>}
             <button type="button" className={styles.mi} data-hints="A:Open;B:Back to Layers" onClick={onOpenHow}>
-              <Icon name="layers" size={18} /><b>How it turns on and off</b><small><InputText text={primary ? `${({ hold: 'Hold', toggle: 'Tap', apply: 'Turn on', remove: 'Turn off' })[primary.verb]} ${name(primary.input.replace(/^!/, ''))}` : 'Not on a button yet'} /> ▸</small>
+              <Icon name="layers" size={18} /><b>How it turns on and off</b><small><InputText text={primary ? `${({ hold: 'Hold', toggle: 'Tap', apply: 'Turn on', remove: 'Turn off' })[primary.verb]} ${name(activatorTarget(primary.input))}` : 'Not on a button yet'} /> ▸</small>
             </button>
             <div className={styles.mi} tabIndex={0} role="slider" data-arrows="horizontal" aria-valuemin={1} aria-valuemax={layers.length} aria-valuenow={index + 1} aria-valuetext={`${ordinal(index + 1)} of ${layers.length}`}
               aria-label="Move in order" data-hints="MOVE:Move;B:Back to Layers" data-caption="Move in order · Its place is its colour and where it sits on the layer strip"
@@ -221,7 +233,7 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
             </button>
           </> : <div ref={guard.ref} onKeyDown={guard.onKeyDown} className={styles.deletePanel} role="alertdialog" data-focus-trap="true" aria-labelledby="mode-delete-title" aria-describedby="mode-delete-body">
             <h3 id="mode-delete-title"><Icon name="remove" size={20} /> Delete {layer.name}?</h3>
-            <p id="mode-delete-body">{rows.length ? `Its ${rows.length} change${rows.length === 1 ? '' : 's'} go with it. ` : ''}{primary ? <InputText text={`${name(primary.input.replace(/^!/, ''))} keeps its other actions. `} /> : ''}Nothing leaves the file until you save.</p>
+            <p id="mode-delete-body">{rows.length ? `Its ${rows.length} change${rows.length === 1 ? '' : 's'} go with it. ` : ''}{primary ? <InputText text={`${name(activatorTarget(primary.input))} keeps its other actions. `} /> : ''}Nothing leaves the file until you save.</p>
             <button type="button" className={styles.keep} data-keep="" data-modal-close data-hints="A:Keep it;B:Keep it" onClick={() => setDeleting(false)}><b>Keep it</b><small>Nothing changes.</small></button>
             <button type="button" className={styles.deleteButton} data-delete="" data-hints="A:Delete;B:Keep it" onClick={onDelete}>Delete {layer.name}</button>
           </div>}
@@ -229,7 +241,7 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
       </div>
       <ButtonCapture open={adding} trail={['Layers', layer.name, 'What changes in this layer']} title="More buttons"
         purpose={`${primary ? ({ hold: 'Holding', toggle: 'Tap to toggle', apply: 'Turn on', remove: 'Turn off' })[primary.verb] : 'Holding'} turns ${layer.name} on`}
-        unavailable={command => mine.some(action => action.input.replace(/^!/, '') === command) ? `Already turns ${layer.name} on or off` : undefined}
+        unavailable={command => mine.some(action => activatorTarget(action.input) === command) ? `Already turns ${layer.name} on or off` : undefined}
         onPick={command => { setAdding(false); writeActions([...mine, { input: releasedAll ? `!${command}` : command, verb: primary?.verb ?? 'hold', layerId: layer.id }]) }}
         onClose={() => setAdding(false)} />
     </SubPage>

@@ -2,8 +2,8 @@
 
 /* ---- Front pages ---- */
 .front { display: flex; flex-direction: column; gap: var(--sp-6); padding-bottom: var(--sp-6); }
-.frontHeading { display: flex; align-items: baseline; gap: var(--sp-4); flex-wrap: wrap; margin: 0; }
-.frontHeading h1 { margin: 0; font-size: var(--fs-page); font-weight: var(--fw-bold, 700); letter-spacing: -.01em; }
+.frontHeading { display: flex; align-items: center; column-gap: var(--sp-4); row-gap: var(--sp-2); flex-wrap: wrap; margin: 0; }
+.frontHeading h1 { flex: 1 0 100%; margin: 0; font-size: var(--fs-page); font-weight: var(--fw-bold, 700); letter-spacing: -.01em; }
 .frontHeading span { color: var(--text-3); font-size: var(--fs-hint); }
 .frontLower { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
 .frontLower[data-wide-visual='true'] { grid-template-columns: minmax(0, 1fr) 520px; }

@@ -6,7 +6,7 @@ import { InputGlyph } from '../glyphs/InputGlyph'
 import { AddModeshiftSheet } from '../keymap/AddModeshiftSheet'
 import { PAD_EVENT, type PadEventDetail } from '../../nav/useControllerNavigation'
 import {
-  gyroConditions, parseGyroActivation, parseTiltActivation, writeGyroActivation, writeTiltActivation,
+  activationInputs, activationWithInputs, parseGyroActivation, parseTiltActivation, writeGyroActivation, writeTiltActivation,
   type GyroActivationMode, type GyroCondition,
 } from '../../utils/gyroActivation'
 import { isGyroModeshiftKey, TILT_MODESHIFT_KEYS, SHARED_MOTION_OUTPUT_KEYS } from '../../utils/gyroSettingsScope'
@@ -37,21 +37,18 @@ export function useActivation(source: Source) {
   const parse = source === 'tilt' ? parseTiltActivation : parseGyroActivation
   const save = source === 'tilt' ? writeTiltActivation : writeGyroActivation
   const current = parse(gyro.text)
-  const combined = gyroConditions(current.button)
-  const list: GyroCondition[] = combined ? combined.conditions : current.button ? [{ input: current.button, released: false }] : []
-  const match = combined?.match ?? 'ANY'
+  const { match, conditions: list } = activationInputs(current.button)
   const write = (mode: GyroActivationMode, nextMatch: 'ANY' | 'ALL', conditions: GyroCondition[]) => {
-    const button = conditions.length === 1 && !conditions[0].released ? conditions[0].input
-      : [nextMatch, ...conditions.map(condition => (condition.released ? '!' : '') + condition.input)].join(' ')
-    gyro.setText(previous => save(previous, mode, button || defaultHoldInput(gyro.devices?.[0])))
+    const next = activationWithInputs(mode, nextMatch, conditions)
+    gyro.setText(previous => save(previous, next.mode, next.button))
   }
-  return { current, combined, list, match, write }
+  return { current, list, match, write }
 }
 
 /** The activation editor (shared by gyro and tilt). */
 export function ActivationEditor({ source, onWhileHolding }: { source: Source; onWhileHolding?: () => void }) {
   const gyro = useGyro()
-  const { current, list, match, write } = useActivation(source)
+  const { current, list: conditions, match, write } = useActivation(source)
   const holdInputs = useHoldInputs(gyro.family, gyro.callbacks.gridCommands)
   const [picking, setPicking] = useState<{ index: number } | null>(null)
   const held = current.mode === 'hold_on' || current.mode === 'hold_off'
@@ -68,10 +65,21 @@ export function ActivationEditor({ source, onWhileHolding }: { source: Source; o
     : !ownHas && importedName ? { text: `From ${importedName}`, tone: 'inherited' as const }
     : null
   const resetActivation = ownHas ? () => keys.forEach(key => gyro.reset(key)) : undefined
-  const conditions = list.length ? list : [{ input: defaultHoldInput(gyro.devices?.[0]), released: false }]
+  const card = useRef<HTMLDivElement>(null)
   const pressed = pressedNow(gyro.sample?.devices?.[0])
   const noun = source === 'tilt' ? 'Tilt' : 'Gyro'
-  const setMode = (mode: GyroActivationMode) => write(mode, match, conditions)
+  const setMode = (mode: GyroActivationMode) => write(mode, match,
+    conditions.length ? conditions : [{ input: defaultHoldInput(gyro.devices?.[0]), released: false }])
+  const removeInput = (index: number) => {
+    const remaining = conditions.filter((_, i) => i !== index)
+    write(current.mode, match, remaining)
+    setPicking(null)
+    requestAnimationFrame(() => {
+      const next = remaining.length ? card.current?.querySelector<HTMLElement>(`[data-condition="${Math.min(index, remaining.length - 1)}"]`)
+        : card.current?.parentElement?.querySelector<HTMLElement>(`[data-activation="${source}"]`)
+      next?.focus()
+    })
+  }
   return <>
     <SegmentedRow label={`${noun} is on`} value={current.mode} disabled={gyro.locked} setting={current.mode === 'hold_off' ? keys[1] : keys[0]} originTag={originTag} onReset={resetActivation}
       data={{ 'data-activation': source, 'data-autofocus': source === 'gyro' ? '' : undefined }}
@@ -82,7 +90,7 @@ export function ActivationEditor({ source, onWhileHolding }: { source: Source; o
         { value: 'always_off', label: 'Off', caption: source === 'tilt' ? 'Tilt settings and bindings are kept for later' : 'Bindings that switch gyro on still work' },
       ]}
       onChange={value => setMode(value as GyroActivationMode)} />
-    <div className={styles.conditionCard} aria-disabled={held ? undefined : 'true'} data-conditions={source}>
+    <div ref={card} className={styles.conditionCard} aria-disabled={held ? undefined : 'true'} data-conditions={source}>
       <header><b>{current.mode === 'hold_off' ? 'Unless I hold…' : 'While I hold…'}</b><span>{conditions.length} input{conditions.length === 1 ? '' : 's'}</span></header>
       {!held && <Note>Choose While I hold or Unless I hold to use these inputs.</Note>}
       <SegmentedRow label="Count it when" value={match} disabled={!held ? 'Choose While I hold or Unless I hold first.' : conditions.length < 2 ? 'Add a second input first.' : gyro.locked}
@@ -91,10 +99,10 @@ export function ActivationEditor({ source, onWhileHolding }: { source: Source; o
       {conditions.map((condition, index) => (
         <ConditionRow key={index} index={index} condition={condition} disabled={!held ? 'Choose While I hold or Unless I hold first.' : gyro.locked}
           active={condition.released ? !pressed.has(condition.input) : pressed.has(condition.input)}
-          canRemove={conditions.length > 1}
+          canRemove={held && !gyro.locked}
           onToggle={() => write(current.mode, match, conditions.map((old, i) => (i === index ? { ...old, released: !old.released } : old)))}
           onPick={() => setPicking({ index })}
-          onRemove={() => write(current.mode, match, conditions.filter((_, i) => i !== index))} />
+          onRemove={() => removeInput(index)} />
       ))}
       <OpenRow label="Add an input" hint={`A pad, a grip, any button · up to ${MAX_INPUTS}`} disabled={!held ? 'Choose While I hold or Unless I hold first.' : conditions.length >= MAX_INPUTS ? `Up to ${MAX_INPUTS} inputs.` : gyro.locked}
         onOpen={() => setPicking({ index: conditions.length })} hints="A:Pick input" data={{ 'data-add-condition': '' }} />
@@ -104,6 +112,7 @@ export function ActivationEditor({ source, onWhileHolding }: { source: Source; o
     {picking && <AddModeshiftSheet inputName={noun.toLowerCase()} command={source === 'tilt' ? 'TILT' : 'GYRO'} family={gyro.family} modifiers={holdInputs}
       taken={conditions.filter((_, i) => i !== picking.index).map(condition => condition.input)}
       initial={conditions[picking.index]?.input ?? null}
+      onRemove={conditions[picking.index] && !gyro.locked ? () => removeInput(picking.index) : undefined}
       eyebrow={`${noun} · ${picking.index < conditions.length ? `Input ${picking.index + 1}` : 'Add an input'}`}
       onClose={() => setPicking(null)}
       onNext={input => {

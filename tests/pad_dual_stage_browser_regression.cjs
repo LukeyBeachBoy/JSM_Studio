@@ -34,7 +34,6 @@ const PROFILE = ['RESET_MAPPINGS', 'LEFT_TOUCHPAD_MODE = GRID_AND_STICK', 'RIGHT
     await page.locator('[data-home-continue]').click({ timeout: 15000 }).catch(() => {})
     page.setDefaultTimeout(10000);
 
-    const row = (scope, label) => scope.locator('.summary-row').filter({ has: page.locator('.summary-row__label', { hasText: label }) });
 
 
     // Console v2 (P4): Trackpads ▸ Fine-tune ▸ Zones ▸ Touch and click is a
@@ -85,14 +84,14 @@ const PROFILE = ['RESET_MAPPINGS', 'LEFT_TOUCHPAD_MODE = GRID_AND_STICK', 'RIGHT
     await page.locator('[data-more-item="holding"]').click();
     await page.locator('[data-subpage] [data-modeshift-list] [data-modeshift="MISC2"]').click();
     const shift = page.locator('[data-modeshift-editor="MISC2"]');
-    await row(shift, /^Click/).click();
-    let sheet = page.getByRole('dialog').filter({ has: page.getByRole('combobox', { name: 'Touch and click dual-stage mode', exact: true }) });
-    await sheet.waitFor(); let choice = sheet.getByRole('combobox', { name: 'Touch and click dual-stage mode', exact: true });
-    assert.equal(await choice.innerText(), 'Quick click skips delayed touch');
-    await choice.focus(); await page.keyboard.press('Enter');
-    await page.getByRole('option', { name: 'Quick click skips immediate touch', exact: true }).click();
-    assert.equal(await choice.innerText(), 'Quick click skips immediate touch');
-    await page.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' });
+    await shift.locator('[data-trackpad-fine-tune]').click();
+    const sheet = page.locator('[data-subpage]').last();
+    await sheet.locator('button[data-group="click"]').click();
+    const selected = sheet.locator('[role="radio"][data-current="true"]');
+    assert.equal(await selected.getAttribute('data-value'), 'MAY_SKIP');
+    await sheet.locator('[role="radio"][data-value="MAY_SKIP_R"]').click();
+    assert.equal(await selected.getAttribute('data-value'), 'MAY_SKIP_R');
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Control+s');
     await page.waitForFunction(() => /MISC2,RIGHT_TOUCHPAD_DUAL_STAGE_MODE = MAY_SKIP_R/.test(window.__lastSaved));
     saved = await page.evaluate(() => window.__lastSaved);

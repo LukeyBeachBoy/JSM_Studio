@@ -19,8 +19,7 @@ import { CYCLE_MAX_STEPS, cycleBinding } from '../../../utils/cycleBinding'
 import { HAPTIC_EFFECT_CHOICES, HAPTIC_GAIN_MAX, HAPTIC_GAIN_MIN, formatHapticBinding, type HapticSide } from '../../../utils/hapticBindings'
 import { rumbleBinding } from '../../../utils/bindingParameters'
 import { loadConfigBindingName, loadConfigBindingValue } from '../../../utils/loadConfigBinding'
-import { layerVerbKeys, layerVerbOrder } from '../../../utils/layers'
-import { isReleasedInput, withRelease } from '../../../utils/released'
+import { activatorReleased, describeConditions, layerVerbKeys, layerVerbOrder, parseActivator, withActivatorRelease } from '../../../utils/layers'
 import { STICK_MODE_VALUES, formatStickModeLabel } from '../../../constants/sticks'
 import { describeCommandOutput } from '../../../utils/bindingDescription'
 import type { BindingCommand, BindingOutputBehavior } from '../../../utils/bindingCommands'
@@ -101,7 +100,9 @@ export function FineTunePage({ api, activation, activationName, commandId, onMov
     if (command.source.kind === 'layerAction') {
       const { action } = command.source
       const layer = layers.find(item => item.id === action.layerId)?.name ?? action.layerId
-      const on = isReleasedInput(action.input) ? `when you let go of ${input}` : action.verb === 'hold' ? `while ${input} is held` : `when you press ${input}`
+      const { conditions } = parseActivator(action.input)
+      const only = conditions.length ? `, only while ${describeConditions(conditions, command => inputDisplayName(command, api.family))}` : ''
+      const on = (activatorReleased(action.input) ? `when you let go of ${input}` : action.verb === 'hold' ? `while ${input} is held` : `when you press ${input}`) + only
       return `${out}: ${action.verb === 'hold' ? `${layer} is on ${on}` : `${layer} ${action.verb === 'toggle' ? 'switches' : action.verb === 'apply' ? 'turns on' : 'turns off'} ${on}`}. The Switch layer card below changes how.`
     }
     if (command.source.kind === 'special') return `Turns gyro ${/OFF/i.test(command.outputValue) ? 'off' : 'on'} while ${input} is held. Change it on the Gyro tab.`
@@ -301,8 +302,8 @@ function OnlyForSome({ api, command, onChangePair }: { api: BindingApi; command?
       <Card key="mode" title="Switch layer" icon={<Icon name="layers" size={20} />} value={layers.find(layer => layer.id === action.layerId)?.name}>
         <SegmentedRow label="Layer" value={action.layerId} options={layers.map(layer => ({ value: layer.id, label: layer.name }))} onChange={layerId => api.update(command, { layerAction: { layerId } })} />
         <SegmentedRow label={`When ${input} is pressed`} value={action.verb} options={layerVerbOrder.map(verb => ({ value: verb, label: t(layerVerbKeys[verb]) }))} onChange={verb => api.update(command, { layerAction: { verb: verb as typeof action.verb } })} />
-        <SegmentedRow label="Happens on" value={isReleasedInput(action.input) ? 'release' : 'press'} options={[{ value: 'press', label: 'Press' }, { value: 'release', label: 'Let go' }]}
-          onChange={next => api.update(command, { layerAction: { input: withRelease(action.input, next === 'release') } })} />
+        <SegmentedRow label="Happens on" value={activatorReleased(action.input) ? 'release' : 'press'} options={[{ value: 'press', label: 'Press' }, { value: 'release', label: 'Let go' }]}
+          onChange={next => api.update(command, { layerAction: { input: withActivatorRelease(action.input, next === 'release') } })} />
       </Card>,
     )
   }

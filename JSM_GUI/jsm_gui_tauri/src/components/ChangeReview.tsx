@@ -2,12 +2,14 @@ import { inputContent } from './glyphs/InputText'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { configChanges, controllerModelLabel, type ConfigChange } from '../utils/configChanges'
+import { reviewChanges, controllerModelLabel, type ConfigChange } from '../utils/configChanges'
 import { readVirtualMenus } from '../utils/virtualMenus'
-import { inputDefinitions, layerEntries, layerHue, layerSlot, layerVerbLabels, overrideInput, readableSetting, readLayers, type ConfigLayer } from '../utils/layers'
+import { describeConditions, inputDefinitions, layerEntries, layerHue, layerSlot, layerVerbLabels, overrideInput, parseActivator, readableSetting, scopeText, readLayers, type ConfigLayer } from '../utils/layers'
+import { LAYER_ICONS, isLayerIcon } from './icons/layerIcons'
 import { inputDisplayName } from '../keymap/inputNames'
 import { describeBinding } from '../utils/bindingDescription'
-import { projectController } from '../utils/controllerLayouts'
+import { controllerModelKey, projectController } from '../utils/controllerLayouts'
+import type { TelemetryDevice } from '../hooks/useTelemetry'
 import { readGyroSpeed, upperTurnSpeedLabel } from '../utils/gyroSpeed'
 import { projectLayer } from '../utils/layers'
 import { normalizeAccelCurveLink } from '../utils/accelCurve'
@@ -43,23 +45,28 @@ const SETTING_NAMES: Record<string, string> = {
   MIN_GYRO_THRESHOLD: 'Acceleration starts at', ACCEL_CURVE: 'Acceleration curve',
   ACCEL_CURVE_LINK: 'Curve source', ACCEL_NATURAL_VHALF: 'Half-way speed', ACCEL_POWER_VREF: 'Reference speed', ACCEL_POWER_EXPONENT: 'Power exponent',
   ACCEL_SIGMOID_MID: 'Midpoint', ACCEL_SIGMOID_WIDTH: 'Width', ACCEL_JUMP_TAU: 'Jump transition width', IN_GAME_SENS: 'In-game sensitivity',
+  GYRO_STEADYING_CURVE: 'Recovery curve', GYRO_STEADYING_RELATIVE: 'Use percentage of base', GYRO_STEADYING_PERCENT: 'Starting percentage', GYRO_SMOOTH_VERTICAL_ONLY: 'Smooth vertical aim only',
   GYRO_STEADYING: 'Use steadying', GYRO_CUTOFF_SPEED: 'Ignore turns slower than', GYRO_CUTOFF_RECOVERY: 'Full sensitivity returns at', GYRO_STEADYING_FLOOR: 'Starting sensitivity',
   GYRO_SMOOTH_THRESHOLD: 'Smooth turns slower than', GYRO_SMOOTH_TIME: 'Smoothing time', GYRO_SMOOTHING_DECAY: 'Exponential smoothing',
   GYRO_ANGLE_SNAP: 'Snap to an axis within', GYRO_ANGLE_SNAP_EASE: 'Angle snapping easing', GYRO_CLICK_DAMPEN: 'Click damping',
+  GYRO_TRIGGER_SCALE: 'Trigger sensitivity', GYRO_TRIGGER_STOPS: 'Trigger sensitivity stops', GYRO_TRIGGER_BLEND: 'Between trigger stops',
+  GYRO_TRIGGER_HAPTIC_INTENSITY: 'Trigger stop haptic strength', GYRO_TRIGGER_HAPTIC_EFFECT: 'Trigger stop haptic', GYRO_TRIGGER_HAPTIC_SIDE: 'Trigger stop haptic side', GYRO_TRIGGER_HAPTIC_RELEASE: 'Trigger stop haptic when letting go', GYRO_TRIGGER_CURVE: 'Acceleration while aiming', GYRO_TRIGGER_QUICK_PULL: 'Trigger quick pull time', GYRO_TRIGGER_QUICK_RELEASE: 'Trigger quick release time', GYRO_TRIGGER_EASE_OFF: 'Trigger ease-off to engage stops', GYRO_TRIGGER_ENGAGE_TIME: 'Trigger stops blend-in time', LEFT_TRIGGER_ANTIDEADZONE: 'Left trigger game dead zone skip', RIGHT_TRIGGER_ANTIDEADZONE: 'Right trigger game dead zone skip',
   DECEL_BRAKE_STRENGTH: 'Braking strength', DECEL_BRAKE_THRESHOLD: 'Speed drop needed to brake', TRACKBALL_DECAY: 'Trackball slowdown',
   REAL_WORLD_CALIBRATION: 'Calibration factor (RWC)', COUNTER_OS_MOUSE_SPEED: 'Ignore Windows pointer speed', IGNORE_OS_MOUSE_SPEED: 'Ignore Windows pointer speed',
   GYRO_ON: 'Gyro on while holding', GYRO_OFF: 'Gyro off while holding', HOLD_PRESS_TIME: 'Hold time', DBL_PRESS_WINDOW: 'Double-tap window', SIM_PRESS_WINDOW: 'Press together window',
   LIGHT_BAR: 'Controller light', LED_BRIGHTNESS: 'Light brightness', LEFT_TOUCHPAD_ROTATION: 'Left pad rotation', RIGHT_TOUCHPAD_ROTATION: 'Right pad rotation',
+  TOUCHPAD_REST_RADIUS: 'Resting thumb radius', TOUCHPAD_EDGE_REST_RADIUS: 'Edge resting radius', TOUCHPAD_MOVEMENT_THRESHOLD: 'Movement threshold',
+  TOUCHPAD_LIFT_SPEED: 'Lift-off guard', TOUCHPAD_ACCELERATION: 'Swipe boost', LEFT_TOUCHPAD_CLICK_THRESHOLD: 'Left pad click pressure', RIGHT_TOUCHPAD_CLICK_THRESHOLD: 'Right pad click pressure',
   RIGHT_TOUCHPAD_SENS: 'Right pad speed', LEFT_TOUCHPAD_SENS: 'Left pad speed', TOUCHPAD_SENS: 'Touchpad speed', VIRTUAL_CONTROLLER: 'Controller output',
 }
 export const settingName = (key: string) => SETTING_NAMES[key] ?? readableSetting(key).replace(/\bsens\b/gi, 'sensitivity').replace(/\bmin\b/gi, 'minimum').replace(/\bmax\b/gi, 'maximum').replace(/^./, first => first.toUpperCase())
 
 type Group = { id: string; label: string; order: number; hue?: string }
-const groupOf = (change: ConfigChange, layers: ConfigLayer[]): Group => {
+const groupOf = (change: ConfigChange, layers: ConfigLayer[], showDeviceId: boolean): Group => {
   if (change.key.startsWith('# @gyro-curve') && !change.layerId && !change.model) return { id: 'gyro', label: 'Gyro', order: 5 }
   if (change.kind === 'menu') return { id: 'menus', label: 'Menus', order: 6 }
   if (change.kind === 'order' || change.kind === 'layer' || change.kind === 'property') return { id: 'modes', label: 'Layers', order: 7 }
-  if (change.kind === 'controller') return { id: `controller:${change.model}`, label: `Only for ${controllerModelLabel(change.model ?? '')}`, order: 9 }
+  if (change.kind === 'controller') return { id: `controller:${change.model}`, label: `Only for ${controllerModelLabel(change.model ?? '', showDeviceId)}`, order: 9 }
   if (change.layerId) return { id: `layer:${change.layerId}`, label: `${change.layerName} layer`, order: 8, hue: layerHue(layerSlot(layers, change.layerId)) }
   const key = targetOf(change.key)
   if (/TOUCHPAD|GRID|^# @overlay|^[LR]?T\d+$|^TOUCH|^CAPTURE|^MISC[234]$/.test(key)) return { id: 'trackpads', label: 'Trackpads', order: 4 }
@@ -85,6 +92,25 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
   }
   const short = (command: string) => inputDisplayName(command, family)
   const layerName = (id: string) => layers.find(layer => layer.id.toUpperCase() === id.toUpperCase())?.name ?? 'a layer'
+  // A layer switch, by the button it is on: "R4 switches layers", with what has
+  // to be held or let go as its note, and "Toggle Driving" for each switch.
+  // A controller can drop a shared switch (# @layer-action-removed): that one
+  // is not listed, and dropping the only one reads "Nothing".
+  const layerSwitch = (activator: string, before: string | undefined, after: string | undefined, unset: string): ReviewRow => {
+    const { target, release, conditions } = parseActivator(activator)
+    const read = (raw?: string) => {
+      if (raw === undefined) return unset
+      const items = raw.split('\n').map(item => item.trim()).filter(Boolean)
+      const kept = items.filter(item => !/^#\s*@layer-action-removed\s/i.test(item))
+      return kept.length ? kept.map(item => {
+        const [verb, id, word, scope] = item.replace(/^.*=\s*/, '').trim().split(/\s+/)
+        const where = word?.toLowerCase() === 'in' && scope ? scopeText(scope.toLowerCase() === 'default' ? 'default' : scope, layers) : ''
+        return `${layerVerbLabels[verb as keyof typeof layerVerbLabels] ?? verb} ${layerName(id ?? '')}${where}`
+      }).join(', ') : 'Nothing'
+    }
+    const notes = [release ? 'On let go' : '', conditions.length ? `Only while ${describeConditions(conditions, short)}` : ''].filter(Boolean).join(' · ')
+    return { name: `${short(target)} switches layers`, input: target, before: read(before), after: read(after), beforeUnset: before === undefined, modifier: notes || undefined }
+  }
   if (change.key.startsWith('# @gyro-curve ')) {
     const curve = (line?: string) => {
       if (!line) return 'Not set'
@@ -108,6 +134,8 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
   if (change.kind === 'layer') return { name: `${change.layerName} layer`, icon: 'layers', before: change.before ? 'In the file' : 'Not there', after: change.after ? 'Added' : 'Deleted', beforeUnset: !change.before }
   if (change.kind === 'property') {
     const flag = (value?: string) => value === 'true' ? 'On' : 'Off'
+    const iconName = (value?: string) => isLayerIcon(value) ? LAYER_ICONS[value].label : 'None'
+    if (change.property === 'icon') return { name: `${change.layerName} icon`, icon: 'layers', before: iconName(change.before), after: iconName(change.after), beforeUnset: false }
     return change.property === 'name'
       ? { name: 'Layer name', icon: 'layers', before: change.before ?? '', after: change.after ?? '', beforeUnset: false }
       : { name: `Pause holds while ${change.layerName} is on`, icon: 'layers', before: flag(change.before), after: flag(change.after), beforeUnset: false }
@@ -131,15 +159,17 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
       return { name: `${after?.name ?? before?.name ?? layerName(change.key.slice(7))} layer`, icon: 'layers', before: words(before, change.before), after: words(after, change.after), beforeUnset: change.before === undefined }
     }
     if (change.key.startsWith('# @layer-action ')) {
-      const input = change.key.slice('# @layer-action '.length)
-      const read = (line?: string) => line === undefined ? 'Same as shared' : line.split('\n').map(item => { const [verb, id] = item.replace(/^.*=\s*/, '').trim().split(/\s+/); return `${layerVerbLabels[verb as keyof typeof layerVerbLabels] ?? verb} ${layerName(id ?? '')}` }).join(', ')
-      return { name: `${short(input.replace(/^!/, ''))} turns layers on`, input: input.replace(/^!/, ''), before: read(change.before), after: read(change.after), beforeUnset: change.before === undefined }
+      // Before this controller had its own, it had the shared layout's switch.
+      const activator = change.key.slice('# @layer-action '.length)
+      const shared = from.split(/\r?\n/).filter(line => line.match(/^\s*#\s*@layer-action\s+(\S+)\s*=/)?.[1].toUpperCase() === activator.toUpperCase()).join('\n')
+      return layerSwitch(activator, change.before ?? (shared || undefined), change.after, 'Same as shared')
     }
     const value = (line?: string) => {
       if (line === undefined) return 'Same as shared'
       const assignment = line.match(/^([^=#]+?)\s*=\s*(.*)$/)
       if (!assignment) return line.startsWith('# @') ? line.replace(/^#\s*@(label|icon)\s+[^=]*=\s*/, '') || 'No name' : line
       const number = assignment[2].trim()
+      if (assignment[1].includes(',') && number === 'NO_CHORD') return 'Use normal binding'
       if (/^[-\d.]+$/.test(number)) {
         if (/GYRO_SENS$/.test(assignment[1])) return `${number}×`
         if (/GYRO_(THRESHOLD|CUTOFF_SPEED|CUTOFF_RECOVERY)$/.test(assignment[1])) return `${number} °/s`
@@ -157,10 +187,7 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
   const entriesBefore = layerEntries(from), entriesAfter = layerEntries(to)
   const inMode = change.layerId ? ` in ${change.layerName}` : ''
   const unset = change.layerId && change.kind === 'entry' ? 'Same as Default' : 'Not set'
-  if (metadata === 'layer-action') {
-    const read = (raw?: string) => raw === undefined ? 'Nothing' : raw.split('\n').map(action => { const [verb, id] = action.trim().split(/\s+/); return `${layerVerbLabels[verb as keyof typeof layerVerbLabels] ?? verb} ${layerName(id ?? '')}` }).join(', ')
-    return { name: `${short(key)} turns layers on`, input: key, before: read(change.before), after: read(change.after), beforeUnset: change.before === undefined }
-  }
+  if (metadata === 'layer-action') return layerSwitch(change.key.replace(/^#\s*@layer-action\s+/, ''), change.before, change.after, 'Nothing')
   if (metadata === 'label') return { name: `${short(key.split('::')[0])} button name${inMode}`, input: isInput(key.split('::')[0]) ? key.split('::')[0] : undefined, before: change.before || unset, after: change.after || 'No name', beforeUnset: !change.before, modifier }
   if (metadata === 'icon') return { name: `${short(key)} icon${inMode}`, input: isInput(key) ? key : undefined, before: change.before?.split(':').pop() || unset, after: change.after?.split(':').pop() || 'No icon', beforeUnset: !change.before, modifier }
   if (metadata === 'overlay') return { name: `On-screen menu layout${inMode}`, icon: 'menuLayout', before: change.before ?? unset, after: change.after ?? 'Not set', beforeUnset: change.before === undefined }
@@ -186,7 +213,7 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
 
 /** A step in the history, as a sentence: "Horn on RB in Vehicles", "Turn speed 2.3×". */
 export function stepSentence(from: string, to: string, layers: ConfigLayer[], family: ControllerVisualFamily, t: TFunction): string {
-  const changes = configChanges(from, to)
+  const changes = reviewChanges(from, to)
   if (!changes.length) return 'No change'
   const change = changes[0]
   const row = describeReviewChange(change, from, to, layers, family, t)
@@ -207,6 +234,7 @@ const ago = (at: number, now: number) => {
 
 type Props = {
   baseline: string; text: string; family: ControllerVisualFamily; disabled: boolean
+  devices?: TelemetryDevice[]
   canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void
   onRevert: (change: ConfigChange) => void; onRevertAll: () => void; onApply: () => void; onClose: () => void
   /** A on a row: go to the input or setting the change is on. */
@@ -217,6 +245,11 @@ type Props = {
   savedAt?: { at: number; kind: 'opened' | 'saved' } | null
 }
 
+function needsDeviceId(model: string | undefined, devices: TelemetryDevice[] = []) {
+  return Boolean(model?.includes('-device-') &&
+    devices.filter(device => controllerModelKey(device) === model.split('-device-')[0]).length > 1)
+}
+
 export function ChangeReview(props: Props) {
   const { t } = useTranslation()
   const root = useRef<HTMLDivElement>(null)
@@ -224,7 +257,7 @@ export function ChangeReview(props: Props) {
   const [now, setNow] = useState(Date.now())
   const [allHistory, setAllHistory] = useState(false)
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer) }, [])
-  const changes = useMemo(() => configChanges(props.baseline, props.text), [props.baseline, props.text])
+  const changes = useMemo(() => reviewChanges(props.baseline, props.text), [props.baseline, props.text])
   // Modes as the file has them, including those a controller's own layout
   // carries ("# @controller type-5 # @layer {…}"), so every change can name its mode.
   const layers = useMemo(() => {
@@ -236,13 +269,13 @@ export function ChangeReview(props: Props) {
   const groups = useMemo(() => {
     const result = new Map<string, { group: Group; entries: ConfigChange[] }>()
     for (const change of changes) {
-      const group = groupOf(change, layers)
+      const group = groupOf(change, layers, needsDeviceId(change.model, props.devices))
       const entry = result.get(group.id) ?? { group, entries: [] }
       entry.entries.push(change)
       result.set(group.id, entry)
     }
     return [...result.values()].sort((a, b) => a.group.order - b.group.order)
-  }, [changes, layers])
+  }, [changes, layers, props.devices])
   const savedAt = props.savedAt ?? null
   // The edits since the save, newest first, named by what each one changed.
   const steps = useMemo(() => {
@@ -260,15 +293,15 @@ export function ChangeReview(props: Props) {
   const redoSentence = props.history?.future.length ? stepSentence(props.text, props.history.future[props.history.future.length - 1].text, layers, props.family, t) : null
   const shown = allHistory ? steps : steps.slice(0, 4)
 
-  // X reverts the focused change; Y goes to Undo · redo; ☰ saves and makes it live.
-  const latest = useRef({ changes, onRevert: props.onRevert, onApply: props.onApply, disabled: props.disabled })
-  latest.current = { changes, onRevert: props.onRevert, onApply: props.onApply, disabled: props.disabled }
+  // X reverts the focused change; Y goes to Undo · redo; hold ☰ to save and make live.
+  const latest = useRef({ changes, onRevert: props.onRevert, disabled: props.disabled })
+  latest.current = { changes, onRevert: props.onRevert, disabled: props.disabled }
   useEffect(() => {
     const node = root.current
     if (!node) return
     const onPad = (event: Event) => {
       const button = (event as CustomEvent<PadEventDetail>).detail.button
-      const { changes, onRevert, onApply, disabled } = latest.current
+      const { changes, onRevert, disabled } = latest.current
       if (button === 'X') {
         const id = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-change-id]')?.dataset.changeId
         const change = changes.find(item => item.id === id)
@@ -276,9 +309,6 @@ export function ChangeReview(props: Props) {
       } else if (button === 'Y') {
         event.preventDefault()
         aside.current?.querySelector<HTMLElement>('[data-undo]')?.focus()
-      } else if (button === 'MENU') {
-        event.preventDefault()
-        if (!disabled && changes.length) onApply()
       }
     }
     node.addEventListener(PAD_EVENT, onPad)
@@ -287,7 +317,7 @@ export function ChangeReview(props: Props) {
 
   const savedLine = savedAt ? `since you ${savedAt.kind === 'saved' ? 'last saved' : 'opened it'}, ${ago(savedAt.at, now)}` : 'since the last save or load'
   return (
-    <SubPage open onClose={props.onClose} trail={['Menu']} title="Review changes" badge={null}
+    <SubPage open global onClose={props.onClose} trail={['Menu']} title="Review changes" badge={null}
       hints={[{ button: 'Y', label: 'Undo · redo' }, ...(changes.length ? [{ button: 'MENU' as const, label: 'Hold to save & make live' }] : [])]}>
       <div ref={root} className={styles.page} role="region" aria-label="Review changes">
         <section className={styles.main} aria-label="Changes">
@@ -302,21 +332,27 @@ export function ChangeReview(props: Props) {
             <h2 className={styles.groupLabel}>{group.hue && <span className={styles.groupSwatch} aria-hidden="true" />}{group.label}<span className={styles.count}>{entries.length}</span></h2>
             {entries.map((change, index) => {
               const row = describeReviewChange(change, props.baseline, props.text, layers, props.family, t)
-              const breadcrumb = reviewDestination(change).trail.join(' › ')
+              const labelChange = change.displayNameChange
+              const displayName = labelChange && describeReviewChange(labelChange, props.baseline, props.text, layers, props.family, t)
+              const breadcrumb = reviewDestination(change, needsDeviceId(change.model, props.devices)).trail.join(' › ')
+              const details = displayName ? `; Display name: ${displayName.before} to ${displayName.after}` : ''
               const label = `Revert ${row.name}${row.modifier ? ` ${row.modifier.toLowerCase()}` : ''}`
               return <button key={change.id} type="button" className={styles.row} data-change-id={change.id} data-autofocus={groupIndex === 0 && index === 0 ? 'true' : undefined}
                 data-hints={`A:Go to it;X:Revert;Y:Undo · redo;${changes.length ? 'MENU:Hold to save and make live;' : ''}B:Back`}
-                data-caption={`${row.name}${row.modifier ? ` · ${row.modifier}` : ''} · ${row.before} → ${row.after}`}
-                aria-label={`${row.name}${row.modifier ? `, ${row.modifier}` : ''}: ${row.before} to ${row.after}. ${breadcrumb}`}
+                data-caption={`${row.name}${row.modifier ? ` · ${row.modifier}` : ''} · ${row.before} → ${row.after}${details}`}
+                aria-label={`${row.name}${row.modifier ? `, ${row.modifier}` : ''}: ${row.before} to ${row.after}${details}. ${breadcrumb}`}
                 onClick={() => props.onGoTo?.(change)}>
                 <span className={styles.what}>
                   {row.input ? <span className={styles.glyph}><InputGlyph command={row.input} family={props.family} size={24} /></span> : row.icon ? <span className={styles.glyph}><Icon name={row.icon} size={20} /></span> : null}
                   <span className={styles.name}><b>{inputContent(row.name)}</b><small className={styles.trail}>{breadcrumb}</small>{row.modifier && <small>{inputContent(row.modifier)}</small>}</span>
                 </span>
-                <span className={styles.values}>
-                  <s className={styles.before} data-unset={row.beforeUnset ? 'true' : undefined}>{inputContent(row.before)}</s>
-                  <span className={styles.arrow} aria-hidden="true">→</span>
-                  <b className={styles.after}>{inputContent(row.after)}</b>
+                <span className={styles.fields}>
+                  {[row, ...(displayName ? [displayName] : [])].map((field, index) => <span className={styles.values} key={index}>
+                    {displayName && <small className={styles.fieldLabel}>{index === 0 ? 'Binding' : 'Display name'}</small>}
+                    <s className={styles.before} data-unset={field.beforeUnset ? 'true' : undefined}>{inputContent(field.before)}</s>
+                    <span className={styles.arrow} aria-hidden="true">→</span>
+                    <b className={styles.after}>{inputContent(field.after)}</b>
+                  </span>)}
                 </span>
                 <span className={styles.revert} role="button" tabIndex={-1} aria-label={label} data-nav-skip
                   onClick={event => { event.stopPropagation(); if (!props.disabled) props.onRevert(change) }}><span className={styles.revertKey} aria-hidden="true">X</span>Revert</span>

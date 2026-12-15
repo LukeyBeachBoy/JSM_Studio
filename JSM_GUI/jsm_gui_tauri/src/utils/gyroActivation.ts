@@ -99,6 +99,21 @@ export function gyroConditionValue(match: 'ANY' | 'ALL', conditions: GyroConditi
   return gyroConditions(value) ? value : null
 }
 
+export function activationInputs(button: string) {
+  return gyroConditions(button) ?? { match: 'ANY' as const, conditions: button ? [{ input: button, released: false }] : [] }
+}
+
+export function activationWithInputs(mode: GyroActivationMode, match: 'ANY' | 'ALL', conditions: GyroCondition[]): GyroActivationConfig {
+  if (!conditions.length) {
+    // With no input to turn motion on (or off), keep its resting state.
+    return { mode: mode === 'hold_on' ? 'always_off' : mode === 'hold_off' ? 'always_on' : mode, button: '' }
+  }
+  const [first] = conditions
+  const button = conditions.length === 1 && !first.released ? first.input
+    : [match, ...conditions.map(condition => (condition.released ? '!' : '') + condition.input)].join(' ')
+  return { mode, button }
+}
+
 const TILT_ACTIVATION_KEYS = ['TILT_ON', 'TILT_OFF'] as const
 export const parseTiltActivation = (text: string, prefix = '') => parseGyroActivation(text, prefix, TILT_ACTIVATION_KEYS, 'always_off')
 export const writeTiltActivation = (text: string, mode: GyroActivationMode, button: string, prefix = '') => writeGyroActivation(text, mode, button, prefix, TILT_ACTIVATION_KEYS)

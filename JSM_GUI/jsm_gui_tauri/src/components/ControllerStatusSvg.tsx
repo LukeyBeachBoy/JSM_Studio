@@ -675,9 +675,12 @@ function SteamBackView({ pressed, boundCommands, selectedCommand, onSelectComman
       {caption !== undefined ? <span className={styles.viewCaption}>{caption}</span> : <div className={join(styles.backLegend, showRawTelemetry && styles.backLegendDetailed)}>
         <span className={styles.backLegendTitle}>Back · mirrored</span>
         {legend.map(spot => (
-          <span key={spot.command} className={styles.backLegendItem}>
+          // The text stays put while a grip is held (the live mark and the
+          // brighter text say so): swapping it for "Left grip held" changed the
+          // legend's height and moved everything under it on every squeeze.
+          <span key={spot.command} className={join(styles.backLegendItem, isPressed(spot.command) && styles.backLegendItemLive)}>
             <span className={join(styles.backLegendMark, isPressed(spot.command) && styles.backLegendMarkLive)} aria-hidden="true" />
-            {isPressed(spot.command) && spot.command.startsWith('MISC') ? spot.label + ' held' : (spot.label + ' ' + (bindingLabels?.[spot.command] ?? '').split(' · ')[0]).trim()}
+            {(spot.label + ' ' + (bindingLabels?.[spot.command] ?? '').split(' · ')[0]).trim()}
           </span>
         ))}
         {showRawTelemetry && BACK_SHOULDERS.map(({ side }) => (

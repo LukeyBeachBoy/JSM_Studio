@@ -10,7 +10,19 @@
 .folderAction { align-self: flex-start; min-height: var(--row-h-compact); }
 
 /* ---- Cover shelf */
-.libraryActions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.artPreview { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: var(--sp-3); margin-block: var(--sp-2); }
+@media (max-width: 1000px) and (max-height: 700px) {
+  .artPreview { grid-template-columns: minmax(0, 2.55fr) minmax(0, 1fr); margin-block: var(--sp-1); }
+}
+.artPreview figure { margin: 0; min-width: 0; }
+.artPreview img { width: 100%; height: clamp(98px, 18vh, 140px); border-radius: var(--r-md); object-fit: cover; display: block; }
+@media (max-height: 640px) {
+  .artPreview img { height: 88px; }
+  .artPreview { margin-block: 0; }
+}
+.artPreview figcaption { margin-top: var(--sp-1); font-size: var(--fs-hint); color: var(--text-2); }
+.artError { margin: 0; color: var(--error); }
+.artControls, .libraryActions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .sectionTitle { margin: 0; font-size: 20px; line-height: 1.25; }
 .gameGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: var(--sp-3); }
 .gameGrid > div { min-width: 0; }

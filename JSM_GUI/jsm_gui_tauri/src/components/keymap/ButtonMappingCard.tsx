@@ -156,7 +156,7 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
   })()
   // The origin dot's words, on the focused row (UX review 2026-10-09: the dot alone was undiscoverable).
   const scopeLine = mode ? null : variant?.changed
-    ? `Only for ${variant.label}. Other controllers use the shared layout.`
+    ? `Just for your ${variant.label}. ${variant.shared ? `Other controllers send ${describeBinding(variant.shared, t) || 'nothing'}.` : 'Other controllers keep the usual binding.'}`
     : origin?.kind === 'inherited' && origin.sourceName ? `From the ${origin.sourceName} base. Change it here and this configuration keeps its own.`
     : origin?.kind === 'override' ? `${origin.shown}${origin.baseValue ? ` · ${origin.sourceName ?? 'the base'} has ${describeBinding(origin.baseValue, t)}` : ''}` : null
 

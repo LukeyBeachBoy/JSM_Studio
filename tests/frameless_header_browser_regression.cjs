@@ -16,7 +16,7 @@ fs.mkdirSync(out, { recursive: true })
       const React = await import('/node_modules/.vite/deps/react.js')
       const ReactDOM = await import('/node_modules/.vite/deps/react-dom_client.js')
       const createRoot = ReactDOM.createRoot ?? ReactDOM.default.createRoot
-      const { TitleBar } = await import('/src/shell/TitleBar.tsx')
+      const { TitleBar, ConfigurationActions } = await import('/src/shell/TitleBar.tsx')
       const { PageTabs } = await import('/src/shell/PageTabs.tsx')
       const { ControllerSelector } = await import('/src/components/ControllerSelector.tsx')
       const { SubPage } = await import('/src/components/ui/console/SubPage.tsx')
@@ -47,13 +47,13 @@ fs.mkdirSync(out, { recursive: true })
             chipController: 'Steam Controller · controller layout', controllerSelector: h(ControllerSelector, { devices, target: 'type-24', text: '', onSelect: noop }), tabs,
             editingName: 'Cyberpunk', dirty: state === 'changes', profiles: [], appliedName: liveOther ? 'Project Zomboid - Viewpoint' : 'Cyberpunk', onSelectProfile: noop, onOpenLibrary: noop, onOpenConfigMenu: noop, onEditApplied: noop, mapping: 'studio',
             state: state === 'changes' ? { kind: 'changes', count: 4 } : state === 'apply' ? { kind: 'apply', name: 'Cyberpunk' } : { kind: 'applied' }, onStatePress: noop, onSave: noop, onSearch: noop }),
-          subpage ? h(ShellContext.Provider, { value: { width: shellWidth, family: 'steam-controller-2026', controller: true, configName: 'Cyberpunk', statusChip: null } },
+          subpage ? h(ShellContext.Provider, { value: { width: shellWidth, family: 'steam-controller-2026', controller: true, configName: 'Cyberpunk', statusChip: h(ConfigurationActions, { state: { kind: 'changes', count: 2 }, onMenu: noop, onPress: noop, editingName: 'Cyberpunk' }) } },
             h(SubPage, { open: true, onClose: noop, title: 'Real-world calibration (RWC)', trail: ['Gyro'] }, h('p', null, 'Calibration content'))) : null))
       }
     })
     for (const [width, height] of [[1452, 907], [1280, 800], [1100, 700], [900, 600]]) {
       await page.setViewportSize({ width, height })
-      for (const [variant, state, liveOther] of [['editing', 'applied', false], ['editing', 'changes', false], ['editing', 'apply', true], ['home', 'applied', false], ['studio', 'applied', false]]) {
+      for (const [variant, state, liveOther] of [['editing', 'applied', false], ['editing', 'changes', false], ['editing', 'apply', true], ['home', 'applied', false], ['studio', 'applied', false], ['home', 'changes', false], ['studio', 'changes', false], ['editing', 'changes', true]]) {
         await page.evaluate(args => window.__renderHeader(...args), [width, variant, state, liveOther])
         await page.waitForTimeout(180)
         const boxes = await page.locator('#native-header-fixture .titlebar').evaluate(header => {
@@ -85,10 +85,11 @@ fs.mkdirSync(out, { recursive: true })
     // mounts; native calls remain the mocked windowControls methods above.
     await page.evaluate(() => { window.__TAURI_INTERNALS__ = {}; window.__renderHeader(900, 'editing', 'applied', false, true) })
     const sub = page.locator('[data-subpage]')
-    await sub.getByRole('button', { name: 'Close', exact: true }).waitFor()
+    await sub.locator('.window-controls').getByRole('button', { name: 'Close', exact: true }).waitFor()
     await page.waitForTimeout(300)
     assert.equal((await sub.locator('.window-controls').boundingBox()).x + 138, 900)
+    assert.ok((await sub.locator('.configuration-actions').boundingBox()).x + (await sub.locator('.configuration-actions').boundingBox()).width <= 762)
     await page.screenshot({ path: path.join(out, '900-subpage.png') })
-    console.log('PASS: frameless controls anchored, no row wrapping/overlap at four sizes and five states, game icon, native action routing and subpage controls')
+    console.log('PASS: frameless controls anchored, no row wrapping/overlap at four sizes and eight states, game icon, native action routing and subpage controls')
   } finally { await browser.close() }
 })().catch(error => { console.error(error); process.exitCode = 1 })

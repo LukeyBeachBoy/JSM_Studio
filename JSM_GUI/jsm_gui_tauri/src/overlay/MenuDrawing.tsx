@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isEmptyBinding } from '../utils/menuResizeDraft'
 import { describeBinding, explainBinding } from '../utils/bindingDescription'
 import { radialDividerStyle, radialHubStyle, radialLabelPosition, radialSegmentClip, type OverlayMenu } from '../utils/overlayLayout'
 import type { IconData } from '../utils/iconLibrary'
@@ -43,6 +44,7 @@ export function MenuDrawing({ menu, icons, onRegionRef, onDotRef, onSelect, sele
                   gridTemplateRows: `repeat(${Math.max(1, Math.ceil(menu.regions.length / Math.max(1, menu.columns)))}, 1fr)`,
                 }),
             '--overlay-font': `${menu.placement.fontSize}px`,
+            '--overlay-icon-size': menu.placement.iconSize === undefined ? undefined : `${menu.placement.iconSize}px`,
             '--overlay-label-font': `${menu.placement.labelFontSize ?? menu.placement.fontSize}px`,
             '--overlay-output-font': `${menu.placement.outputFontSize ?? menu.placement.fontSize}px`,
           } as CSSProperties}
@@ -56,7 +58,8 @@ export function MenuDrawing({ menu, icons, onRegionRef, onDotRef, onSelect, sele
             // the region blank, and vice versa -- turning one off should never
             // produce an unreadable menu.
             const art = region.icon && menu.placement.showIcons !== false ? icons[region.icon] : undefined
-            const outputLabel = describeBinding(region.binding, t)
+            const empty = isEmptyBinding(region.binding ?? '')
+            const outputLabel = empty ? 'Empty' : describeBinding(region.binding, t)
             const content = (
               <>
                 {art && (
@@ -86,7 +89,7 @@ export function MenuDrawing({ menu, icons, onRegionRef, onDotRef, onSelect, sele
                 role={onSelect ? "button" : undefined}
                 tabIndex={onSelect ? managedFocus ? -1 : 0 : undefined}
                 data-nav-skip={managedFocus ? '' : undefined}
-                aria-label={onSelect ? `${region.command}: ${region.label || region.binding || 'Unbound'}` : undefined}
+                aria-label={onSelect ? `${region.command}: ${region.label || (empty ? 'Empty' : region.binding)}` : undefined}
                 onClick={() => onSelect?.(region.command)}
                 onKeyDown={event => { if (onSelect && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onSelect(region.command) } }}
                 className={`${styles.region} ${wedge ? styles.wedge : ''} ${radial ? styles.segment : ''} ${center ? styles.center : ''}`}
@@ -99,9 +102,9 @@ export function MenuDrawing({ menu, icons, onRegionRef, onDotRef, onSelect, sele
                       ? { clipPath: radialSegmentClip(index, segments, menu.deadzone) }
                       : undefined
                 }
-                data-caption={region.binding ? explainBinding(region.binding, t) : undefined}
+                data-caption={empty ? 'Empty' : explainBinding(region.binding, t)}
                 data-selected={selectedCommand === region.command ? "true" : "false"}
-                data-bound={region.label || region.binding ? 'true' : 'false'}
+                data-bound={empty ? 'false' : 'true'}
               >
                 {/* A segment's clip covers the whole box, so its text has to be
                     placed inside its own slice rather than centred in the box --

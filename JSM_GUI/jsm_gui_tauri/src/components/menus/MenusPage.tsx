@@ -5,6 +5,8 @@ import type { ConfigLayer } from '../../utils/layers'
 import { layerHue, layerSlotOf } from '../../utils/layers'
 import { controllerVisualFamily } from '../../utils/controllerStatus'
 import { createVirtualMenu, readVirtualMenus, writeVirtualMenus, virtualMenuProblem, type MenuAttachment, type MenuType, type VirtualMenu } from '../../utils/virtualMenus'
+import { emptyMenuOption, isEmptyBinding, type MenuResizeDraft } from '../../utils/menuResizeDraft'
+import { menuIconSize } from '../../utils/overlayLayout'
 import { readVirtualSetting } from '../../utils/virtualStickSettings'
 import { analyzeVirtualControllerConfig, type VirtualControllerType } from '../../utils/virtualController'
 import { namedMenuOverlay } from '../../utils/namedMenuOverlay'
@@ -16,8 +18,10 @@ import { requestValueEntry } from '../../nav/textEntry'
 import { showToast } from '../../utils/toast'
 import { MenuPreview } from '../keymap/MenuPreview'
 import { BindingIconArt, IconPickerPage } from '../keymap/IconPicker'
+import { ButtonGlyph } from '../glyphs/ButtonGlyph'
 import { BindingSheetBody } from '../keymap/binding/BindingSheet'
 import { Sheet } from '../ui/Sheet'
+import { Dialog } from '../ui/Dialog'
 import { ModeCards, OpenRow, SubPage, ValueRow } from '../ui/console'
 import { Icon, type IconName } from '../icons/Icon'
 import { Menu } from '../ui/Menu'
@@ -55,6 +59,8 @@ type Props = {
   text: string
   /** Writes Default, whichever mode is being edited (D16). */
   setText: Dispatch<SetStateAction<string>>
+  resizeDraft: MenuResizeDraft
+  controllerScope: string
   configName: string
   deviceType?: number
   sample?: TelemetrySample | null
@@ -66,7 +72,7 @@ type Props = {
   showReason?: string | null
 }
 
-export function MenusPage({ text, setText, configName, deviceType, sample, initialMenuId, review, onReviewOpened, layers = [], onShowInGame, showReason }: Props) {
+export function MenusPage({ text, setText, configName, resizeDraft, controllerScope, deviceType, sample, initialMenuId, review, onReviewOpened, layers = [], onShowInGame, showReason }: Props) {
   const { t } = useTranslation()
   const family = controllerVisualFamily(deviceType)
   const catalog = useMemo(() => readVirtualMenus(text), [text])
@@ -74,12 +80,13 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
   const menu = catalog.menus.find(item => item.id === selected) ?? catalog.menus[0]
   const [slot, setSlot] = useState(0)
   const [editProblem, setEditProblem] = useState<string | null>(null)
-  const [sheet, setSheet] = useState<null | 'action' | 'name' | 'icon' | 'center'>(null)
+  const [sheet, setSheet] = useState<null | 'action' | 'name' | 'icon' | 'center' | 'move' | 'deleteOption'>(null)
   const [details, setDetails] = useState<null | 'opened' | 'more' | 'delete'>(null)
   const [actionsFor, setActionsFor] = useState<string | null>(null)
   const [positioning, setPositioning] = useState<null | 'one' | 'all'>(null)
   const [creating, setCreating] = useState(false)
   const preview = useRef<HTMLDivElement>(null)
+  const optionActions = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLElement>(null)
   useEffect(() => { if (initialMenuId) setSelected(initialMenuId) }, [initialMenuId])
   useEffect(() => { setSlot(0) }, [menu?.id])
@@ -89,7 +96,14 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
   const slotIndex = menu ? Math.min(slot, slots - 1) : 0
   const isCentre = centre && slotIndex === menu!.actions.length
   const action = isCentre ? menu?.centerAction : menu?.actions[slotIndex]
-  const slotName = isCentre ? 'Centre' : `Slice ${slotIndex + 1}`
+  const optionType = isCentre ? 'centre action' : menu?.type === 'TOUCH' ? 'zone' : menu?.type === 'HOTBAR' ? 'slot' : 'slice'
+  const minimumOptions = menu?.type === 'RADIAL' ? 2 : 1
+  const canDeleteOption = !!menu && (isCentre || menu.actions.length > minimumOptions)
+  const canMoveOption = slots >= 2 && !!action && !isEmptyBinding(action.binding)
+  const unit = menu?.type === 'TOUCH' ? 'Zone' : menu?.type === 'HOTBAR' ? 'Slot' : 'Slice'
+  const positionName = (index: number) => centre && index === menu?.actions.length ? 'Centre' : `${unit} ${index + 1}`
+  const slotName = positionName(slotIndex)
+  const optionName = (item?: VirtualMenu['actions'][number]) => item?.label || (item && !isEmptyBinding(item.binding) ? describeBinding(item.binding, t) : 'Empty')
   const controller = (readVirtualSetting(text, 'VIRTUAL_CONTROLLER') ?? 'NONE') as VirtualControllerType
   const output = analyzeVirtualControllerConfig(text)
   const openers = useMemo(() => menuOpeners(text, layers), [text, layers])
@@ -104,11 +118,49 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
     if (!problem) setText(previous => writeVirtualMenus(previous, next))
     return !problem
   }
-  const change = (patch: Partial<VirtualMenu>) => { if (menu) update(catalog.menus.map(old => old.id === menu.id ? { ...old, ...patch } : old)) }
+  const writeChange = (patch: Partial<VirtualMenu>) => !!menu && update(catalog.menus.map(old => old.id === menu.id ? { ...old, ...patch } : old))
+  const change = (patch: Partial<VirtualMenu>, deletedIndex?: number) => {
+    if (menu && writeChange(patch) && patch.actions)
+      resizeDraft.edit(controllerScope, menu, patch.actions, deletedIndex)
+  }
   const changeAction = (index: number, patch: Partial<VirtualMenu['actions'][number]>) => { if (!menu) return; if (index === menu.actions.length && menu.centerAction) change({ centerAction: { ...menu.centerAction, ...patch } }); else change({ actions: menu.actions.map((old, i) => i === index ? { ...old, ...patch } : old) }) }
   const presentation = (patch: Partial<VirtualMenu['placement']>) => { if (menu) change({ placement: { ...menu.placement, ...patch } }) }
-  const setCount = (count: number) => { if (menu) change({ columns: Math.min(menu.columns, count), actions: Array.from({ length: count }, (_, index) => menu.actions[index] ?? { binding: 'NONE', label: '', icon: '' }) }) }
-  const setType = (type: MenuType) => { if (menu && type !== menu.type) change({ type, actions: type === 'RADIAL' && menu.actions.length === 1 ? [...menu.actions, { binding: 'NONE', label: '', icon: '' }] : menu.actions }) }
+  const setCount = (count: number) => {
+    if (!menu) return
+    const resized = resizeDraft.resize(controllerScope, menu, count)
+    if (!writeChange(resized)) return
+    const next = resized.actions.findIndex(item => item === action)
+    setSlot(isCentre ? count : next >= 0 ? next : Math.min(slotIndex, count - 1))
+  }
+  const moveOption = (destination: number) => {
+    if (!menu || !action || destination === slotIndex) return
+    const options = [...menu.actions, ...(centre && menu.centerAction ? [menu.centerAction] : [])]
+    const target = options[destination]
+    options[slotIndex] = isEmptyBinding(target.binding) ? emptyMenuOption() : target
+    options[destination] = action
+    change({ actions: options.slice(0, menu.actions.length), ...(centre ? { centerAction: options[menu.actions.length] } : {}) })
+    setSlot(destination)
+    setSheet(null)
+    requestAnimationFrame(() => preview.current?.focus())
+  }
+  const deleteOption = () => {
+    if (!menu || !canDeleteOption) return
+    if (isCentre) {
+      change({ centerAction: undefined })
+      setSlot(menu.actions.length - 1)
+    } else {
+      const actions = menu.actions.filter((_, index) => index !== slotIndex)
+      change({ actions, columns: Math.min(menu.columns, actions.length) }, slotIndex)
+      setSlot(Math.min(slotIndex, actions.length - 1))
+    }
+    setSheet(null)
+    requestAnimationFrame(() => preview.current?.focus())
+  }
+  const setType = (type: MenuType) => {
+    if (!menu || type === menu.type) return
+    const actions = type === 'RADIAL' && menu.actions.length === 1 ? resizeDraft.resize(controllerScope, menu, 2).actions : menu.actions
+    writeChange({ type, actions })
+  }
   const enableOutput = () => setText(previous => previous + '\nVIRTUAL_CONTROLLER = XBOX\n')
 
   useEffect(() => {
@@ -132,7 +184,7 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
     // A source another menu already owns is taken; fall back to the first free pad or stick.
     const taken = new Set(catalog.menus.flatMap(item => item.attachments.filter(a => a.activation === 'ALWAYS').map(a => a.source)))
     next.attachments = next.attachments.map(a => !menuSourceAvailable(a.source, deviceType) ? { ...a, source: 'LSTICK' } : taken.has(a.source) ? { ...a, source: (['RIGHT', 'RSTICK', 'LSTICK', 'LEFT'] as const).find(source => menuSourceAvailable(source, deviceType) && !taken.has(source)) ?? a.source } : a)
-    if (update([...catalog.menus, next])) { setSelected(next.id); setCreating(false); requestAnimationFrame(() => preview.current?.focus()) }
+    if (update([...catalog.menus, next])) { resizeDraft.forget(controllerScope, next.id); setSelected(next.id); setCreating(false); requestAnimationFrame(() => preview.current?.focus()) }
   }
   const renameMenu = (target: VirtualMenu) => requestValueEntry({
     title: `Rename ${target.name}`, eyebrow: 'Menus · Rename', value: target.name, hint: 'Shown on the rail, in pickers and on the overlay.',
@@ -152,7 +204,7 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
   // LT / RT step the rail (MenuEditor footer "LT RT Menu").
   useEffect(() => {
     const onStep = (event: Event) => {
-      if (catalog.menus.length < 2 || !menu) return
+      if (catalog.menus.length < 2 || !menu || sheet === 'deleteOption' || sheet === 'move') return
       event.preventDefault()
       const index = catalog.menus.findIndex(item => item.id === menu.id)
       const next = catalog.menus[Math.min(catalog.menus.length - 1, Math.max(0, index + (event as CustomEvent<number>).detail))]
@@ -161,32 +213,37 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
     }
     window.addEventListener('jsm:section-step', onStep)
     return () => window.removeEventListener('jsm:section-step', onStep)
-  }, [catalog.menus, menu])
+  }, [catalog.menus, menu, sheet])
 
-  // The preview: ◂ ▸ and the stick pick the slice; A its action, Y its icon and
-  // name, X shows the menu in the game.
+  // The preview owns the stick while it has focus. Leaving for the selected
+  // option's controls must not require stepping through another option.
   useEffect(() => {
     const node = preview.current
     if (!node || !menu) return
     const overlay = namedMenuOverlay(menu)
+    let deflected = false
     const onStick = (event: Event) => {
       if (document.activeElement !== node) return
       const { leftStick, rightStick } = (event as CustomEvent<{ leftStick: { x: number; y: number }; rightStick: { x: number; y: number } }>).detail
       const point = Math.hypot(leftStick.x, leftStick.y) > .5 ? leftStick : rightStick
       if (Math.hypot(point.x, point.y) <= .5) {
         // Letting the stick back to the middle picks the centre, as the overlay does.
-        if (deflected.current && menu.centerAction && menu.type === 'RADIAL') setSlot(menu.actions.length)
-        deflected.current = false
+        if (deflected && menu.centerAction && menu.type === 'RADIAL') setSlot(menu.actions.length)
+        deflected = false
         return
       }
       event.preventDefault()
-      deflected.current = true
+      deflected = true
       const index = hitTestRegion(overlay, point.x, -point.y)
       if (index >= 0 && index < menu.actions.length) setSlot(index)
     }
-    const deflected = { current: false }
+    const endSelection = () => { deflected = false }
     node.addEventListener('jsm:preview-stick', onStick)
-    return () => node.removeEventListener('jsm:preview-stick', onStick)
+    node.addEventListener('blur', endSelection)
+    return () => {
+      node.removeEventListener('jsm:preview-stick', onStick)
+      node.removeEventListener('blur', endSelection)
+    }
   }, [menu])
   const latest = useRef({ menu, onShowInGame, showReason })
   latest.current = { menu, onShowInGame, showReason }
@@ -194,11 +251,15 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
     const node = document.querySelector<HTMLElement>('[data-virtual-menus-page]')
     if (!node) return
     const onPad = (event: Event) => {
-      if (event.defaultPrevented) return
+      if (event.defaultPrevented || sheet || details || positioning || creating || actionsFor) return
       const button = (event as CustomEvent<PadEventDetail>).detail.button
       const target = event.target as HTMLElement | null
       const { menu, onShowInGame, showReason } = latest.current
-      if (button === 'Y' && target?.closest('[data-menu-preview]')) { event.preventDefault(); setSheet('name') }
+      if (button === 'X' && target === preview.current && (canMoveOption || canDeleteOption)) {
+        event.preventDefault()
+        optionActions.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus()
+      }
+      else if (button === 'Y' && target?.closest('[data-menu-preview]')) { event.preventDefault(); setSheet('name') }
       else if (button === 'Y' && target?.closest('[data-menu-id]')) {
         const found = catalog.menus.find(item => item.id === target.closest<HTMLElement>('[data-menu-id]')?.dataset.menuId)
         if (found) { event.preventDefault(); setActionsFor(found.id) }
@@ -264,7 +325,7 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
   return (
     <div className={styles.page} data-virtual-menus-page="">
       <nav ref={rail} className={styles.rail} aria-label="Menus">
-        <span className={styles.railKeys} aria-hidden="true"><span className={styles.key}>LT</span>Menu<span className={styles.key}>RT</span></span>
+        <span className={styles.railKeys} aria-hidden="true"><ButtonGlyph button="LT" family={family} />Menu<ButtonGlyph button="RT" family={family} /></span>
         {catalog.menus.map(item => {
           const openedIn = (openers.get(item.id) ?? []).find(opener => opener.layer)
           const attachment = item.attachments[0]
@@ -304,9 +365,9 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
             <button type="button" onClick={() => change({ attachments: menu.attachments.map(a => menuSourceAvailable(a.source, deviceType) ? a : { ...a, source: 'LSTICK' }) })}>Use thumbstick</button>
           </div>}
           <div ref={preview} className={styles.preview} role="button" tabIndex={0} data-menu-preview="" data-preview-navigation="" data-arrows="horizontal"
-            aria-label={`${menu.name}, ${isCentre ? 'centre' : `slice ${slotIndex + 1} of ${menu.actions.length}`}: ${action?.label || describeBinding(action?.binding ?? '', t) || 'nothing'}`}
-            data-hints={`MOVE:Slice;A:Change action;${showHint}Y:Icon and name;LT/RT:Menu;B:Back`}
-            data-caption={`${isCentre ? 'Centre' : `Slice ${slotIndex + 1} of ${menu.actions.length}`} · ${action?.label || describeBinding(action?.binding ?? '', t) || 'Nothing yet'}`}
+            aria-label={`${menu.name}, ${isCentre ? 'centre' : `${unit.toLowerCase()} ${slotIndex + 1} of ${menu.actions.length}`}: ${optionName(action)}`}
+            data-hints={`MOVE:${unit};A:Change action;${canMoveOption || canDeleteOption ? `X:${isCentre ? 'Centre' : unit} actions;` : showHint}Y:Icon and name;LT/RT:Menu;B:Back`}
+            data-caption={`${isCentre ? 'Centre' : `${slotName} of ${menu.actions.length}`} · ${optionName(action)}`}
             // A click on a slice selects it (the drawing's own onSelect); a click
             // elsewhere only takes focus. Double-click, A or Enter open the action.
             onKeyDown={onPreviewKey} onClick={event => { if (!(event.target as HTMLElement).closest('[role="button"][aria-label]')) preview.current?.focus() }}
@@ -317,7 +378,7 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
                 onSelect={command => { setSlot(Number(command.split(':')[1])); preview.current?.focus() }} />
             </div>
             <p className={styles.previewCaption}>{live && 'Live · '}{highlightedAction
-              ? `${highlightedCentre ? 'Centre' : `Slice ${highlighted + 1} of ${menu.actions.length}`} · ${highlightedAction.label || describeBinding(highlightedAction.binding, t) || 'Nothing yet'}`
+              ? `${highlightedCentre ? 'Centre' : `${positionName(highlighted)} of ${menu.actions.length}`} · ${optionName(highlightedAction)}`
               : 'No slice selected'}</p>
           </div>
           <div className={styles.kinds}>
@@ -330,23 +391,33 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
                 <span className={styles.kindArt} aria-hidden="true"><Icon name={kind.icon} size={40} /></span><b>{TYPE_LABEL[kind.type]}</b>
               </button>
             })}
-            <Stepper label={menu.type === 'TOUCH' ? 'Zones' : menu.type === 'HOTBAR' ? 'Slots' : 'Slices'} value={menu.actions.length} min={menu.type === 'RADIAL' ? 2 : 1} max={25}
-              caption="Fewer drops the last ones; other menus and buttons stay as they are" onChange={setCount} />
+            <Stepper label={menu.type === 'TOUCH' ? 'Zones' : menu.type === 'HOTBAR' ? 'Slots' : 'Slices'} value={menu.actions.length} min={minimumOptions} max={25}
+              caption="Empty options go first. Increase the count before saving to restore removed options." onChange={setCount} />
             {menu.type === 'TOUCH' && <Stepper label="Columns" value={menu.columns} min={1} max={menu.actions.length} caption="How many zones across the grid is" onChange={columns => change({ columns })} />}
           </div>
         </>}
       </section>
 
       {menu && !catalog.problem && <aside className={styles.side} aria-label={`${menu.name} · slice and look`}>
-        <section className={styles.slotPanel} aria-label={isCentre ? 'Centre' : `Slice ${slotIndex + 1} of ${menu.actions.length}`}>
-          <span className={styles.eyebrow}>{isCentre ? 'Centre action' : `Slice ${slotIndex + 1} of ${menu.actions.length}`}</span>
+        <section className={styles.slotPanel} aria-label={isCentre ? 'Centre' : `${slotName} of ${menu.actions.length}`}>
+          <span className={styles.eyebrow}>{isCentre ? 'Centre action' : `${slotName} of ${menu.actions.length}`}</span>
           <div className={styles.slotHead}>
             <span className={styles.slotIcon}>{action?.icon ? <BindingIconArt value={action.icon} size={30} /> : <Icon name="menuLayout" size={26} />}</span>
-            <span className={styles.slotText}><b>{action?.label || slotName}</b><span>{action && action.binding.trim().toUpperCase() !== 'NONE' ? `Sends ${describeBinding(action.binding, t)}` : 'Sends nothing yet'}</span></span>
+            <span className={styles.slotText}><b>{action?.label || (action && isEmptyBinding(action.binding) ? 'Empty' : slotName)}</b><span>{action && action.binding.trim().toUpperCase() !== 'NONE' ? `Sends ${describeBinding(action.binding, t)}` : 'Sends nothing yet'}</span></span>
           </div>
-          <div className={styles.slotChips}>
-            <button type="button" className={styles.chip} data-hints="A:Change action;B:Back" onClick={() => setSheet('action')}><span className={styles.key}>A</span>Change action</button>
-            <button type="button" className={styles.chip} data-hints="A:Icon and name;B:Back" onClick={() => setSheet('name')}><span className={styles.key}>Y</span>Icon and name</button>
+          <div ref={optionActions} className={styles.slotChips} onKeyDown={event => {
+            if (event.key !== 'Escape') return
+            event.preventDefault()
+            event.stopPropagation()
+            preview.current?.focus()
+          }}>
+            <button type="button" className={styles.chip} disabled={!canMoveOption}
+              data-hints={`A:Choose destination;B:Return to ${optionType}`} onClick={() => setSheet('move')}>Move to…</button>
+            <button type="button" className={styles.chip} disabled={!canDeleteOption}
+              title={canDeleteOption ? undefined : `A menu needs at least ${unitOf(menu.type, minimumOptions)}.`}
+              data-hints={`A:Delete ${optionType};B:Return to ${optionType}`} onClick={() => setSheet('deleteOption')}>
+              <Icon name="remove" size={16} />Delete {optionType}
+            </button>
           </div>
           {output.warnings.length > 0 && <p role="status" className={styles.warn}>
             {controller === 'NONE' ? 'Some slices send gamepad buttons, which need a virtual controller. ' : 'Some slices use another virtual controller’s buttons. '}
@@ -359,6 +430,7 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
         <section className={styles.look} aria-label="Look">
           <span className={styles.eyebrow}>Look</span>
           <ValueRow data={{ 'data-review-field': 'look' }} label="Size" value={menu.placement.size} min={120} max={1600} step={10} format={value => `${value} px`} onChange={size => presentation({ size })} />
+          <ValueRow label="Icon size" value={menuIconSize(menu.placement)} min={4} max={80} step={1} format={value => `${value} px`} onChange={iconSize => presentation({ iconSize })} />
           <ValueRow label="Slice name size" value={menu.placement.labelFontSize ?? 18} min={8} max={40} step={1} format={value => `${value} px`} onChange={labelFontSize => presentation({ labelFontSize })} />
           <ValueRow label="Key size" value={menu.placement.outputFontSize ?? menu.placement.fontSize} min={8} max={40} step={1} format={value => `${value} px`} onChange={outputFontSize => presentation({ outputFontSize })} />
         </section>
@@ -366,9 +438,25 @@ export function MenusPage({ text, setText, configName, deviceType, sample, initi
         <OpenRow label="More" hint="Names, keys, icons, when it shows, centre, delete" onOpen={() => setDetails('more')} hints={`A:Open;${showHint}LT/RT:Menu;B:Back`} />
         {onShowInGame && <button type="button" className={styles.showButton} aria-disabled={showReason ? 'true' : undefined} data-reason={showReason ?? undefined}
           data-hints={showReason ? 'B:Back' : 'A:Show in game;B:Back'} data-caption="Show in game · Runs the configuration with this menu open, until you return"
-          onClick={() => { if (!showReason) onShowInGame(menu.id) }}><span className={styles.key}>X</span>Show in game</button>}
+          onClick={() => { if (!showReason) onShowInGame(menu.id) }}>Show in game</button>}
       </aside>}
 
+      {menu && sheet === 'move' && action && <Sheet open inPlace title={`Move ${optionName(action)}`} eyebrow={menu.name} onClose={() => setSheet(null)}
+        description="Choose an empty position to move the option. Choose an occupied position to swap them." hints={[{ button: 'A', label: 'Choose' }, { button: 'B', label: 'Cancel' }]}>
+        <div className={styles.sheetRows}>{[...menu.actions, ...(centre && menu.centerAction ? [menu.centerAction] : [])].map((item, index) =>
+          <OpenRow key={index} label={positionName(index)} value={optionName(item)} disabled={index === slotIndex ? 'Current position' : undefined}
+            hint={index === slotIndex ? 'Current position' : undefined}
+            data={index === (slotIndex === 0 ? 1 : 0) ? { 'data-autofocus': '' } : undefined}
+            onOpen={() => moveOption(index)} hints="A:Choose;B:Cancel" />)}</div>
+      </Sheet>}
+      {menu && sheet === 'deleteOption' && action && <Dialog role="alertdialog" width={440} title={`Delete ${optionType}?`} descriptionId="delete-option-description" onClose={() => setSheet(null)}
+        hints={[{ button: 'A', label: 'Choose' }, { button: 'B', label: 'Keep' }]}>
+        <div className={styles.deleteChoices}>
+          <p id="delete-option-description">Remove {action.label ? `“${action.label}”` : isCentre ? 'the centre action' : `${optionType} ${slotIndex + 1}`} from {menu.name}.{!isCentre && slotIndex < menu.actions.length - 1 && ' Later options move up one place.'}</p>
+          <button type="button" className={styles.keep} data-autofocus="" data-modal-close data-hints="A:Keep;B:Keep" onClick={() => setSheet(null)}>Keep {optionType}</button>
+          <button type="button" className={styles.deleteButton} data-hints="A:Delete;B:Keep" onClick={deleteOption}>Delete {optionType}</button>
+        </div>
+      </Dialog>}
       {menu && sheet === 'action' && action && <SlotSheet menu={menu} index={isCentre ? -1 : slotIndex} family={family} controller={controller} enableOutput={enableOutput}
         onRename={label => changeAction(slotIndex, { label })} onChange={binding => changeAction(slotIndex, { binding })} onClose={() => { setSheet(null); requestAnimationFrame(() => preview.current?.focus()) }} />}
       {menu && sheet === 'center' && menu.centerAction && <SlotSheet menu={menu} index={-1} family={family} controller={controller} enableOutput={enableOutput}

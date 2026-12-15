@@ -5,7 +5,7 @@ import { SubPage, OpenRow } from '../ui/console'
 
 import { PAD_EVENT, type PadEventDetail } from '../../nav/useControllerNavigation'
 import type { ControllerVisualFamily } from '../../utils/controllerStatus'
-import { actionsForLayer, layerHue, layerHueName, layerSlotOf, modeActivation, onVerbs, ordinal, readLayers, replaceLayerActions, writeLayers, type ConfigLayer, type LayerAction, type LayerVerb } from '../../utils/layers'
+import { actionsForLayer, layerHue, layerHueName, layerSlotOf, modeActivation, onVerbs, ordinal, readLayers, replaceLayerActions, writeLayers, type ConfigLayer, type LayerAction, type LayerVerb, activatorTarget, activatorReleased, withActivatorTarget, describeConditions, parseActivator } from '../../utils/layers'
 import { InputGlyph } from '../glyphs/InputGlyph'
 import { inputDisplayName } from '../../keymap/inputNames'
 import { ButtonCapture } from './ButtonCapture'
@@ -70,20 +70,20 @@ export function ModeHow({ layer, index, layers, actions, family, defaults, onCha
     if (!request) return
     if (request.purpose === 'off') { write([...mine.filter(action => !(action.verb === 'remove' && action.input === command)), { input: command, verb: 'remove', layerId: layer.id }]); return }
     if (request.purpose === 'add') { write([...mine, { input: command, verb: primary?.verb ?? 'hold', layerId: layer.id }]); return }
-    if (request.replace !== undefined) { write(mine.map(action => action.input === request.replace && onVerbs.includes(action.verb) ? { ...action, input: action.input.startsWith('!') ? `!${command}` : command } : action)); return }
-    if (primary) write(mine.map(action => action === primary ? { ...action, input: primary.input.startsWith('!') ? `!${command}` : command } : action))
+    if (request.replace !== undefined) { write(mine.map(action => action.input === request.replace && onVerbs.includes(action.verb) ? { ...action, input: withActivatorTarget(action.input, command) } : action)); return }
+    if (primary) write(mine.map(action => action === primary ? { ...action, input: withActivatorTarget(primary.input, command) } : action))
     else write([...mine, { input: command, verb: request.verb ?? 'hold', layerId: layer.id }])
   }
   const usedElsewhere = (command: string) => {
-    const own = mine.find(action => action.input.replace(/^!/, '') === command)
+    const own = mine.find(action => activatorTarget(action.input) === command)
     if (!own) return undefined
     if (capture?.purpose === 'off') return own.verb === 'remove' ? `Already turns ${layer.name} off` : `Already turns ${layer.name} on`
     return own.verb === 'remove' ? `Already turns ${layer.name} off` : capture?.replace === own.input ? undefined : `Already turns ${layer.name} on`
   }
   const verb = primary?.verb
   const helpLine = !primary ? 'Choose how it turns on, then press the button that does it.'
-    : verb === 'hold' ? `Good for driving: let go of ${name(primary.input.replace(/^!/, ''))} and you’re back on foot.`
-    : verb === 'toggle' ? `Good for a map: tap ${name(primary.input.replace(/^!/, ''))} to open it, tap again to close it.`
+    : verb === 'hold' ? `Good for driving: let go of ${name(activatorTarget(primary.input))} and you’re back on foot.`
+    : verb === 'toggle' ? `Good for a map: tap ${name(activatorTarget(primary.input))} to open it, tap again to close it.`
     : `Good for a build menu: it stays on until another button turns it off.`
 
   // X is Try it, Y the mode's menu (rename, delete), wherever a row does not
@@ -143,7 +143,7 @@ export function ModeHow({ layer, index, layers, actions, family, defaults, onCha
             data-caption="With this button · Press a new one to change it"
             onClick={() => { if (!disabled) setCapture({ purpose: 'primary', verb: verb ?? 'hold' }) }}>
             <span className={styles.rowText}><b>With this button</b><span>{primary ? 'Press a new one to change it' : 'Nothing turns it on yet: press A, then the button'}</span></span>
-            {primary ? <span className={styles.rowValue}><span className={styles.pill} data-hue=""><InputGlyph command={primary.input.replace(/^!/, '')} family={family} size={20} /></span>{inputLong(primary.input.replace(/^!/, ''), family, t)}{primary.input.startsWith('!') ? ' · let go' : ''}</span>
+            {primary ? <span className={styles.rowValue}><span className={styles.pill} data-hue=""><InputGlyph command={activatorTarget(primary.input)} family={family} size={20} /></span>{inputLong(activatorTarget(primary.input), family, t)}{activatorReleased(primary.input) ? ' · let go' : ''}{parseActivator(primary.input).conditions.length ? ` · only while ${describeConditions(parseActivator(primary.input).conditions, command => inputDisplayName(command, family))}` : ''}</span>
               : <span className={styles.rowValue}>Choose ▸</span>}
           </button>}
 
@@ -164,7 +164,7 @@ export function ModeHow({ layer, index, layers, actions, family, defaults, onCha
                 onClick={() => { if (!disabled) setCapture({ purpose: 'off' }) }}
                 data-off-tile="">
                 <b>{off.length > 0 && <span aria-hidden="true">✓ </span>}Another button</b>
-                <span><InputText text={off.length ? `${listWords([...new Set(off.map(action => name(action.input.replace(/^!/, ''))))])} turns it off` : 'e.g. View leaves the map'} /></span>
+                <span><InputText text={off.length ? `${listWords([...new Set(off.map(action => name(activatorTarget(action.input))))])} turns it off` : 'e.g. View leaves the map'} /></span>
               </button>
             </div>
             {verb === 'apply' && !off.length && <p className={styles.warn} role="status">Nothing turns {layer.name} off yet. Choose Another button.</p>}
@@ -214,7 +214,9 @@ export function ModeHow({ layer, index, layers, actions, family, defaults, onCha
 function VerbRow({ action, family, disabled, onVerb, onRemove, onReplace }: { action: LayerAction; family: ControllerVisualFamily; disabled?: boolean; onVerb: (verb: LayerVerb) => void; onRemove: () => void; onReplace: () => void }) {
   const { t } = useTranslation()
   const ref = useRef<HTMLDivElement>(null)
-  const input = action.input.replace(/^!/, '')
+  const input = activatorTarget(action.input)
+  const only = parseActivator(action.input).conditions
+  const onlyText = only.length ? `Only while ${describeConditions(only, command => inputDisplayName(command, family))}` : ''
   const index = Math.max(0, onVerbs.indexOf(action.verb))
   const step = (direction: 1 | -1) => { if (!disabled) onVerb(onVerbs[(index + direction + onVerbs.length) % onVerbs.length]) }
   useEffect(() => {
@@ -230,10 +232,10 @@ function VerbRow({ action, family, disabled, onVerb, onRemove, onReplace }: { ac
   }
   return (
     <div ref={ref} className={styles.verbRow} tabIndex={0} role="group" data-arrows="horizontal" aria-label={`${inputDisplayName(input, family)}: ${VERB_WORD[action.verb]}`}
-      data-hints="MOVE:Change;A:Press a new one;X:Take it off;B:Back to Layers" data-caption={`${inputLong(input, family, t)} · ${VERB_WORD[action.verb]}${action.input.startsWith('!') ? ' · when let go' : ''}`}
+      data-hints="MOVE:Change;A:Press a new one;X:Take it off;B:Back to Layers" data-caption={`${inputLong(input, family, t)} · ${VERB_WORD[action.verb]}${activatorReleased(action.input) ? ' · when let go' : ''}${onlyText ? ` · ${onlyText.toLowerCase()}` : ''}`}
       onKeyDown={onKeyDown} onClick={() => { if (!disabled) onReplace() }}>
       <span className={styles.pill} data-hue=""><InputGlyph command={input} family={family} size={20} /></span>
-      <span className={styles.rowText}><b>{inputLong(input, family, t)}</b>{action.input.startsWith('!') && <span>When let go</span>}</span>
+      <span className={styles.rowText}><b>{inputLong(input, family, t)}</b>{(activatorReleased(action.input) || onlyText) && <span>{[activatorReleased(action.input) ? 'When let go' : '', onlyText].filter(Boolean).join(' · ')}</span>}</span>
       <span className={styles.verbValue}><button type="button" tabIndex={-1} data-nav-skip aria-label="Previous" className={styles.arrowBtn} onClick={event => { event.stopPropagation(); step(-1) }}>◂</button> {VERB_WORD[action.verb]} <button type="button" tabIndex={-1} data-nav-skip aria-label="Next" className={styles.arrowBtn} onClick={event => { event.stopPropagation(); step(1) }}>▸</button></span>
     </div>
   )

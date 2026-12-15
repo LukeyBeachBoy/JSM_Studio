@@ -4,7 +4,8 @@
 // "While I hold…" card picks its button, A / B / ◂ ▸ / X / Y answer on the rows,
 // Fine-tune ▸ Advanced stack as sub-pages that B pops one at a time (folding a
 // nested disclosure first and handing focus back to the row that opened them),
-// LT / RT step the groups and parts, and the footer names them.
+// LB / RB step the groups and parts (LT / RT are left to the live chart, which
+// answers trigger-scaled aim), and the footer names them.
 const assert = require('node:assert/strict')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
 
@@ -70,21 +71,37 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     assert.match(await hints(), /Group/)
     const group = () => fineTune.getAttribute('data-group')
     assert.equal(await group(), 'speed')
+    assert.match(await hints(), /Group/)
     await tap('right')
+    assert.equal(await group(), 'speed', 'a trigger pull is watched in the chart, not a step')
+    await press('R')
     assert.equal(await group(), 'steadiness')
-    await tap('right'); await tap('right')
+    await press('R'); await press('R')
     assert.equal(await group(), 'tilt', 'Tilt is a group of its own (UX review I7)')
-    await tap('right')
+    await press('R')
     assert.equal(await group(), 'rumble')
-    await tap('right')
+    await press('R')
     assert.equal(await group(), 'speed', 'the groups wrap, as the kit steps them')
+    // Controller-only round trip between a selected curve and its percentage.
+    const recovery = page.getByRole('radiogroup', { name: 'Recovery curve', exact: true })
+    await recovery.focus()
+    await press('S'); await press('RIGHT')
+    assert.equal(await recovery.locator('[data-current]').innerText(), 'Linear')
+    await press('RIGHT'); await press('E')
+    await press('DOWN'); await press('S'); await press('DOWN')
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-valuetext')), '40%')
+    await press('S'); await press('RIGHT'); await press('E')
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-valuetext')), '41%')
+    await press('UP'); await press('UP')
+    assert.equal(await recovery.evaluate(el => el === document.activeElement), true)
+    assert.equal(await recovery.locator('[data-current]').innerText(), 'Natural')
     const advancedRow = page.locator('[data-subpage] button').filter({ hasText: /^AdvancedEdit sensitivity/ }).first()
     await advancedRow.focus()
     await press('S')
     const advanced = page.locator('[data-speed-advanced]')
     await advanced.waitFor()
     assert.match(await hints(), /Part/)
-    await tap('right')
+    await press('R')
     assert.equal(await page.locator('[role="tab"][aria-selected="true"]').innerText().then(text => text.split('\n')[0]), 'Acceleration')
     // A native disclosure nested inside the sub-page must fold first.
     await advanced.locator('[data-part]').evaluate(element => {
@@ -105,10 +122,10 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
     await press('E')
     await fineTune.waitFor({ state: 'detached' })
     assert.equal(await fineRow.evaluate(element => element === document.activeElement), true, 'focus returns to Fine-tune on the front')
-    // LB / RB stay tabs on the front; inside a sub-page they do nothing (D3).
+    // LB / RB stay tabs on the front.
     await press('R')
     assert.equal(await page.locator('button.page-tab[aria-current="page"]').innerText(), 'Menus')
     assert.deepEqual(errors, [])
-    console.log('PASS: gyro front has the input-front frame with A picking the hold button, Fine-tune groups (with Tilt) and Advanced parts step with LT/RT, B pops one sub-page at a time with focus restored, LB/RB stay tabs')
+    console.log('PASS: gyro front has the input-front frame with A picking the hold button, Fine-tune groups (with Tilt) and Advanced parts step with LB/RB while LT/RT stay free, B pops one sub-page at a time with focus restored, LB/RB stay tabs')
   } finally { await browser.close() }
 })().catch(error => { console.error(error); process.exit(1) })

@@ -21,6 +21,7 @@ export type SteadyingSettings = {
   recovery: number
   smoothThreshold: number
   smoothTime: number
+  verticalOnly?: boolean
   decay: boolean
   oneEuro: boolean
   minCutoff: number
@@ -56,6 +57,7 @@ export function readSteadyingSettings(text: string, overrides: Partial<Steadying
     recovery: enabled ? num(text, 'GYRO_CUTOFF_RECOVERY', 0) : 0,
     smoothThreshold: num(text, 'GYRO_SMOOTH_THRESHOLD', 0),
     smoothTime: num(text, 'GYRO_SMOOTH_TIME', 0.125),
+    verticalOnly: readVirtualSetting(text, 'GYRO_SMOOTH_VERTICAL_ONLY')?.toUpperCase() === 'ON',
     decay: (readVirtualSetting(text, 'GYRO_SMOOTHING_DECAY') ?? 'OFF').trim().toUpperCase() === 'ON',
     oneEuro: isOneEuroOn(text),
     minCutoff: num(text, 'ONE_EURO_MIN_CUTOFF', 6),
@@ -91,7 +93,8 @@ export class SteadyingModel {
   step(x: number, y: number): [number, number] {
     const s = this.s
     const dt = s.tickMs / 1000
-    const length = Math.hypot(x, y)
+    const rawX = x
+    const length = s.verticalOnly ? Math.abs(y) : Math.hypot(x, y)
     if (s.decay) {
       if (s.smoothTime > 0 && s.smoothThreshold > 0) {
         const t = Math.min(1, Math.max(0, length / s.smoothThreshold))
@@ -116,6 +119,7 @@ export class SteadyingModel {
       x = rx + x * immediate; y = ry + y * immediate
     }
     if (s.oneEuro) { x = this.euro[0].run(x, dt, s.minCutoff, s.speedCoeff); y = this.euro[1].run(y, dt, s.minCutoff, s.speedCoeff) }
+    if (s.verticalOnly) x = rawX
     const speed = Math.hypot(x, y)
     const factor = passedAt(speed, s.cutoff, s.recovery)
     return [x * factor, y * factor]
@@ -169,7 +173,7 @@ function halfRiseMs(s: SteadyingSettings, speed: number) {
   const model = new SteadyingModel(s)
   const ticks = Math.round(1500 / s.tickMs)
   const out: number[] = []
-  for (let i = 0; i < ticks; i++) out.push(model.step(speed, 0)[0])
+  for (let i = 0; i < ticks; i++) out.push(s.verticalOnly ? model.step(0, speed)[1] : model.step(speed, 0)[0])
   const settled = out[out.length - 1]
   if (settled <= 1e-6) return { ms: Infinity, ratio: 0 }
   const index = out.findIndex(value => value >= settled / 2)

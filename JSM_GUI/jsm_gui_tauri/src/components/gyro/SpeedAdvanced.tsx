@@ -147,7 +147,7 @@ export function SpeedAdvanced({ axes, open, onClose, trail, part, onPart, onMatc
     game: gyro.changed('REAL_WORLD_CALIBRATION', 'IN_GAME_SENS') || gyro.callbacks.counterOsMouseSpeed ? 'Changed' : 'All default',
   }
   const step = (direction: -1 | 1) => onPart(PARTS[(PARTS.indexOf(part) + direction + PARTS.length) % PARTS.length])
-  // A part opened by LT / RT (or on arrival) puts focus on its first row.
+  // A part opened by LB / RB (or on arrival) puts focus on its first row.
   const rowsRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -229,7 +229,7 @@ export function SpeedAdvanced({ axes, open, onClose, trail, part, onPart, onMatc
   const curveSummary = isStatic ? `Constant base sensitivity ${fmtX(speed.base)}` : `${CURVE_LABEL[params.curveType as AccelCurveType]} base curve from ${fmtX(speed.min[0])} to ${fmtX(speed.max[0])}`
   const summary = `${curveSummary}. The line shows how sensitivity changes as you turn the controller faster.${hasRecovery ? ` Starting sensitivity is capped by the curve and set to ${fmtX(steadying!.floor)} horizontally${secondary ? ` and ${fmtX(verticalParams.steadying?.floor ?? 0)} vertically` : ''}. Steadying ends at ${fmtSpeed(steadying!.recovery)}.` : ''}`
   return (
-    <SubPage open={open} onClose={onClose} trail={trail} title="Advanced" stepLabel="Part" onStep={step} backLabel="Back to Aim response"
+    <SubPage open={open} onClose={onClose} trail={trail} title="Advanced" stepLabel="Part" analogTriggers onStep={step} backLabel="Back to Aim response"
       hints={part === 'game' ? [{ button: 'X', label: 'Count again' }] : gyro.callbacks.onTryIt ? [{ button: 'X', label: 'Try it' }] : undefined}
       where={`${trail.join(' · ')} · Advanced · ${aimParts[part]}`}>
       <PadActions x={part === 'game' ? turned.reset : gyro.callbacks.onTryIt}><div className={styles.speedAdvanced} data-speed-advanced="">

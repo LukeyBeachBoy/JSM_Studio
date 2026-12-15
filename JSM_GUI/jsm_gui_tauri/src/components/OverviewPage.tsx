@@ -2,7 +2,7 @@ import { BindingSourceMark, useBindingProvenance } from './BindingProvenance'
 import { inputContent } from './glyphs/InputText'
 import { stickMenuLinks } from '../utils/stickMenus'
 import { LayerUsageContext } from './LayerBar'
-import { inputUsage, configuredInputs, readableSetting, layerEntries, layerHue, layerSlotOf, type ConfigLayer, type LayerAction, type LayerVerb } from '../utils/layers'
+import { inputUsage, activatorReleased, actionWorksIn, configuredInputs, readableSetting, layerEntries, layerHue, layerSlotOf, type ConfigLayer, type LayerAction, type LayerVerb } from '../utils/layers'
 import { describeBinding, explainBinding } from '../utils/bindingDescription'
 import type { TFunction } from 'i18next'
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
@@ -91,6 +91,9 @@ type OverviewEntry = {
   shiftCount: number
   /** Those inputs, named ("Right trackpad"), and in short ("Right pad"). */
   shiftNames: string[]
+  /** When those changes apply: "while held", or "while not held" for
+      `!X,KEY` shifts, which apply while this input is let go. */
+  shiftWhen: string
   /** Inputs this one fires together with ("RB + A"), by their name. */
   chordWith: string[]
   /** Layers this input turns on or off. */
@@ -255,7 +258,9 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     const settled = window.setTimeout(() => setArrived(false), 1400)
     return () => { window.clearTimeout(done); window.clearTimeout(settled) }
   }, [present])
-  const { layers, selected, actions } = useContext(LayerUsageContext)
+  const { layers, selected, actions: allActions } = useContext(LayerUsageContext)
+  // Only the switches that work in the layer being edited (every layer, or this one).
+  const actions = useMemo(() => allActions.filter(action => actionWorksIn(action, selected?.id)), [allActions, selected?.id])
   const origins = useContext(SettingOrigins)
   const provenance = useBindingProvenance()
   const text = configText ?? ''
@@ -341,7 +346,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
       })
       // Modifier relationships are separate lines; don't dump entire setting lists into a binding.
       // `B,B = G` is B's double-tap, not B changing itself while held (UX review, L5).
-      const relationships = inputUsage(text, command, layers).filter(use => !(use.kind === 'shift' && use.target.toUpperCase() === command))
+      const relationships = inputUsage(text, command, layers, longName).filter(use => !(use.kind === 'shift' && use.target.toUpperCase() === command) && !(use.kind === 'layer' && use.scope && use.scope !== (selected?.id ?? 'default')))
       relationships.filter(use => !['shift', 'chord'].includes(use.kind))
         .forEach(use => lines.push({ text: use.label, kind: use.kind === 'layer' ? 'layer' : use.kind === 'setting' ? 'setting' : undefined }))
       // What this input shifts and chords with: named, then counted past three.
@@ -360,19 +365,23 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
           ? `${lead} ${named.join(', ')}`
           : `${lead} ${named.slice(0, 3).join(', ')} and ${named.length - 3} more`
       }
-      const shiftValue = (target: string) =>
-        (layerEntries(text)[`${command},${target}`] ?? '').split('#')[0].trim()
+      const released = shifts.filter(use => use.released).length
+      const shiftWhen = !released ? 'while held' : released === shifts.length ? 'while not held' : 'while held or not held'
+      const When = shiftWhen[0].toUpperCase() + shiftWhen.slice(1)
+      const shiftValue = (target: string, isReleased?: boolean) =>
+        (layerEntries(text)[`${isReleased ? '!' : ''}${command},${target}`] ?? '').split('#')[0].trim()
       const shiftedGroups = shiftedInputs(shifts.map(use => use.target))
       const shiftNames = shiftedGroups.map(input => shiftedInputName(input, family))
       if (shifts.length === 1) {
         const target = shifts[0].target
-        const value = shiftValue(target)
-        const becomes = definitions.some(button => button.command === target)
+        const value = shiftValue(target, shifts[0].released)
+        const becomes = value.toUpperCase() === 'NONE' ? 'nothing'
+          : definitions.some(button => button.command === target)
           ? describeLine(value, t, menuNames)
           : value.replace(/_/g, ' ')
-        lines.push({ text: value ? `While held: ${say(target)} → ${becomes}` : summarise(shifts, 'While held, changes'), kind: 'relation' })
+        lines.push({ text: value ? `${When}: ${say(target)} → ${becomes}` : summarise(shifts, `${When}, changes`), kind: 'relation' })
       } else if (shifts.length) {
-        lines.push({ text: shiftNames.length <= 3 ? `While held, changes ${shiftNames.join(', ')}` : `While held, changes ${shiftNames.slice(0, 3).join(', ')} and ${shiftNames.length - 3} more`, kind: 'relation' })
+        lines.push({ text: shiftNames.length <= 3 ? `${When}, changes ${shiftNames.join(', ')}` : `${When}, changes ${shiftNames.slice(0, 3).join(', ')} and ${shiftNames.length - 3} more`, kind: 'relation' })
       }
       if (chords.length) lines.push({ text: summarise(chords, 'Pressed together with'), kind: 'relation' })
       // Bound only under a shift ("LEFT,RT1 = F3"): say which. A shift that sets
@@ -384,6 +393,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
         name: names[command], lines, used, hasUses: relationships.length > 0,
         shiftCount: shiftNames.length,
         shiftNames,
+        shiftWhen,
         chordWith,
         layerIds: [...new Set(relationships.filter(use => use.kind === 'layer' && use.layerId).map(use => use.layerId!))],
         shiftedBy: shiftedBy[command] ?? {},
@@ -452,11 +462,11 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
       }
     }
     const left: Slot[] = [
-      single('ZL', true, ['ZL', 'ZLF']), single('L'), single('LSL'), single('-'),
+      single('ZL', true, ['ZL', 'ZLF']), single('L'), single('LSL'), single('LSR'), single('MISC6'), single('-'),
       group('left-stick', 'stick', [...LEFT_STICK_BUTTONS.map(b => b.command), ...numbered(numberedPattern('LM'))], 'LS', 'L3', ['LEFT_STICK_', 'LEFT_RING_', 'STICK_'], 'LSTICK'),
       group('dpad', 'dpad', ['UP', 'DOWN', 'LEFT', 'RIGHT'], 'DPAD', 'UP', [], 'DPAD'),
       ...(steamPads ? [group('left-pad', 'pad', ['MISC3', 'MISC4', ...numbered(numberedPattern('LT'))], 'LEFT_PAD', 'LEFT_PAD', ['LEFT_TOUCHPAD_', 'LEFT_GRID_'], 'LEFT')] : []),
-      single('LSR'), single('MISC6'), single('LMINI', false),
+      single('LMINI', false),
     ]
     const right: Slot[] = [
       single('ZR', true, ['ZR', 'ZRF']), single('R'), single('RSR'), single('RSL'), single('MISC5'), single('+'),
@@ -530,9 +540,9 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
         ? { title: entry.name, output: [qualifier, primaryValue].filter(Boolean).join(' · '), unset: false }
         : { title: primaryValue, output: [qualifier, more].filter(Boolean).join(' · '), unset: false }
       // It also changes other inputs while held: say so where there is room.
-      if (!said.output && entry.shiftCount) said = { ...said, output: entry.shiftCount === 1 ? `changes ${entry.shiftNames[0]} while held` : `changes ${entry.shiftCount} while held` }
+      if (!said.output && entry.shiftCount) said = { ...said, output: entry.shiftCount === 1 ? `changes ${entry.shiftNames[0]} ${entry.shiftWhen}` : `changes ${entry.shiftCount} ${entry.shiftWhen}` }
     } else if (entry.shiftCount) {
-      said = { title: entry.name ?? (entry.shiftCount === 1 ? `Changes ${entry.shiftNames[0]}` : `Changes ${entry.shiftCount} inputs`), output: 'while held', unset: false }
+      said = { title: entry.name ?? (entry.shiftCount === 1 ? `Changes ${entry.shiftNames[0]}` : `Changes ${entry.shiftCount} inputs`), output: entry.shiftWhen, unset: false }
     } else if (entry.chordWith.length) {
       said = { title: entry.name ?? `With ${entry.chordWith[0]}`, output: 'together', unset: false }
     } else if (entry.lines.length) {
@@ -586,8 +596,14 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     }
     // A click that shifts the pad into zones (Wardogs' right pad): "Look · 4 click zones".
     if (raw) return { title: `${PAD_MODES[raw] ?? titleCase(raw)}${zones ? ` · ${zones} click zone${zones === 1 ? '' : 's'}` : ''}`, output: raw === 'MOUSE' || raw.startsWith('MOUSE') ? 'mouse' : '', unset: false }
-    const click = slot.inputs.map(shortOf).find(Boolean)
-    return click ? { title: 'Click', output: click, unset: false } : { title: 'Not set', output: '', unset: true }
+    const touchInput = slot.inputs.find(input => CONTACT.has(input))
+    const clickInput = slot.inputs.find(input => /^MISC[23]$|^CAPTURE$/.test(input))
+    const touch = touchInput ? shortOf(touchInput) : ''
+    const click = clickInput ? shortOf(clickInput) : ''
+    if (touch && click) return { title: 'Touch & click', output: `${touch} · ${click}`, unset: false }
+    if (touch || click) return { title: touch ? 'Touch' : 'Click', output: touch || click, unset: false }
+    if (zones) return { title: 'Button pad', output: `${zones} zone${zones === 1 ? '' : 's'}`, unset: false }
+    return { title: 'Not set', output: '', unset: true }
   }
   const groupMembersSay = (slot: Slot) => slot.inputs.map(input => ({ input, said: saySingle(input) }))
   const DIRECTION_WORD: Record<string, string> = { UP: 'up', DOWN: 'down', LEFT: 'left', RIGHT: 'right' }
@@ -666,7 +682,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
   }
   const describeAction = (action: LayerAction, input: string) => {
     const name = layerName(action.layerId)
-    const released = action.input.startsWith('!')
+    const released = activatorReleased(action.input)
     const verb = /grip/i.test(longName(input)) ? 'squeeze' : 'hold'
     switch (action.verb) {
       case 'hold': return released ? `Turns on ${name} while you're not holding it.` : `Turns on ${name} while you ${verb} it. Let go to go back.`
@@ -723,17 +739,19 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     } else {
       const side = slot.id === 'left-pad' ? 'LEFT_' : slot.id === 'right-pad' ? 'RIGHT_' : ''
       const raw = mode(`${side}TOUCHPAD_MODE`) || (side ? mode('TOUCHPAD_MODE') : '')
-      out.push(raw ? PAD_EXPLAIN[raw] ?? `${PAD_MODES[raw] ?? titleCase(raw)}.` : 'Nothing on it yet.')
+      if (raw) out.push(PAD_EXPLAIN[raw] ?? `${PAD_MODES[raw] ?? titleCase(raw)}.`)
       const zones = slot.inputs.filter(input => /T\d+$/.test(input) && used(input))
       if (zones.length) out.push(zones.slice(0, 4).map(input => `${bindings[input].name ?? saySingle(input).title}`).join(' · ') + (zones.length > 4 ? ` +${zones.length - 4}` : ''))
+      const touch = slot.inputs.find(input => CONTACT.has(input))
       const click = slot.inputs.find(input => /^MISC[23]$|^CAPTURE$/.test(input))
-      const clickEntry = click ? bindings[click] : undefined
-      if (click && clickEntry) {
-        const relation = clickEntry.lines.find(line => line.kind === 'relation')
-        const said = saySingle(click)
-        if (relation) out.push(`Click: ${relation.text}.`)
-        else if (!said.unset) out.push(`Click: ${said.title}.`)
+      for (const [label, input] of [['Touch', touch], ['Click', click]] as const) {
+        if (!input) continue
+        const relation = bindings[input]?.lines.find(line => line.kind === 'relation')
+        const said = saySingle(input)
+        if (relation) out.push(`${label}: ${relation.text}.`)
+        else if (!said.unset) out.push(`${label}: ${said.title}.`)
       }
+      if (!out.length) out.push('Nothing on it yet.')
     }
     return out
   }
@@ -745,7 +763,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
         label: inputName(member.input),
         action: member.said.title,
         details: [member.said.output,
-          entry?.shiftCount ? `While held, changes ${entry.shiftNames.join(', ')}` : '',
+          entry?.shiftCount ? `${entry.shiftWhen[0].toUpperCase()}${entry.shiftWhen.slice(1)}, changes ${entry.shiftNames.join(', ')}` : '',
           entry?.chordWith.length ? `Together with ${entry.chordWith.join(', ')}` : '',
         ].filter(Boolean),
       }

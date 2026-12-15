@@ -52,13 +52,17 @@ const CATEGORY_KIND = (category: Category): SendKind =>
     : ['Gyro', 'Calibrate', 'Rumble', 'Light', 'Other'].includes(category) ? 'controller' : 'key'
 
 export function KindPicker({ kind, ...props }: ActionPickerProps & { kind: SendKind }) {
-  const [customizing, setCustomizing] = useState<SendKind | null>(null)
+  // Edit on a layer switch opens its own page (which layer, Hold/Toggle/Turn
+  // on/Turn off, Only while) rather than the catalogue, and B goes straight back.
+  const direct = kind === 'mode' && props.command.source.kind === 'layerAction'
+  const [customizing, setCustomizing] = useState<SendKind | null>(direct ? 'mode' : null)
   const [category, setCategory] = useState<Category | undefined>(props.command.outputValue ? undefined : INITIAL_CATEGORY[kind])
   if (customizing) {
     const Picker = customizing === 'key' ? KeyComboPicker : PICKERS[customizing]
+    const back = direct ? props.onClose : () => setCustomizing(null)
     return <Picker {...props} initialCategory={category} onNavigate={props.onClose}
-      onClose={() => setCustomizing(null)}
-      onBack={() => setCustomizing(null)}
+      onClose={back}
+      onBack={back}
       onSelect={patch => { props.onSelect(patch); props.onClose() }}
       onSelectCombo={props.onSelectCombo ? keys => { props.onSelectCombo?.(keys); props.onClose() } : undefined}
       onAddStickShift={props.onAddStickShift ? (stick, mode) => { props.onAddStickShift?.(stick, mode); props.onClose() } : undefined}

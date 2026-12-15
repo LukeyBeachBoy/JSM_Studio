@@ -407,6 +407,7 @@
 .backLegendTitle { letter-spacing: var(--tracking-eyebrow); font-weight: var(--fw-semibold); text-transform: uppercase; }
 .backLegendItem { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .backLegendMark { width: 8px; height: 8px; flex: none; border-radius: 2px; background: var(--text-3); }
+.backLegendItemLive { color: var(--text-1); }
 .backLegendMarkLive { border-radius: 50%; background: var(--telemetry); }
 
 @media (prefers-reduced-motion: reduce) {

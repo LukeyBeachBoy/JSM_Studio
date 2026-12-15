@@ -8,7 +8,7 @@ import { LayerTile, TriggerCap } from './keymap/ConceptTiles'
 import { LayerUsageContext } from './LayerBar'
 import { SettingOrigins } from './SettingOrigin'
 import { inputDisplayName } from '../keymap/inputNames'
-import { actionsOnInput, inputDefinitions, layerEntries, readLayerActions, readableSetting, type ConfigLayer } from '../utils/layers'
+import { actionsOnInput, describeConditions, inputDefinitions, parseActivator, layerEntries, readLayerActions, readableSetting, type ConfigLayer } from '../utils/layers'
 import { describeBinding } from '../utils/bindingDescription'
 import { describeShiftedInput, shiftedInputGlyph, shiftedInputName, shiftedInputOf, shiftedInputTarget } from '../utils/shiftedInputs'
 import { controllerButtonLabel, type ControllerVisualFamily } from '../utils/controllerStatus'
@@ -96,7 +96,11 @@ function sections(text: string, command: string, layers: ConfigLayer[], family: 
     key: `layer:${action.layerId}:${index}`,
     chain: <LayerTile layerId={action.layerId} verb={action.verb} size="md" />,
     title: '',
-    detail: action.input.startsWith('!') ? `When ${name(command)} is let go` : undefined,
+    detail: (() => {
+      const { release, conditions } = parseActivator(action.input)
+      const parts = [release ? `When ${name(command)} is let go` : '', conditions.length ? `Only while ${describeConditions(conditions, name)}` : ''].filter(Boolean)
+      return parts.length ? parts.join(' · ') : undefined
+    })(),
     onOpen: () => selectLayer?.(action.layerId),
   }))
 

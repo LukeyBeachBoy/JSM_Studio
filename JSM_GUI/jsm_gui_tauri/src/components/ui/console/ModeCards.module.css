@@ -11,6 +11,9 @@
   .grid { grid-template-columns: repeat(min(var(--cols, 4), 4), minmax(0, 1fr)); }
   .grid[data-wide='true'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+/* Icon cards (a layer's icon): small wells, as many to a row as fit. */
+.grid[data-variant='icon'] { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.grid[data-variant='icon'] .art { aspect-ratio: auto; height: 72px; }
 
 .card {
   position: relative;

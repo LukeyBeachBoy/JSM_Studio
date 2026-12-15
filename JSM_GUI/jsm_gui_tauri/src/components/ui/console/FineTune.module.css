@@ -52,3 +52,17 @@
 .part p { margin: 0; color: var(--text-2); font-size: var(--fs-body); }
 .heading p, .part p { max-inline-size: var(--setting-description-width); line-height: var(--lh-body); }
 .partEyebrow { color: var(--text-3); font-size: var(--fs-hint); font-weight: var(--fw-semibold); }
+
+/* Keep the pad readings beside the controls while the settings scroll. */
+[data-trackpad-fine-tune-page] .fineTune { grid-template-columns: clamp(160px, 17vw, 260px) minmax(0, 1fr); gap: var(--sp-4); }
+[data-pad-preview] .panel[data-has-visual] { grid-template-columns: minmax(0, 1fr) clamp(285px, 28vw, 420px); gap: var(--sp-4); }
+[data-pad-preview] .visual { padding: var(--sp-2); }
+[data-pad-haptics] .panel { grid-template-columns: minmax(0, 1fr); }
+[data-pad-haptics] .rows { container: pad-feel / inline-size; }
+@media (max-height: 740px) {
+  [data-trackpad-fine-tune-page] .group { min-height: 0; padding: var(--sp-2) var(--sp-3); }
+  [data-trackpad-fine-tune-page] .groupStatus { display: none; }
+  [data-trackpad-fine-tune-page] .railNote { margin-top: var(--sp-2); padding: var(--sp-2); }
+  [data-pad-preview] .visual { padding: 0; }
+  [data-pad-preview] .visual svg { max-height: 150px; }
+}

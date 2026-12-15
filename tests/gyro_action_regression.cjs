@@ -50,4 +50,32 @@ const options = schema.getActionSpecialOptionList(key => key)
 for (const value of ['GYRO_ON', 'GYRO_OFF']) {
   assert(options.some(option => option.value === value && option.label.includes('this controller')))
 }
-console.log('PASS: native gyro actions have separate graphical identity, activators and behavior, preserve profile activation settings and unknown lines')
+const react = require(require.resolve('react', { paths: [gui] }))
+const { renderToStaticMarkup } = require(require.resolve('react-dom/server', { paths: [gui] }))
+const { useBindingsConfig } = load('src/hooks/useBindingsConfig.ts')
+const { projectController, foldController } = load('src/utils/controllerLayouts.ts')
+const { parseGyroActivation } = load('src/utils/gyroActivation.ts')
+function clearGrip(own, effective = own, key = 'GYRO_ON') {
+  let edited = own
+  let clear
+  function Editor() {
+    clear = useBindingsConfig({ configText: own, readText: effective, setConfigText: update => { edited = update(edited) } }).handleClearSpecialAction
+    return null
+  }
+  renderToStaticMarkup(react.createElement(Editor))
+  clear(key, 'MISC5')
+  return edited
+}
+const shared = 'GYRO_ON = MISC5\nMISC5 = X_A\n# @controller type-24 RSL = X_B'
+const projected = projectController(shared, 'type-24')
+const folded = foldController(shared, 'type-24', projected, clearGrip(projected), shared)
+assert.equal(parseGyroActivation(projectController(folded, 'type-24')).mode, 'always_off')
+assert.equal(parseGyroActivation(projectController(folded, 'type-5')).button, 'MISC5')
+assert.match(folded, /# @controller type-24 RSL = X_B/)
+assert.equal(keymap.getKeymapValue(clearGrip(shared), 'MISC5'), 'X_A')
+const own = 'base.txt\nRSL = X_B'
+assert.equal(parseGyroActivation(clearGrip(own, 'GYRO_ON = MISC5\n' + own)).mode, 'always_off')
+assert.deepEqual(parseGyroActivation(clearGrip('GYRO_OFF = ALL !L !MISC5 R', undefined, 'GYRO_OFF')), { mode: 'hold_off', button: 'ALL !L R' })
+assert.equal(parseGyroActivation(clearGrip('GYRO_OFF = MISC5', undefined, 'GYRO_OFF')).mode, 'always_on')
+assert.equal(clearGrip('GYRO_ON = R'), 'GYRO_ON = R')
+console.log('PASS: native gyro actions, clearing shared and inherited grip conditions, controller-specific save/reload and preservation of other inputs')

@@ -1386,7 +1386,7 @@ pub(crate) fn write_file_atomically(path: impl AsRef<Path>, content: impl AsRef<
 /// file it rewrote was a rename JoyShockMapper could be reading across, plus a
 /// changed mtime for anything watching the folder. Same treatment the
 /// navigation profile already got.
-fn write_file_if_changed(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> Result<(), String> {
+pub(crate) fn write_file_if_changed(path: impl AsRef<Path>, content: impl AsRef<[u8]>) -> Result<(), String> {
     let path = path.as_ref();
     if fs::read(path).ok().as_deref() == Some(content.as_ref()) {
         return Ok(());

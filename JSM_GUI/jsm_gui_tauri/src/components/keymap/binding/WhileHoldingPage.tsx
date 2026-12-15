@@ -57,16 +57,16 @@ export function WhileHoldingPage({ api, onClose }: Props) {
   const input = api.button.command.toUpperCase()
   const target = useMemo<ModeshiftTarget>(() => ({ id: api.button.command, title: api.longName, buttons: [{ command: api.button.command, label: api.longName, definition: api.button }] }), [api.button, api.longName])
   const triggers = modeshiftTriggers(text, target)
-  const [view, setView] = useState<{ mode: 'list' } | { mode: 'steps'; trigger: string | null }>(() => triggers.length ? { mode: 'list' } : { mode: 'steps', trigger: null })
+  const [view, setView] = useState<{ mode: 'list'; selected?: string } | { mode: 'steps'; trigger: string | null }>(() => triggers.length ? { mode: 'list' } : { mode: 'steps', trigger: null })
   const page = PAGE_NAMES[inputPage(input)]
-  const close = () => { if (view.mode === 'steps' && triggers.length) setView({ mode: 'list' }); else onClose() }
+  const close = () => { if (view.mode === 'steps' && triggers.length) setView({ mode: 'list', selected: view.trigger ?? undefined }); else onClose() }
 
   return (
     <SubPage open onClose={close} trail={[page, api.longName]} title={t('bind.whileHoldingTitle', 'Chords')}
       backLabel={view.mode === 'steps' ? t('common.cancel', 'Cancel') : t('bind.back', 'Back')}
       hints={view.mode === 'steps' ? [{ button: 'A', label: 'Choose' }, { button: 'Y', label: 'Name, remove' }] : [{ button: 'A', label: 'Change' }, { button: 'Y', label: 'Name, remove' }]}>
       {view.mode === 'list'
-        ? <ShiftList api={api} target={target} triggers={triggers} onEdit={trigger => setView({ mode: 'steps', trigger })} onAdd={() => setView({ mode: 'steps', trigger: null })} />
+        ? <ShiftList api={api} selected={view.selected} target={target} triggers={triggers} onEdit={trigger => setView({ mode: 'steps', trigger })} onAdd={() => setView({ mode: 'steps', trigger: null })} onClose={onClose} />
         : <Steps key={view.trigger ?? 'new'} api={api} target={target} triggers={triggers} trigger={view.trigger}
             onTrigger={trigger => setView({ mode: 'steps', trigger })}
             onRemoved={() => { if (modeshiftTriggers(text, target).length > 1) setView({ mode: 'list' }); else onClose() }} />}
@@ -108,15 +108,15 @@ function shiftMenu(api: BindingApi, target: ModeshiftTarget, trigger: string, on
   ]
 }
 
-function ShiftList({ api, target, triggers, onEdit, onAdd }: { api: BindingApi; target: ModeshiftTarget; triggers: string[]; onEdit: (trigger: string) => void; onAdd: () => void }) {
+function ShiftList({ api, target, triggers, selected, onEdit, onAdd, onClose }: { api: BindingApi; selected?: string; target: ModeshiftTarget; triggers: string[]; onEdit: (trigger: string) => void; onAdd: () => void; onClose: () => void }) {
   const { t } = useTranslation()
   const root = useRef<HTMLDivElement>(null)
   const words = useShiftWords(api)
   const [menu, setMenu] = useState<string | null>(null)
   const last = useRef<HTMLElement | null>(null)
-  // The first chord takes the pad as the list opens (and again when the editor
-  // hands back to it), so the next D-pad press never lands on the page behind.
-  useEffect(() => { focusSoon(() => root.current, '[data-modeshift-row], [data-add-shift]') }, [])
+  // Back returns to the edited chord, even if it is in the middle of the list.
+  const active = selected && triggers.includes(selected) ? selected : triggers[0]
+  useEffect(() => { focusSoon(() => root.current, '[data-modeshift-row][data-autofocus], [data-add-shift]') }, [])
   usePadButtons(root, (button, element) => {
     if (button !== 'Y') return false
     const row = element.closest<HTMLElement>('[data-modeshift-row]')
@@ -133,10 +133,10 @@ function ShiftList({ api, target, triggers, onEdit, onAdd }: { api: BindingApi; 
           <p className={styles.panelText}>{t('bind.whileHoldingListText', 'Hold another button to make {{input}} send something else.', { input: api.shortName })}</p>
         </div>
       </div>
-      {triggers.map((trigger, index) => {
+      {triggers.map(trigger => {
         const { title, sub, name } = words(trigger)
         return (
-          <button key={trigger} type="button" className={styles.whRow} data-modeshift-row={trigger} data-autofocus={index === 0 ? '' : undefined}
+          <button key={trigger} type="button" className={styles.whRow} data-modeshift-row={trigger} data-autofocus={trigger === active ? '' : undefined}
             data-hints="A:Change;Y:Name, remove;B:Back" data-caption={`${title} · ${sub}`} onClick={() => onEdit(trigger)}>
             <span className={styles.whChain} aria-hidden="true">
               <InputGlyph command={heldInput(trigger)} family={api.family} size={32} /><b>+</b>
@@ -154,7 +154,10 @@ function ShiftList({ api, target, triggers, onEdit, onAdd }: { api: BindingApi; 
       <OpenRow icon={<Icon name="add" size={22} />} label={t('bind.addAnother', 'Add another')} hint={t('bind.addAnotherHint', 'Hold a different button for a different action')}
         onOpen={onAdd} hints="A:Add;B:Back" data={{ 'data-add-shift': '' }} />
       {menu && (
-        <Menu open onOpenChange={open => { if (!open) setMenu(null) }} items={shiftMenu(api, target, menu, () => setMenu(null), t)} ariaLabel={t('bind.thisChange', 'This change')}
+        <Menu open onOpenChange={open => { if (!open) setMenu(null) }} items={shiftMenu(api, target, menu, () => {
+          setMenu(null)
+          if (triggers.length === 1) onClose()
+        }, t)} ariaLabel={t('bind.thisChange', 'This change')}
           returnFocusTo={() => last.current} align="end"
           trigger={<button type="button" tabIndex={-1} aria-hidden="true" data-nav-skip style={{ position: 'absolute', right: 32, top: 80, width: 1, height: 1, opacity: 0, border: 0, padding: 0 }} />} />
       )}
@@ -217,7 +220,7 @@ function Steps({ api, target, triggers, trigger, onTrigger, onRemoved }: StepsPr
   }, [])
   // On open: the held button's cap (editing) or the first cap (new), so the
   // pad is never left on nothing behind the page.
-  useEffect(() => { focusSoon(() => root.current, '[data-step="1"] [data-autofocus], [data-step="1"] [data-hold-input]') }, [])
+  useEffect(() => { focusSoon(() => root.current, '[data-step="1"] [data-hold-input][data-autofocus]') }, [])
   const { supported, listening } = usePressedInput(true, pressed => {
     if (!root.current?.querySelector('[data-step="1"]')?.contains(document.activeElement)) return
     if (pressed === self || (triggers.includes(pressed) && pressed !== trigger)) return
@@ -247,6 +250,8 @@ function Steps({ api, target, triggers, trigger, onTrigger, onRemoved }: StepsPr
     focusSoon(() => root.current, '[data-step="2"] [data-kind-tile][data-current="true"], [data-step="2"] [data-kind-tile]')
   }
 
+  const initialInput = trigger && groups.some(group => group.items.includes(heldInput(trigger)))
+    ? heldInput(trigger) : groups[0]?.items[0]
   const alsoShifts = current ? stickShiftsOf(text, current) : []
   const heldName = held ? capLabel(held, family) : null
   const needHeld = 'Press a button first'
@@ -273,7 +278,12 @@ function Steps({ api, target, triggers, trigger, onTrigger, onRemoved }: StepsPr
           {groups.filter(group => !group.rest || everything).map(group => (
             <div key={group.key} style={{ display: 'contents' }}>
               <span className={styles.capGroupLabel}>{group.label}</span>
-              <span className={styles.caps}>
+              <span className={styles.caps} data-dual-pad={group.key === 'pads' && family === 'steam' ? '' : undefined}
+                onFocus={event => {
+                  if (event.currentTarget.hasAttribute('data-dual-pad') && event.target.matches(':focus-visible, [data-autofocus]')) {
+                    event.currentTarget.scrollIntoView({ block: 'nearest' })
+                  }
+                }}>
                 {group.items.map(option => {
                   const own = option === self
                   const taken = triggers.includes(withRelease(option, released)) && withRelease(option, released) !== trigger
@@ -281,7 +291,7 @@ function Steps({ api, target, triggers, trigger, onTrigger, onRemoved }: StepsPr
                   return (
                     <button key={option} type="button" className={styles.cap} data-hold-input={option} aria-pressed={held === option}
                       aria-disabled={reason ? 'true' : undefined} data-reason={reason} data-caption={capLabel(option, family)}
-                      data-autofocus={!trigger && group === groups[0] && option === group.items[0] ? '' : trigger && held === option ? '' : undefined}
+                      data-autofocus={option === initialInput ? '' : undefined}
                       data-hints={reason ? 'B:Cancel' : 'A:Choose;B:Cancel'}
                       data-glyph-cap=""
                       onClick={() => { if (reason) return; moveTo(option, released); focusSoon(() => root.current, '[data-step="2"] [data-kind-tile]:not([aria-disabled="true"])') }}>

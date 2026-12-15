@@ -47,10 +47,9 @@ const fs = require('node:fs');
  // Nothing unsaved and not running: the state button offers to apply it
  // (1e), and the Configuration menu's Save idles saying why. Ctrl+S still
  // writes the file, and must not apply it.
- // Console v2: the chip says Paused while you edit; ☰ has the actions.
- assert.equal(await page.locator('.titlebar .state-button').innerText(),'Paused while you edit');
- await page.locator('.titlebar .menu-chip').click();
- const save=page.locator('.config-menu__item').filter({hasText:'Save, not live yet'});
+ assert.match(await page.locator('.titlebar .state-button').innerText(),/Hold to make live/);
+ await page.locator('.titlebar .configuration-actions .menu-chip').click();
+ const save=page.locator('.config-menu__item[data-key="save"]');
  assert.equal(await save.getAttribute('data-reason'),'No unsaved changes');
  await page.keyboard.press('Escape');
  await save.waitFor({state:'detached'});
@@ -64,12 +63,12 @@ const fs = require('node:fs');
  const out=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'jsm-feedback-'));
  await page.screenshot({path:path.join(out,'overview.png'),fullPage:true});
  await output.click();
- const north=page.locator('[data-input-command="N"]');await north.waitFor();
- assert(await north.evaluate(el=>el.contains(document.activeElement)),'preview shortcut did not focus N (its binding sheet is open)');
+ await page.locator('details[open][data-input-command="N"]').waitFor({ state: 'attached' });
  // The row opens its binding sheet (console v2); its contents are binding_card_regression's business, this only proves it opens here.
  // (Choosing a Layout callout is A Change: it opens the input's binding sheet at once.)
  const bindingSheet=page.getByRole('dialog').last();
  await bindingSheet.getByRole('tablist',{name:'When you…'}).waitFor();
+ await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]'), null, {timeout:3000});
  await page.keyboard.press('Escape');
  await bindingSheet.waitFor({state:'detached'});
  await page.getByRole('button',{name:'Layout',exact:true}).click();
@@ -81,7 +80,7 @@ const fs = require('node:fs');
  const focused=sel=>page.waitForFunction(sel=>document.querySelector(sel)?.contains(document.activeElement),sel,{timeout:3000}).then(()=>true,()=>false);
  assert(await focused('main [role="radiogroup"]'),'pad shortcut did not select the left pad and focus its mode cards');
  // Click-to-activate is a switch row on the pad's front (console v2, P4), toggled with A.
- await page.locator('.summary-row').filter({has:page.locator('.summary-row__label').getByText('Click required',{exact:true})}).first().waitFor();
+ await page.getByRole('switch', {name:/^Click required/}).waitFor();
  assert.equal(await page.locator('.section-item[aria-current="true"]').innerText().then(text=>/Left pad/.test(text)),true,'the pad shortcut lands on the left pad');
  await page.locator('[data-input-command="LEFT_PAD"]').waitFor();
  assert(await page.locator('main').evaluate(el=>el.contains(document.activeElement)),'lazy page focus escaped');

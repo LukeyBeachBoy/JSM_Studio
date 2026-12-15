@@ -439,7 +439,13 @@ export type ConfigSlots = { enabled: boolean; showNotifications?: boolean; activ
 let mockSlots: ConfigSlots = { enabled: false, showNotifications: true, activeSlot: 1, slots: [1, 2, 3, 4].map(id => ({ id, name: `Slot ${id}`, profileName: null, buttons: [], controllerModel: null })) }
 const mockSlotChange = (config: ConfigSlots) => { mockSlots = structuredClone(config); window.dispatchEvent(new CustomEvent('jsm:slots', { detail: mockSlots })); return mockSlots }
 
+/** The layer-switch toast (services/layer_toast.rs): "off", the icon alone, or icon and name;
+ *  `held` also for layers that are only ever held. For every configuration. */
+export type LayerToastSettings = { style: 'off' | 'icon' | 'full'; held: boolean }
+let mockLayerToast: LayerToastSettings = { style: 'full', held: false }
 export interface DesktopBridge {
+  getLayerToastSettings: () => Promise<LayerToastSettings>
+  saveLayerToastSettings: (settings: LayerToastSettings) => Promise<LayerToastSettings>
   getSlots: () => Promise<ConfigSlots>
   saveSlots: (config: ConfigSlots) => Promise<ConfigSlots>
   activateSlot: (id: number) => Promise<ConfigSlots>
@@ -527,7 +533,7 @@ export interface DesktopBridge {
   onLibraryProfilesChanged: (callback: (profiles: string[]) => void) => Unsubscribe
   /** A binding (in a held global chord) loaded a configuration, which became the applied one. */
   onAppliedProfileChanged: (callback: (profile: NamedProfile) => void) => Unsubscribe
-  saveLibraryProfile: (name: string, content: string) => Promise<{ name: string } | null>
+  saveLibraryProfile: (name: string, content: string, applyFollows?: boolean) => Promise<{ name: string } | null>
   loadLibraryProfile: (name: string) => Promise<{ name: string; content: string } | null>
   readConfigFile: (path: string) => Promise<string | null>
   deleteLibraryProfile: (name: string) => Promise<DeleteProfileResult>
@@ -743,6 +749,8 @@ const listenTauri = <T>(eventName: string, callback: (payload: T) => void): Unsu
 }
 
 export const desktopBridge: DesktopBridge = {
+  async getLayerToastSettings() { return isTauriWindow() ? invokeTauri<LayerToastSettings>('get_layer_toast_settings') : mockLayerToast },
+  async saveLayerToastSettings(settings) { if (!isTauriWindow()) { mockLayerToast = { ...settings }; return mockLayerToast } return invokeTauri<LayerToastSettings>('save_layer_toast_settings', { settings }) },
   async getSlots() { return isTauriWindow() ? invokeTauri<ConfigSlots>('get_slots') : mockSlots },
   async saveSlots(config) { return isTauriWindow() ? invokeTauri<ConfigSlots>('save_slots', { config }) : mockSlotChange(config) },
   async activateSlot(id) { return isTauriWindow() ? invokeTauri<ConfigSlots>('activate_slot', { id }) : mockSlotChange({ ...mockSlots, activeSlot: id }) },
@@ -1132,9 +1140,9 @@ export const desktopBridge: DesktopBridge = {
   onAppliedProfileChanged(callback) {
     return isTauriWindow() ? listenTauri<NamedProfile>('applied-profile-changed', callback) : noop
   },
-  async saveLibraryProfile(name, content) {
+  async saveLibraryProfile(name, content, applyFollows = false) {
     if (isTauriWindow()) {
-      return invokeTauri<{ name: string }>('library_save_profile', { name, content }).catch(() => null)
+      return invokeTauri<{ name: string }>('library_save_profile', { name, content, applyFollows }).catch(() => null)
     }
     return (await getElectronAPI()?.saveLibraryProfile?.(name, content)) ?? null
   },

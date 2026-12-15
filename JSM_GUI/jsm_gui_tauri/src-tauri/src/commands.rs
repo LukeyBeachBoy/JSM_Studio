@@ -877,13 +877,15 @@ pub fn library_list_profiles(app: AppHandle) -> CommandResult<Vec<String>> {
     runtime::list_library_profiles(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn library_save_profile(
     app: AppHandle,
+    state: State<'_, AppState>,
     name: String,
     content: String,
+    apply_follows: Option<bool>,
 ) -> CommandResult<LoadLibraryProfileResult> {
-    let saved_name = runtime::save_library_profile(&app, &name, &content)?;
+    let saved_name = crate::services::slots::save_profile(&app, state.inner(), &name, &content, apply_follows.unwrap_or(false))?;
     Ok(LoadLibraryProfileResult {
         name: saved_name,
         content,
@@ -1683,6 +1685,20 @@ pub fn restart_mapper(app: AppHandle, state: State<'_, AppState>) -> CommandResu
     jsm_process::terminate_jsm(&app, state.inner())?;
     jsm_process::launch_jsm(&app, state.inner())?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn layer_toast_ready(app: AppHandle, window: tauri::WebviewWindow) -> Option<crate::services::layer_toast::Payload> {
+    if window.label() != crate::services::layer_toast::LABEL { return None; }
+    crate::services::layer_toast::ready(&app)
+}
+
+#[tauri::command]
+pub fn get_layer_toast_settings() -> crate::services::layer_toast::Settings { crate::services::layer_toast::get() }
+
+#[tauri::command]
+pub fn save_layer_toast_settings(app: AppHandle, settings: crate::services::layer_toast::Settings) -> CommandResult<crate::services::layer_toast::Settings> {
+    crate::services::layer_toast::set(&app, settings).map_err(Into::into)
 }
 
 #[tauri::command]

@@ -9,12 +9,15 @@ import { PickerPage } from '../pickers/PickerPage'
 import { readVirtualMenus } from '../../../utils/virtualMenus'
 import { parseMenuCommand } from '../../../utils/menuCommands'
 import { OpenRow } from '../../ui/console'
+import { InputGlyph } from '../../glyphs/InputGlyph'
+import { requestInputChords, requestOpenBinding, takePendingChords } from './variantScope'
 import { KindPicker, SEND_KINDS, type SendKind } from '../pickers/KindPicker'
 import { commandForValue, type BindingCommand, type BindingCommandPatch } from '../../../utils/bindingCommands'
 import { describeCommandOutput, describeBinding } from '../../../utils/bindingDescription'
 import { inputDisplayName } from '../../../keymap/inputNames'
 import { heldInput, isReleasedInput } from '../../../utils/released'
 import { modeshiftTriggers, readModeshift } from '../../../utils/modeshift'
+import { inputUsage, isControllerInput, layerEntries, readableSetting } from '../../../utils/layers'
 import { requestValueEntry } from '../../../nav/textEntry'
 import {
   ACTIVATION_LABELS, COMMON_ACTIVATIONS, RARE_ACTIVATIONS, activationLabel, activationOf, commandsFor, isRare, sameActivation, sendKindOf,
@@ -51,7 +54,35 @@ type Props = {
 
 export function BindingSheetBody({ api, initial, embedded }: Props) {
   const { t } = useTranslation()
-  const { layers, text = '' } = useContext(LayerUsageContext)
+  const { layers, text = '', onNavigate } = useContext(LayerUsageContext)
+  // What holding (or letting go of) this input changes elsewhere: the binding
+  // lives on the other input ("!MISC6,RSR = NONE" is R4's), so each row opens it.
+  const changes = useMemo(() => {
+    const command = api.button.command.toUpperCase()
+    if (api.shifted) return []
+    const entries = layerEntries(text)
+    return inputUsage(text, command, layers)
+      .filter(use => use.kind === 'shift' && use.target.toUpperCase() !== command)
+      .map(use => {
+        const button = isControllerInput(use.target)
+        const value = (entries[`${use.released ? '!' : ''}${command},${use.target}`] ?? '').split('#')[0].trim()
+        return { ...use, button, name: button ? inputDisplayName(use.target, api.family) : readableSetting(use.target), value }
+      })
+  }, [text, layers, api.button.command, api.shifted, api.family])
+  // A button's chord is R4's (`!MISC6,RSR`): its row opens R4's sheet on its
+  // Chords page, where it is listed and edited. On Layout that sheet takes this
+  // one's place; elsewhere this one closes and R4's opens on the same page. A
+  // setting it changes (a stick mode, gyro speed) opens that setting's page.
+  const openChange = (change: { target: string; button: boolean }) => {
+    if (change.button && requestInputChords(change.target)) return
+    const host = root.current?.closest('details')
+    if (host) host.open = false
+    requestAnimationFrame(() => onNavigate?.(change.target))
+    if (change.button) window.setTimeout(() => requestOpenBinding({ command: change.target }), 120)
+  }
+  // Only changing other inputs, nothing of its own: that role leads, and the
+  // press tiles fold into one row until asked for.
+  const [showOwn, setShowOwn] = useState(false)
   const menus = useMemo(() => readVirtualMenus(text).menus, [text])
   const shell = useShell()
   const root = useRef<HTMLDivElement>(null)
@@ -63,6 +94,8 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
   // Fine-tune: true for the activation's first command, or one chip's command (Y on a chip).
   const [fineTune, setFineTune] = useState<boolean | string>(false)
   const [whileHolding, setWhileHolding] = useState(false)
+  // Opened from another input's "R4 sends nothing" row: straight to Chords.
+  useEffect(() => { if (api.modeshifts && !api.shifted && takePendingChords(api.button.command)) setWhileHolding(true) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const turboDefault = useTurboDefault()
   const [turboSpeed, setTurboSpeed] = useState<number | null>(null)
 
@@ -77,6 +110,7 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
   const turboCommand = commands.find(command => command.triggerKind === 'turbo')
   const output = (command: BindingCommand) => describeCommandOutput(command, layers, t, menus) || t('keymap.commandNoOutput', 'Nothing yet')
   const sendsOf = (activation: ActivationRef) => { const own = commandsFor(commands, activation); const real = own.filter(command => !isNone(command)); return real.length ? real.map(output).join(' + ') : own.length ? t('bind.none', 'None') : '' }
+  const onlyChanges = changes.length > 0 && !showOwn && !embedded && !commands.some(command => command.outputValue.trim() && !isNone(command))
   const selectedName = selected.with ? `${activationLabel(selected.kind, t).replace(/…$/, '')} ${inputDisplayName(selected.with, api.family)}` : activationLabel(selected.kind, t)
 
   // A tile asked for from outside (X on the row, Details' "Open in…").
@@ -167,6 +201,27 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
   return (
     <div ref={root} className={styles.sheet} data-capture-ignore="true" data-binding-sheet={api.command} data-embedded={embedded ? "true" : undefined}>
       {api.menuItem?.identity}
+      {([false, true] as const).map(released => {
+        const group = changes.filter(change => Boolean(change.released) === released)
+        if (!group.length) return null
+        const when = released ? `While ${api.shortName} isn’t held` : `While ${api.shortName} is held`
+        return (
+          <section key={String(released)} aria-label={when} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+            <p className={styles.eyebrowLabel}>{when}</p>
+            <div className={styles.folds}>
+              {group.map((change, index) => (
+                <OpenRow key={change.target} icon={change.button ? <InputGlyph command={change.target} family={api.family} size={22} /> : <Icon name="tuning" size={22} />}
+                  label={change.button ? `${change.name} sends ${!change.value || change.value.toUpperCase() === 'NONE' ? 'nothing' : describeBinding(change.value, t)}` : `${change.name} → ${change.value.replace(/_/g, ' ') || 'default'}`}
+                  hint={change.button ? `Instead of its usual action. A chord set on ${change.name}: opens ${change.name}’s Chords.` : 'Saved with that setting.'}
+                  value={change.button ? 'Chords' : 'Open'} onOpen={() => openChange(change)}
+                  hints={`A:${change.button ? `Open ${change.name}’s chords` : `Open ${change.name}`};B:Done`}
+                  data={{ 'data-modifies': change.target, ...(index === 0 && !released === !changes[0].released && onlyChanges ? { 'data-autofocus': '' } : {}) }} />
+              ))}
+            </div>
+          </section>
+        )
+      })}
+      {!onlyChanges && <>
       <section aria-label={t('keymap.whenYou', 'When you…')} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
         <p className={styles.eyebrowLabel}>{t('bind.whenYouPress', 'When you press')}</p>
         <div className={styles.when} role="tablist" aria-label={t('keymap.whenYou', 'When you…')}>
@@ -248,8 +303,15 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
           )}
         </section>
       )}
+      </>}
 
       <div className={styles.folds}>
+        {onlyChanges && (
+          <OpenRow icon={<Icon name="add" size={22} />} label={`${api.shortName}’s own action`} value={t('bind.none', 'None')}
+            hint={`Pressing ${api.shortName} sends nothing itself. Add a press, tap or hold action.`}
+            onOpen={() => { setShowOwn(true); focusSoon(() => root.current, '[data-when="regular"], [data-when]') }}
+            hints="A:Add;B:Done" data={{ 'data-own-actions': '' }} />
+        )}
         {api.modeshifts && !api.shifted && (
           <OpenRow icon={<Icon name="chords" size={22} />} label={t('bind.whileHolding', 'Chords')}
             hint={t('bind.whileHoldingHint', 'Hold another button to make {{input}} send something else.', { input: api.shortName })}

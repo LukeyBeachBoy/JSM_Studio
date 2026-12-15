@@ -49,6 +49,26 @@ const standardOnly={type:24,handle:7,status:{buttons:0}};
 assert.deepEqual(layouts.controllerEditorDevices('',[cyborgOnly,standardOnly]),[standardOnly]);
 assert.deepEqual(layouts.controllerEditorDevices('type-25',[cyborgOnly,standardOnly]),[cyborgOnly]);
 const {layerEntries,readLayers,writeLayers,readLayerActions}=load('JSM_GUI/jsm_gui_tauri/src/utils/layers.ts');
+{
+  const {removeModeshift, modeshiftTriggers}=load('JSM_GUI/jsm_gui_tauri/src/utils/modeshift.ts');
+  const target={id:'RSR',title:'R4',buttons:[{command:'RSR',label:'R4'}]};
+  const doc=['L,RSR = X_A','# @controller type-24 TOUCH,RSR = X_RT',
+    '# @controller '+player1+' RSR = X_RT','# @controller '+player1+' TOUCH,RSR = NONE',''].join('\n');
+  const view=text=>layouts.projectController(text,player1);
+  const edit=(text,after)=>layouts.foldController(text,player1,view(text),after,layouts.sharedController(text,player1));
+  assert.equal(layerEntries(view(doc))['TOUCH,RSR'],'NONE');
+  const saved=edit(doc,removeModeshift(view(doc),target,'TOUCH'));
+  assert.deepEqual(modeshiftTriggers(view(saved),target),['L']);
+  assert.equal(layerEntries(view(saved)).RSR,'X_RT');
+  assert.equal(layerEntries(layouts.projectController(saved,player2))['TOUCH,RSR'],'X_RT');
+  assert.equal(layerEntries(view(layouts.resetControllerAssignment(saved,player1,'TOUCH,RSR')))['TOUCH,RSR'],'X_RT');
+  const changed=edit(saved,view(saved).replace(/^RSR = X_RT/m,'RSR = X_Y'));
+  assert.equal(layerEntries(view(changed)).RSR,'X_Y');
+  assert.deepEqual(modeshiftTriggers(view(changed),target),['L']);
+  const rebound=edit(changed,view(changed)+'\nTOUCH,RSR = NONE');
+  assert.equal(layerEntries(view(rebound))['TOUCH,RSR'],'NONE');
+  assert(!rebound.includes('NO_CHORD'));
+}
 const {serializeConfig,parseConfigText}=load('JSM_GUI/jsm_gui_tauri/src/utils/configSerializer.ts');
 const source='RESET_MAPPINGS\nS = SPACE\nLEFT_TOUCHPAD_MODE = GRID_AND_STICK\nLEFT_GRID_REQUIRES_CLICK = ON\nRIGHT_TOUCHPAD_MODE = MOUSE\nRT1 = J\nLT1 = K\nMISC3,S = L\nMISC5 = U\n# @layer {"id":"map","name":"Map","overrides":{"RT1":"M"}}\n# @layer-action MISC2 = hold map\n';
 const ds=layouts.projectController(source,'type-5');
@@ -70,6 +90,29 @@ const before=layouts.projectController(saved,'type-5');
 const changed=layouts.foldController(saved,'type-5',before,writeLayers(before,[]));
 assert.equal(readLayers(layouts.projectController(changed,'type-5')).length,0,'deleted inherited layer is masked on this controller');
 assert.equal(readLayers(layouts.projectController(changed,'type-24')).length,1);
+{
+  // A layer edited on one controller keeps its place (its colour) in the list.
+  const three=source+'# @layer {"id":"veh","name":"Vehicles","overrides":{"S":"H"}}\n# @layer {"id":"comms","name":"Comms","overrides":{"S":"K"}}\n';
+  const shown=layouts.projectController(three,'type-5');
+  const edited=layouts.foldController(three,'type-5',shown,writeLayers(shown,readLayers(shown).map(layer=>layer.id==='veh'?{...layer,icon:'car'}:layer)));
+  assert.deepEqual(readLayers(layouts.projectController(edited,'type-5')).map(layer=>layer.id),['map','veh','comms'],'an overridden layer stays in place');
+  assert.equal(readLayers(layouts.projectController(edited,'type-5'))[1].icon,'car');
+}
+{
+  // Replacing a shared layer switch on one controller drops the shared one there
+  // (and only there); putting it back clears the marker.
+  const {setLayerActions}=load('JSM_GUI/jsm_gui_tauri/src/utils/layers.ts');
+  const shared=text=>layouts.sharedController(text,'type-24');
+  const shown=layouts.projectController(source,'type-24');
+  const replaced=layouts.foldController(source,'type-24',shown,setLayerActions(shown,'MISC2',[{input:'MISC2',verb:'remove',layerId:'map'}]),shared(source));
+  const actions=text=>readLayerActions(text,readLayers(text)).map(action=>`${action.input} ${action.verb} ${action.layerId}`);
+  assert.deepEqual(actions(layouts.projectController(replaced,'type-24')),['MISC2 remove map'],'the shared switch is replaced, not kept beside the new one');
+  assert.deepEqual(actions(layouts.projectController(replaced,'type-5')),['CAPTURE hold map'],'other controllers keep the shared switch');
+  const again=layouts.projectController(replaced,'type-24');
+  const restored=layouts.foldController(replaced,'type-24',again,setLayerActions(again,'MISC2',[{input:'MISC2',verb:'hold',layerId:'map'}]),shared(replaced));
+  assert.deepEqual(actions(layouts.projectController(restored,'type-24')),['MISC2 hold map']);
+  assert.doesNotMatch(restored,/layer-action-removed/,'putting it back clears the marker');
+}
 const xbox={type:6,supportedButtons:131071,handle:3};
 assert(layouts.unavailableControllerInputs(saved,xbox).some(item=>item.input==='RT1'));
 assert(layouts.unavailableControllerInputs(saved,{type:5,supportedButtons:524287,handle:2}).some(item=>item.input==='MISC5'));

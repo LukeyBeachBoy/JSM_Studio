@@ -2261,6 +2261,89 @@ Advanced and drawn in the app's flat art.
 
 ---
 
+### TODO-57 — Trigger-scaled gyro sensitivity
+
+**Status:** built 2026-12-02 · uncommitted · hardware check open
+
+**Context**
+
+Luke asked for gyro sensitivity that changes with how far a trigger is pulled:
+any number of stops, Smooth or Step between them, haptics at each stop, a live
+graph and aim preview, an "add stop at current pull" action, and layers that do
+not set it (driving) must not keep slowing the gyro.
+
+**Done when**
+
+- Pulling the configured trigger on real hardware scales gyro output the way the
+  editor's graph shows, in both Smooth and Step.
+- Stop haptics play on a Steam Controller (actuators) and as a short rumble on a
+  DualSense/Xbox pad; release haptics only when switched on.
+- Holding or applying a layer that does not set GYRO_TRIGGER_SCALE stops the
+  scaling; releasing it brings it back.
+- With a curve and "Acceleration while aiming" set to Steady, aiming with
+  the trigger held has no acceleration. The trigger page's aim preview roughly
+  matches the in-game feel.
+
+**Notes**
+
+- Mapper: `GYRO_TRIGGER_SCALE` (OFF/LEFT/RIGHT), `GYRO_TRIGGER_STOPS`
+  ("pull:speed[:silent]" in percent), `GYRO_TRIGGER_BLEND` (SMOOTH/STEP),
+  `GYRO_TRIGGER_HAPTIC_INTENSITY/EFFECT/SIDE/RELEASE`. Math in
+  `include/GyroTriggerScale.h`; applied after the curve and brake, next to
+  GYRO_CLICK_DAMPEN, so it reaches mouse and stick output. Telemetry reports
+  `motion.triggerScale`.
+- A released trigger (below 1% pull) always leaves gyro at 100%. A stop at 0%
+  applies from the lightest touch. Before 2026-12-02 a stop at 0% applied at
+  rest too, so the default stops halved gyro speed whenever LT was released.
+- `GYRO_TRIGGER_CURVE` (KEEP/STEADY), added 2026-12-02: STEADY lowers
+  MAX_GYRO_SENS towards MIN_GYRO_SENS, reaching it at the first stop. With
+  Smooth it fades in over the pull before that stop; with Step it switches on
+  at the stop. With a stop at 0% it applies from the lightest touch. The
+  trigger is read before the curve (`gyroTriggerSteadyNow`); telemetry reports
+  `motion.triggerSteady`.
+- Quick pulls and releases (2026-12-02), `GYRO_TRIGGER_QUICK_PULL` /
+  `_QUICK_RELEASE` (ms, 0 = off; the editor writes 150 when switched on),
+  `_EASE_OFF` (%, default 5) and `_ENGAGE_TIME` (ms, default 100). The logic
+  is the `Tracker` phases in GyroTriggerScale.h, mirrored by `TriggerTracker`
+  in utils/gyroTriggerScale.ts:
+  - A pull that reaches the last stop (95% at most) within the window skips
+    the stops, and gyro stays normal until the trigger eases back.
+  - A release faster than a full travel in the release time is normal speed
+    at once; if the trigger stops falling partway, the stops re-engage there.
+  - The stops blend back in over the engage time.
+  - Haptics are silent through skipped and quick movements. A pull that turns
+    out slow plays the furthest stop it reached in the window.
+  - The regression test replays scripted timelines through the compiled
+    header and the TS copy.
+  - Hardware check: does 150 ms feel right for a real fast ADS pull, and does
+    a deliberate ease-back ever read as a quick release?
+- Editor integration (2026-12-02): "While aiming" section on Aim response
+  (the Trigger sensitivity row plus "Acceleration while aiming"). The curve
+  graph draws the aiming curve at the live pull, or at the first stop when the
+  trigger is released. The trigger page's aim preview runs the controller's
+  rotation through the edited sensitivity and curve, and its width stands for
+  90° of in-game turn.
+- Layer rule: `LAYER_SCOPED_SETTINGS` in utils/layers.ts and `LAYER_SCOPED` in
+  services/config_layers.rs — only the topmost layer's own value counts.
+- Editor: Gyro ▸ Fine-tune ▸ Aim response ▸ While aiming ▸ Trigger sensitivity
+  (components/gyro/TriggerScale.tsx). Tests: tests/gyro_trigger_scale_regression.cjs
+  (TS vs compiled C++ header and parser), Rust
+  `trigger_scaled_gyro_belongs_to_the_layer_that_sets_it`.
+- `tauri build` rebuilds the bundled mapper in src-tauri/bin (last rebuilt
+  2026-12-02 with GYRO_TRIGGER_CURVE and the trigger anti-dead zone).
+- Game dead zone (2026-12-02, Uncharted 4: a light LT touch didn't aim):
+  `LEFT_/RIGHT_TRIGGER_ANTIDEADZONE` (percent, 0 = off, capped at 95). A
+  gamepad trigger (X_LT/X_RT/PS_L2/PS_R2) sends 0 when released and
+  `a + (1 − a)·pull` from a 1% touch, so it skips the game's dead zone and stays
+  analog for driving. It acts on the virtual pad only; the gyro trigger
+  sensitivity still reads the real pull. Editor: Triggers ▸ Fine-tune ▸ Game
+  dead zone (live pull→output graph). Mapper: include/TriggerOutput.h; test:
+  tests/trigger_output_regression.cjs. Hardware check: find the value where a
+  1% touch aims in Uncharted, and check the car's throttle and brake still feel
+  analog.
+
+---
+
 ## Done
 
 ### Trackpad mouse area, drawn on the screen — 2026-10-01

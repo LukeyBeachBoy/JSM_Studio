@@ -1,3 +1,6 @@
+import { LayerIconPicker } from './LayerIconPicker'
+import { LayerMark } from './LayerMark'
+import { LayerToastSettings } from './LayerToastSettings'
 import { InputText } from '../glyphs/InputText'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,7 +10,7 @@ import type { ControllerVisualFamily } from '../../utils/controllerStatus'
 import { PAD_EVENT, type PadEventDetail } from '../../nav/useControllerNavigation'
 import { requestValueEntry } from '../../nav/textEntry'
 import { showToast } from '../../utils/toast'
-import { actionsForLayer, defaultLayer, layerEntries, layerHue, layerSlotOf, modeActivation, readLayerActions, readLayers, reorderLayers, writeLayers, type ConfigLayer } from '../../utils/layers'
+import { actionsForLayer, defaultLayer, layerEntries, layerHue, layerSlotOf, modeActivation, readLayerActions, readLayers, reorderLayers, writeLayers, type ConfigLayer, activatorTarget } from '../../utils/layers'
 import { InputGlyph } from '../glyphs/InputGlyph'
 import { inputDisplayName } from '../../keymap/inputNames'
 import { ControllerMarks } from './ControllerMarks'
@@ -66,6 +69,7 @@ export function ModesPage(props: ModesPageProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState<Open | null>(null)
   const [focused, setFocused] = useState<string | null>(null)
+  const [iconFor, setIconFor] = useState<string | null>(null)
   const grid = useRef<HTMLDivElement>(null)
   const actions = useMemo(() => readLayerActions(text, layers), [text, layers])
   const defaults = useMemo(() => layerEntries(defaultLayer(defaultText)), [defaultText])
@@ -168,7 +172,7 @@ export function ModesPage(props: ModesPageProps) {
           const hue = layerHue(slot)
           const activation = modeActivation(actions, layer.id, name)
           const rows = modeChangeRows(layer, defaults, family, t)
-          const holders = layers.filter(other => other.id !== layer.id).flatMap(other => actionsForLayer(actions, other.id).filter(action => action.verb === 'hold').map(action => ({ input: name(action.input.replace(/^!/, '')), mode: other.name })))
+          const holders = layers.filter(other => other.id !== layer.id).flatMap(other => actionsForLayer(actions, other.id).filter(action => action.verb === 'hold').map(action => ({ input: name(activatorTarget(action.input)), mode: other.name })))
           const on = activeIds.has(layer.id)
           const isFocused = focused === layer.id
           return (
@@ -176,17 +180,17 @@ export function ModesPage(props: ModesPageProps) {
             <button type="button" className={styles.card} data-mode-id={layer.id} aria-current={props.selected === layer.id ? 'true' : undefined}
               style={{ '--mode-hue': hue, '--mode-soft': layerHue(slot, '-soft') } as CSSProperties}
               data-hints={`A:What changes;X:How it turns on;Y:Rename · colour · delete;B:Back`}
-              data-caption={`${layer.name} · ${activation.primary ? `${name(activation.primary.input.replace(/^!/, ''))} ${activation.phrase.toLowerCase()}` : activation.phrase} · ${rows.length} change${rows.length === 1 ? '' : 's'}`}
+              data-caption={`${layer.name} · ${activation.primary ? `${name(activatorTarget(activation.primary.input))} ${activation.phrase.toLowerCase()}` : activation.phrase} · ${rows.length} change${rows.length === 1 ? '' : 's'}`}
               aria-label={`${layer.name}${on ? ', on now' : ''}`}
               onClick={() => setOpen({ kind: 'changes', id: layer.id })} onFocus={() => setFocused(layer.id)} onBlur={() => setFocused(current => current === layer.id ? null : current)}>
               <span className={styles.cardHead}>
-                <span className={styles.swatch} style={{ background: hue }} aria-hidden="true" />
+                <LayerMark layer={layer} hue={hue} />
                 <b className={styles.cardName}>{layer.name}</b>
                 {on && <span className={styles.onNow}>● on now</span>}
               </span>
               <span className={styles.activation}>
                 {activation.primary
-                  ? <><span className={styles.pill} data-hue=""><InputGlyph command={activation.primary.input.replace(/^!/, '')} family={family} size={20} /></span>
+                  ? <><span className={styles.pill} data-hue=""><InputGlyph command={activatorTarget(activation.primary.input)} family={family} size={20} /></span>
                     <span>{activation.phrase}{activation.closes && <span className={styles.muted}> · <InputText text={activation.closes} /></span>}{activation.on.length > 1 && <span className={styles.muted}> · +{activation.on.length - 1} more</span>}</span></>
                   : <span className={styles.muted}>No button yet</span>}
               </span>
@@ -228,10 +232,13 @@ export function ModesPage(props: ModesPageProps) {
         onChange={onChange} onClose={() => setOpen(null)} onMove={to => move(current.id, to)}
         onOpenChanges={focus => setOpen({ kind: 'changes', id: current.id, focus })} onTry={tryLayer} tryReason={props.tryReason} disabled={disabled} />}
       {current && open?.kind === 'changes' && <ModeChanges layer={current} index={index} layers={layers} text={text} actions={actions} family={family} defaults={defaults} focus={open.focus}
-        onChange={onChange} onClose={() => setOpen(null)} onMove={to => move(current.id, to)} onRename={() => rename(current)} onDelete={() => remove(current)}
+        onChange={onChange} onClose={() => setOpen(null)} onMove={to => move(current.id, to)} onRename={() => rename(current)} onPickIcon={() => setIconFor(current.id)} onDelete={() => remove(current)}
         onOpenHow={() => setOpen({ kind: 'how', id: current.id })} onGoTo={key => { setOpen(null); props.onGoTo(current.id, key) }}
         onEditOnLayout={() => { setOpen(null); props.onEditOnLayout(current.id) }}
         onTry={tryLayer} tryReason={props.tryReason} disabled={disabled} />}
+      {current && iconFor === current.id && <LayerIconPicker layerName={current.name} value={current.icon} onClose={() => setIconFor(null)}
+        onChange={icon => onChange(previous => writeLayers(previous, readLayers(previous).map(item => item.id === current.id ? { ...item, icon } : item)))} />}
+      <LayerToastSettings />
     </div>
   )
 }

@@ -26,6 +26,11 @@ button.card:focus { background: color-mix(in srgb, var(--mode-hue, var(--accent)
 .cardHead { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .swatch { width: 18px; height: 18px; border-radius: var(--r-xs); flex: none; background: var(--mode-hue); }
 .swatch[data-base] { background: var(--text-3); }
+/* A layer with an icon wears it, in its colour, where others have the square. */
+.iconMark { display: grid; place-items: center; width: 22px; height: 22px; flex: none; }
+/* Under the cards: the layer toast (LayerToastSettings). */
+.toastSettings { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 760px; margin-top: var(--sp-2); }
+.toastTitle { margin: 0; color: var(--text-2); font-size: var(--fs-hint); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; }
 .cardName { overflow-wrap: anywhere; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: var(--fw-semibold); min-width: 0; }
 .onNow { margin-left: auto; color: var(--ok); font-size: var(--fs-hint); font-weight: var(--fw-semibold); white-space: nowrap; }
 .cardText { color: var(--text-2); font-size: var(--fs-body); }

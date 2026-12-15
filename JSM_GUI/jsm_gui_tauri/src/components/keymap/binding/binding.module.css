@@ -175,7 +175,10 @@
 .capDot { width: 7px; height: 7px; border-radius: 50%; background: var(--mode-hue, var(--accent)); }
 
 /* ================= While holding (BindingWhileHolding) ================= */
-.wh { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); gap: var(--sp-5); align-items: start; max-width: 1600px; }
+.wh .capGroups { grid-template-columns: max-content minmax(0, 1fr); }
+.wh .caps[data-dual-pad] { max-width: 480px; scroll-margin-block: var(--sp-4); }
+.wh .caps[data-dual-pad] > .cap { flex-basis: 14em; }
+.wh { display: grid; grid-template-columns: minmax(0, 640px) minmax(0, 1fr); gap: var(--sp-5); align-items: start; max-width: 1600px; }
 @media (max-width: 1279px) { .wh { grid-template-columns: minmax(0, 1fr); } }
 .whCol { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
 .panel { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5); border-radius: var(--r-card); background: var(--surface-row); }

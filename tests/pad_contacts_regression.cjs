@@ -30,8 +30,21 @@ assert.equal(status.getPressedControllerCommandSet(device(true, true, 6)).has('T
 for (const input of ['MISC4', 'TOUCH']) assert.equal(status.controllerSupportsInput(device(false, false), input), true)
 assert.equal(status.controllerSupportsInput(device(false, false), 'CAPTURE'), false)
 const translate = value => value
-assert.equal(names.inputLongName(schema.MISC_BUTTONS.find(button => button.command === 'MISC4'), 'steam', translate), 'Left pad touch')
-assert.equal(names.inputLongName(schema.TOUCH_BUTTONS.find(button => button.command === 'TOUCH'), 'steam', translate), 'Right pad touch')
+assert.equal(names.inputLongName(schema.MISC_BUTTONS.find(button => button.command === 'MISC4'), 'steam', translate), 'Left Trackpad Touch')
+assert.equal(names.inputLongName(schema.TOUCH_BUTTONS.find(button => button.command === 'TOUCH'), 'steam', translate), 'Right Trackpad Touch')
+const { capLabel, holdInputSupport, HOLD_GROUPS } = load('src/components/keymap/binding/inputGroups.ts')
+const support = holdInputSupport()
+for (const left of [false, true, false]) {
+  const available = support({ ...device(left, false), supportedButtons: 8589934591 })
+  assert(available.has('MISC4'), 'left contact is available even when both pads are idle')
+}
+for (const [command, label] of [['MISC4', 'Left Trackpad Touch'], ['TOUCH', 'Right Trackpad Touch']]) {
+  assert.equal(capLabel(command, 'steam'), label)
+  assert.equal(names.inputDisplayName(command, 'steam'), label)
+}
+assert.deepEqual(HOLD_GROUPS.find(group => group.key === 'pads').commands.slice(0, 2), ['MISC4', 'TOUCH'])
+assert.equal(capLabel('TOUCH', 'playstation'), 'Touch')
+assert.equal(support({ ...device(false, false, 5), supportedButtons: 8589934591 }).has('MISC4'), false)
 const contact = load('src/utils/touchpadConfig.ts')
 const modifiers = load('src/utils/modifierOptions.ts')
 const options = modifiers.buildModifierOptions(false, 2)

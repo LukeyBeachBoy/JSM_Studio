@@ -32,11 +32,11 @@ const SHORT_NAMES: Record<string, string> = {
   LRING: 'LS ring', RRING: 'RS ring', LTOUCH: 'LS touch', RTOUCH: 'RS touch',
   CAPTURE: 'Pad click', TOUCH: 'Pad touch', MISC1: 'Quick Access',
 }
-const STEAM_SHORT_NAMES: Record<string, string> = { TOUCH: 'Right pad touch', MISC4: 'Left pad touch', MISC2: 'Right pad click', MISC3: 'Left pad click', MISC5: 'Right grip', MISC6: 'Left grip' }
+// The picker, selected chord and summary use the same Steam sensor names.
+const steamSensor = (command: string) => /^(TOUCH|MISC[2-6])$/.test(command)
 
 const STEAM_NAMES: Record<string, string> = {
   '+': 'Menu button', '-': 'View button', HOME: 'Steam button', MISC1: 'Quick Access button',
-  MISC2: 'Right pad click', MISC3: 'Left pad click', MISC4: 'Left pad touch', TOUCH: 'Right pad touch', MISC5: 'Right grip', MISC6: 'Left grip',
 }
 
 const FACE = new Set(['N', 'E', 'S', 'W'])
@@ -46,6 +46,7 @@ export function inputLongName(button: ButtonDefinition, family: ControllerVisual
   const command = button.command.toUpperCase()
   if (FACE.has(command)) return `${controllerButtonLabel(button, family)} button`
   if (PADDLES.has(command)) return controllerButtonLabel(button, family)
+  if (family === 'steam' && steamSensor(command)) return controllerButtonLabel(button, family)
   if (family === 'steam' && STEAM_NAMES[command]) return STEAM_NAMES[command]
   if (FIXED_NAMES[command]) return FIXED_NAMES[command]
   const region = command.match(/^(LT|RT|T|LM|RM)(\d+)$/)
@@ -67,7 +68,7 @@ export function inputShortName(button: ButtonDefinition, family: ControllerVisua
   const region = command.match(/^(LT|RT|T|LM|RM)(\d+)$/)
   if (region) return command
   if (PADDLES.has(command) && button.steam) return button.steam
-  if (family === 'steam' && STEAM_SHORT_NAMES[command]) return STEAM_SHORT_NAMES[command]
+  if (family === 'steam' && steamSensor(command)) return controllerButtonLabel(button, family)
   if (SHORT_NAMES[command]) return SHORT_NAMES[command]
   return controllerButtonLabel(button, family).split(' · ')[0]
 }

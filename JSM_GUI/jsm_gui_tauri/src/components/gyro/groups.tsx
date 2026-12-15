@@ -17,6 +17,7 @@ import {
 import { readSteadyingSettings, steadinessStats, smoothingSimulation } from '../../utils/gyroSteadiness'
 import { SmoothingComparison } from './SmoothingComparison'
 import { aimResponse, type GyroSub } from '../../utils/gyroRoutes'
+import { TOUCH, fmtPull, livePull, readTriggerScale, referencePull, responseAt, triggerScaleStatus, type TriggerCurve } from '../../utils/gyroTriggerScale'
 import { useGyro, KeyNumberRow, KeyChoiceRow, SwitchRow, VisualTitle, RowLabel, Note } from './GyroContext'
 import { SpeedResponse, StatTiles, RotationDiagram, RumbleDial, liveOmega, liveGyro, useModel, useLiveSweep } from './visuals'
 import { AxisSensitivity, AxisToggle, type SensitivityAxes } from './SensitivityAxes'
@@ -60,7 +61,21 @@ export function useSpeedGroup(open: Open, axes: SensitivityAxes): FineTuneGroup 
   const vertical = effectiveGyroCurveParams(gyro.text, gyro.rootText, 'y')
   const secondary = speed.separateY || params.steadying?.floor !== vertical.steadying?.floor ? vertical : undefined
   const presets: Exclude<SpeedUpPreset, 'off'>[] = ['gentle', 'strong']
-  const changed = gyro.changed('GYRO_SENS', 'MIN_GYRO_SENS', 'MAX_GYRO_SENS', 'MIN_GYRO_THRESHOLD', 'MAX_GYRO_THRESHOLD', 'ACCEL_CURVE', 'GYRO_STEADYING', 'GYRO_STEADYING_FLOOR', 'GYRO_CUTOFF_SPEED', 'GYRO_CUTOFF_RECOVERY')
+  const changed = gyro.changed('GYRO_SENS', 'MIN_GYRO_SENS', 'MAX_GYRO_SENS', 'MIN_GYRO_THRESHOLD', 'MAX_GYRO_THRESHOLD', 'ACCEL_CURVE', 'GYRO_STEADYING', 'GYRO_STEADYING_FLOOR', 'GYRO_STEADYING_CURVE', 'GYRO_STEADYING_RELATIVE', 'GYRO_STEADYING_PERCENT', 'GYRO_CUTOFF_SPEED', 'GYRO_CUTOFF_RECOVERY', 'GYRO_TRIGGER_SCALE', 'GYRO_TRIGGER_STOPS', 'GYRO_TRIGGER_BLEND', 'GYRO_TRIGGER_CURVE', 'GYRO_TRIGGER_QUICK_PULL', 'GYRO_TRIGGER_QUICK_RELEASE', 'GYRO_TRIGGER_EASE_OFF', 'GYRO_TRIGGER_ENGAGE_TIME')
+  const trigger = readTriggerScale(gyro.text)
+  // While aiming: the curve as the trigger leaves it, at the live pull when the
+  // trigger is held, otherwise where the setup has fully taken hold.
+  const triggerLabel = inputName(trigger.source === 'RIGHT' ? 'ZR' : 'ZL', gyro.family)
+  const pulled = livePull(gyro.sample, trigger.source)
+  const aimingLive = pulled !== null && pulled >= TOUCH
+  const aimingPull = aimingLive ? pulled : referencePull(trigger.stops)
+  const aiming = trigger.source === 'OFF' ? undefined : {
+    response: responseAt(trigger.stops, aimingPull, trigger.blend, trigger.curve),
+    label: `${triggerLabel} ${fmtPull(aimingPull)}`,
+    live: aimingLive,
+  }
+  const accelerates = Math.abs(params.maxSens - params.minSens) > 1e-6 || Math.abs(vertical.maxSens - vertical.minSens) > 1e-6
+  const aimingCaption = aiming ? ` The ${triggerLabel} line shows your aim ${aiming.live ? 'with the trigger as it is now' : `at ${fmtPull(aimingPull)} pull`}${trigger.curve === 'STEADY' ? ', acceleration steadied' : ''}.` : ''
   const changeTurnSpeed = (axis: 0 | 1, value: number) => gyro.setText(previous => axes.separate
     ? writeAxisTurnSpeed(previous, value, axis, gyro.text)
     : writeTurnSpeed(previous, value, '', gyro.text))
@@ -94,6 +109,17 @@ export function useSpeedGroup(open: Open, axes: SensitivityAxes): FineTuneGroup 
         data={{ 'data-setting': 'ACCEL_CURVE' }} />
       <OpenRow label="Advanced" hint="Edit sensitivity, acceleration thresholds and curve shape, steadying, or calibration." onOpen={() => open({ view: 'speed-advanced' })} />
       <SteadyingRows axes={axes.starting} rangeDisabled={reasons.filters} floorDisabled={reasons.filters ?? reasons.deflectionOnly} />
+      <RowLabel>While aiming</RowLabel>
+      <OpenRow label="Trigger sensitivity" hint="Slow down or speed up aim by how far you pull a trigger, with haptics at each stop." value={triggerScaleStatus(trigger)}
+        setting="GYRO_TRIGGER_SCALE" disabled={reasons.speed} onOpen={() => open({ view: 'trigger-scale' })} data={{ 'data-trigger-scale-open': '' }} />
+      {trigger.source !== 'OFF' && <SegmentedRow label="Acceleration while aiming" setting="GYRO_TRIGGER_CURVE" value={trigger.curve}
+        hint={accelerates ? `What your curve does while you pull ${triggerLabel}.` : 'Your acceleration is off, so both feel the same.'}
+        disabled={reasons.speed ?? gyro.locked}
+        options={[
+          { value: 'KEEP', label: 'Keep my curve', caption: 'Your curve keeps its shape; the trigger’s stops scale it.' },
+          { value: 'STEADY', label: 'Steady', caption: 'Acceleration fades out by the first stop, leaving your slow-turn sensitivity, then the stops scale it.' },
+        ]}
+        onChange={value => gyro.set('GYRO_TRIGGER_CURVE', (value as TriggerCurve) === 'KEEP' ? '' : value)} data={{ 'data-setting': 'GYRO_TRIGGER_CURVE' }} />}
       <RowLabel>Calibration</RowLabel>
       <OpenRow label="Real-world calibration (RWC)" hint="Measure a full turn in your game so the camera turns as far as your sensitivity setting predicts." value="Start"
         disabled={reasons.output !== 'MOUSE' ? 'Only while gyro sends the mouse: a stick’s speed is its game turn rate.' : undefined}
@@ -103,8 +129,9 @@ export function useSpeedGroup(open: Open, axes: SensitivityAxes): FineTuneGroup 
       <VisualTitle title="How your aim responds" live={liveOmega(gyro.sample) === null ? '—' : `${Math.round(liveOmega(gyro.sample) ?? 0)} °/s`} />
       <SpeedResponse params={params} secondary={secondary} live={liveOmega(gyro.sample)}
         caption={preset === 'off' ? `Base ${fmtX(speed.base)}` : `${presetLabel}`}
-        compare={presets.filter(name => name !== preset).map(name => ({ label: name === 'gentle' ? 'Gentle' : 'Strong', params: effectiveGyroCurveParams(applySpeedUp(gyro.text, name), gyro.rootText) }))} />
-      <p className={styles.visualCaption}>Dashed lines show the acceleration presets. {secondary && 'The thinner solid line shows vertical sensitivity.'}</p>
+        compare={presets.filter(name => name !== preset).map(name => ({ label: name === 'gentle' ? 'Gentle' : 'Strong', params: effectiveGyroCurveParams(applySpeedUp(gyro.text, name), gyro.rootText) }))}
+        aiming={aiming} />
+      <p className={styles.visualCaption}>Dashed lines show the acceleration presets.{secondary && ' The thinner solid line shows vertical sensitivity.'}{aimingCaption}</p>
     </>,
   }
 }
@@ -123,7 +150,7 @@ export function useSteadinessGroup(open: Open): FineTuneGroup {
   const smoothingActive = settings.oneEuro || (settings.smoothThreshold > 0 && settings.smoothTime > 0 && (settings.decay || settings.smoothTime * 1000 >= settings.tickMs * 2))
   const click = gyro.num('GYRO_CLICK_DAMPEN', 0)
   const snap = gyro.num('GYRO_ANGLE_SNAP', 0)
-  const changed = gyro.changed('GYRO_SMOOTH_THRESHOLD', 'GYRO_SMOOTH_TIME', 'GYRO_SMOOTHING_DECAY', 'GYRO_CLICK_DAMPEN', 'GYRO_ANGLE_SNAP', 'GYRO_ANGLE_SNAP_EASE', 'DECEL_BRAKE_STRENGTH', 'DECEL_BRAKE_THRESHOLD', 'TRACKBALL_DECAY', 'ONE_EURO_MIN_CUTOFF', 'ONE_EURO_SPEED_COEFF')
+  const changed = gyro.changed('GYRO_SMOOTH_THRESHOLD', 'GYRO_SMOOTH_TIME', 'GYRO_SMOOTHING_DECAY', 'GYRO_SMOOTH_VERTICAL_ONLY', 'GYRO_CLICK_DAMPEN', 'GYRO_ANGLE_SNAP', 'GYRO_ANGLE_SNAP_EASE', 'DECEL_BRAKE_STRENGTH', 'DECEL_BRAKE_THRESHOLD', 'TRACKBALL_DECAY', 'ONE_EURO_MIN_CUTOFF', 'ONE_EURO_SPEED_COEFF')
   const label = preset === 'custom' ? 'Custom' : STEADINESS_LABELS[preset]
   const extras = [click > 0 && !reasons.deflection ? 'click damping' : '', snap > 0 && !reasons.deflection ? `snap ${snap}°` : '', settings.oneEuro ? 'adaptive' : ''].filter(Boolean)
   const presetCaption = (name: SteadinessPreset) => name === 'off' ? 'Smoothing off' : `Smooth below ${applyValues(name).GYRO_SMOOTH_THRESHOLD} °/s`
@@ -151,11 +178,11 @@ export function useSteadinessGroup(open: Open): FineTuneGroup {
     visual: <>
       <VisualTitle title={livePaths ? 'Motion smoothing comparison' : 'Smoothing example'} live={livePaths && !tracePaused ? `${Number((liveOmega(gyro.sample) ?? 0).toFixed(1))} °/s` : undefined} />
       <SmoothingComparison frames={livePaths ?? example} live={Boolean(livePaths)} active={smoothingActive} paused={tracePaused} onPause={livePaths ? () => setTracePaused(value => !value) : undefined} />
-      <p className={styles.visualCaption}>{livePaths ? 'Recent controller samples replayed with the current smoothing and One Euro settings.' : 'No live mapped motion is available. These traces use simulated input with the current smoothing and One Euro settings.'} This preview excludes sensitivity, acceleration, steadying, snapping and braking.</p>
+      <p className={styles.visualCaption}>{livePaths ? 'Recent controller samples replayed with the current smoothing and One Euro settings.' : 'No live mapped motion is available. These traces use simulated input with the current smoothing and One Euro settings.'} {settings.verticalOnly && 'Only vertical aim is smoothed. '}This preview excludes sensitivity, acceleration, steadying, snapping and braking.</p>
       <StatTiles tiles={[
         { label: 'Wobble while still', value: stats.wobbleCut > 0.005 ? `−${Math.round(stats.wobbleCut * 100)}%` : 'Untouched', tone: stats.wobbleCut > 0.005 ? 'good' : undefined },
-        { label: 'Delay on slow aim', value: stats.slowDelayMs <= settings.tickMs * 1.5 ? 'None' : ms(stats.slowDelayMs) },
-        { label: 'Fast turns', value: stats.fastDelayMs <= settings.tickMs * 1.5 && stats.fastKept > 0.99 ? 'Untouched' : ms(stats.fastDelayMs) },
+        { label: settings.verticalOnly ? 'Vertical delay' : 'Delay on slow aim', value: stats.slowDelayMs <= settings.tickMs * 1.5 ? 'None' : ms(stats.slowDelayMs) },
+        { label: settings.verticalOnly ? 'Fast vertical turns' : 'Fast turns', value: stats.fastDelayMs <= settings.tickMs * 1.5 && stats.fastKept > 0.99 ? 'Untouched' : ms(stats.fastDelayMs) },
       ]} />
       <p className={styles.visualCaption}>Example results for smoothing only, using simulated input: a still hold, a 4 °/s aim and a 120 °/s turn. These are not measurements of your controller.</p>
     </>,

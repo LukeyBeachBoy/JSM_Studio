@@ -11,6 +11,8 @@ export type ConfigLayer = {
   id: string; name: string; overrides: Record<string, string>
   /** While this layer is applied, other layers' holds are ignored (Layers 15e). */
   suppressHolds?: boolean
+  /** Its icon (components/icons/layerIcons.ts): the card and the layer-switch toast. */
+  icon?: string
   /** Read from older profiles and migrated on write; never written again. */
   trigger?: string; applyTrigger?: string; removeTrigger?: string
 }
@@ -30,7 +32,9 @@ export const layerHue = (slot: number, variant: '' | '-soft' | '-ink' = '') => `
 
 export const layerVerbs = ['hold', 'apply', 'remove', 'toggle'] as const
 export type LayerVerb = (typeof layerVerbs)[number]
-export type LayerAction = { input: string; verb: LayerVerb; layerId: string }
+/** `scope`: where the switch works -- undefined in every layer, 'default' only
+ *  while no layer is on, or a layer's id only while that layer is on. */
+export type LayerAction = { input: string; verb: LayerVerb; layerId: string; scope?: string }
 // The UI's words for the verbs (binding card refresh 3f): apply and remove read
 // as Turn on and Turn off. The config keeps JSM's own words.
 export const layerVerbLabels: Record<LayerVerb, string> = {
@@ -54,13 +58,58 @@ export const layerActionDescriptionKeys: Record<LayerVerb, [pressed: string, rel
   remove: ['keymap.layerDescRemove', 'keymap.layerDescRemoveReleased'],
 }
 /** Two actions that are the same line of the file. */
-export const sameLayerAction = (a: LayerAction, b: LayerAction) => a.input === b.input && a.verb === b.verb && a.layerId === b.layerId
+export const sameLayerAction = (a: LayerAction, b: LayerAction) => a.input === b.input && a.verb === b.verb && a.layerId === b.layerId && a.scope === b.scope
+/** Whether a switch works in the layer being edited (undefined: Default). */
+export const actionWorksIn = (action: LayerAction, layerId?: string) => !action.scope || action.scope === (layerId ?? 'default')
 export const actionsForLayer = (actions: LayerAction[], layerId: string) => actions.filter(a => a.layerId === layerId)
 /** The actions an input drives, pressed ("X") or released ("!X"): both are
  *  that input's, and its editor lists and rewrites them together. */
-export const actionsOnInput = (actions: LayerAction[], input: string) => actions.filter(a => a.input === input || a.input === `!${input}`)
-export const describeAction = (action: LayerAction, layers: ConfigLayer[]) =>
-  `${layerVerbLabels[action.verb]} ${layers.find(l => l.id === action.layerId)?.name ?? action.layerId}${action.input.startsWith('!') ? (action.verb === 'hold' ? ' while released' : ' on release') : ''}`
+export const actionsOnInput = (actions: LayerAction[], input: string) => {
+  const button = input.trim().replace(/^!/, '').toUpperCase()
+  return actions.filter(a => activatorTarget(a.input) === button)
+}
+export const describeAction = (action: LayerAction, layers: ConfigLayer[], name: InputNamer = rawName) => {
+  const { release, conditions } = parseActivator(action.input)
+  return `${layerVerbLabels[action.verb]} ${layers.find(l => l.id === action.layerId)?.name ?? action.layerId}${release ? (action.verb === 'hold' ? ' while released' : ' on release') : ''}${conditions.length ? ` · ${describeConditions(conditions, name)}` : ''}${scopeText(action.scope, layers)}`
+}
+/** " · in Driving only", " · on Default only", or '' for a switch that works in every layer. */
+export const scopeText = (scope: string | undefined, layers: ConfigLayer[]) =>
+  !scope ? '' : scope === 'default' ? ' · on Default only' : ` · in ${layers.find(l => l.id === scope)?.name ?? 'one layer'} only`
+
+/** A switch's activator (`# @layer-action <activator> = ...`): the button
+ *  it is on, last, and before it any inputs that must be held ("MISC6,RSR")
+ *  or not held ("!MISC6,RSR": R4 while the left grip is let go) for it to
+ *  count -- the chord form global_chords.rs layer_pressed reads. "!" on the
+ *  button itself means it acts as the button is let go. */
+export type ActivatorCondition = { input: string; released: boolean }
+export function parseActivator(activator: string): { target: string; release: boolean; conditions: ActivatorCondition[] } {
+  const parts = activator.split(',').map(part => part.trim().toUpperCase()).filter(Boolean)
+  const last = parts.pop() ?? ''
+  return {
+    target: last.replace(/^!/, ''),
+    release: last.startsWith('!'),
+    conditions: parts.map(part => ({ input: part.replace(/^!/, ''), released: part.startsWith('!') })).filter(condition => condition.input),
+  }
+}
+export const activatorInput = (target: string, release: boolean, conditions: ActivatorCondition[] = []) =>
+  [...conditions.map(condition => `${condition.released ? '!' : ''}${condition.input}`), `${release ? '!' : ''}${target.replace(/^!/, '')}`].join(',')
+/** The button a switch is on, without "!" or conditions. */
+export const activatorTarget = (activator: string) => parseActivator(activator).target
+/** Whether the switch acts as its button is let go. */
+export const activatorReleased = (activator: string) => parseActivator(activator).release
+/** The same activator, acting on press (false) or let go (true); conditions kept. */
+export const withActivatorRelease = (activator: string, release: boolean) => {
+  const parsed = parseActivator(activator)
+  return activatorInput(parsed.target, release, parsed.conditions)
+}
+/** The same activator on another button; conditions kept. */
+export const withActivatorTarget = (activator: string, target: string) => {
+  const parsed = parseActivator(activator)
+  return activatorInput(target, parsed.release, parsed.conditions)
+}
+/** "Left grip not held", "L4 held and Left grip not held". */
+export const describeConditions = (conditions: ActivatorCondition[], name: InputNamer = rawName) =>
+  conditions.map(condition => `${name(condition.input)} ${condition.released ? 'not held' : 'held'}`).join(' and ')
 /** Names an input for people; callers pass inputDisplayName with the pad's family. */
 export type InputNamer = (command: string) => string
 const rawName: InputNamer = command => command
@@ -79,6 +128,8 @@ export function describeLayerActivation(actions: LayerAction[], layerId: string,
   })
   return mine.some(action => action.verb !== 'remove') ? parts.join(' · ') : ['Nothing turns it on', ...parts].join(' · ')
 }
+/** A controller input ("RSR"), as opposed to a setting key. */
+export const isControllerInput = (key: string) => inputs.has(key)
 const inputs = new Set([...FACE_BUTTONS, ...DPAD_BUTTONS, ...BUMPER_BUTTONS, ...TRIGGER_BUTTONS, ...CENTER_BUTTONS, ...PADDLE_BUTTONS, ...MINI_BUTTONS, ...MISC_BUTTONS, ...LEFT_STICK_BUTTONS, ...RIGHT_STICK_BUTTONS, ...TOUCH_BUTTONS, ...TOUCH_STICK_BUTTONS].map(b => b.command))
 export const inputDefinitions = [...FACE_BUTTONS, ...DPAD_BUTTONS, ...BUMPER_BUTTONS, ...TRIGGER_BUTTONS, ...CENTER_BUTTONS, ...PADDLE_BUTTONS, ...MINI_BUTTONS, ...MISC_BUTTONS, ...LEFT_STICK_BUTTONS, ...RIGHT_STICK_BUTTONS, ...TOUCH_BUTTONS, ...TOUCH_STICK_BUTTONS]
 export function readableSetting(key: string) {
@@ -104,15 +155,16 @@ export function configuredInputs(text: string): string[] {
   }
   return [...commands]
 }
-export type InputUsage = { kind: 'setting' | 'shift' | 'chord' | 'layer' | 'analog'; target: string; label: string; layerId?: string }
+/** `released`: a shift that applies while this input is NOT held ("!MISC6,RSR"). */
+export type InputUsage = { kind: 'setting' | 'shift' | 'chord' | 'layer' | 'analog'; target: string; label: string; layerId?: string; released?: boolean; scope?: string }
 export function inputUsage(text: string, command: string, layers = readLayers(text), name: InputNamer = rawName): InputUsage[] {
   const uses: InputUsage[] = actionsOnInput(readLayerActions(text, layers), command)
-    .map(action => ({ kind: 'layer' as const, target: command, label: describeAction(action, layers), layerId: action.layerId }))
+    .map(action => ({ kind: 'layer' as const, target: command, label: describeAction(action, layers, name), layerId: action.layerId, ...(action.scope ? { scope: action.scope } : {}) }))
   for (const [key, raw] of Object.entries(layerEntries(text))) {
     if (key.startsWith('#')) continue
     const value = raw.split('#')[0].trim(), parts = key.split(',')
     // A modeshift held by this input, or by its release ("!X,KEY").
-    if (parts.length > 1 && parts[0].replace(/^!/, '') === command) uses.push({ kind: 'shift', target: parts.slice(1).join(','), label: `${inputs.has(parts.slice(1).join(',')) ? name(parts.slice(1).join(',')) : readableSetting(parts.slice(1).join(','))} → ${value.replace(/_/g, ' ')}${parts[0].startsWith('!') ? ' · while released' : ''}` })
+    if (parts.length > 1 && parts[0].replace(/^!/, '') === command) uses.push({ kind: 'shift', released: parts[0].startsWith('!'), target: parts.slice(1).join(','), label: `${inputs.has(parts.slice(1).join(',')) ? name(parts.slice(1).join(',')) : readableSetting(parts.slice(1).join(','))} → ${value.replace(/_/g, ' ')}${parts[0].startsWith('!') ? ' · while not held' : ''}` })
     if (key.length > 1 && key.includes('+') && key.split('+').includes(command)) uses.push({ kind: 'chord', target: key, label: `Together ${name(key)}: ${value}` })
     if (/^(GYRO_ON|GYRO_OFF|[A-Z_]+_(ON|OFF|BUTTON|TRIGGER))$/.test(parts[parts.length - 1]) && value.split(/\s+/).includes(command)) uses.push({ kind: 'setting', target: key, label: readableSetting(parts[parts.length - 1]) + (parts.length > 1 ? ` (hold ${name(parts[0])})` : '') })
     if (key === `${command}_MODE` && /^X_[LR]T$/.test(value)) uses.push({ kind: 'analog', target: key, label: `Analog ${command === 'ZL' ? 'left' : 'right'} trigger → Xbox` })
@@ -141,7 +193,7 @@ export function readLayers(text: string): ConfigLayer[] {
   }
   return layers
 }
-const actionMarker = /^\s*#\s*@layer-action\s+(\S+)\s*=\s*(\S+)\s+(\S+)\s*$/i
+const actionMarker = /^\s*#\s*@layer-action\s+(\S+)\s*=\s*(\S+)\s+(\S+)(?:\s+in\s+(\S+))?\s*$/i
 // Only the annotation lines are cached, before any layer filter: the result
 // of readLayerActions depends on which layers the caller passes, and caching
 // it by text alone meant a lookup with no layers (inputUsage counting shifts)
@@ -157,7 +209,8 @@ function annotatedActions(text: string): readonly LayerAction[] {
     const match = line.match(actionMarker)
     if (!match) continue
     const verb = match[2].toLowerCase() as LayerVerb
-    if (layerVerbs.includes(verb)) actions.push({ input: match[1].toUpperCase(), verb, layerId: match[3] })
+    const scope = match[4] ? (match[4].toLowerCase() === 'default' ? 'default' : match[4]) : undefined
+    if (layerVerbs.includes(verb)) actions.push({ input: match[1].toUpperCase(), verb, layerId: match[3], ...(scope ? { scope } : {}) })
   }
   if (cacheable) {
     ACTION_CACHE.set(text, Object.freeze(actions))
@@ -168,12 +221,14 @@ function annotatedActions(text: string): readonly LayerAction[] {
 /** Activation, from the annotations and from the fields older profiles used. */
 export function readLayerActions(text: string, layers = readLayers(text)): LayerAction[] {
   const actions: LayerAction[] = []
-  const add = (input: string, verb: LayerVerb, layerId: string) => {
+  const add = (input: string, verb: LayerVerb, layerId: string, scope?: string) => {
     if (!input || !layers.some(layer => layer.id === layerId)) return
-    if (actions.some(a => a.input === input && a.verb === verb && a.layerId === layerId)) return
-    actions.push({ input, verb, layerId })
+    // A scope names Default or a layer this configuration has (the runtime agrees).
+    if (scope && scope !== 'default' && !layers.some(layer => layer.id === scope)) return
+    if (actions.some(a => a.input === input && a.verb === verb && a.layerId === layerId && a.scope === scope)) return
+    actions.push({ input, verb, layerId, ...(scope ? { scope } : {}) })
   }
-  for (const action of annotatedActions(text)) add(action.input, action.verb, action.layerId)
+  for (const action of annotatedActions(text)) add(action.input, action.verb, action.layerId, action.scope)
   // A profile written before activation moved to the input still carries it on
   // the layer. Read it so nothing breaks; it is dropped on the next write.
   for (const layer of layers) {
@@ -204,14 +259,15 @@ export function writeLayers(text: string, layers: ConfigLayer[], actions = readL
     // Dropped from the base here rather than in defaultLayer, because they are
     // re-emitted below and everything else that reads the base needs them.
     defaultLayer(text).split(/\r?\n/).filter(line => !actionMarker.test(line)).join('\n').trimEnd(),
-    ...layers.map(({ id, name, overrides, suppressHolds }) => `# @layer ${JSON.stringify(suppressHolds ? { id, name, suppressHolds, overrides } : { id, name, overrides })}`),
-    ...live.map(action => `# @layer-action ${action.input} = ${action.verb} ${action.layerId}`),
+    ...layers.map(({ id, name, icon, overrides, suppressHolds }) => `# @layer ${JSON.stringify({ id, name, ...(icon ? { icon } : {}), ...(suppressHolds ? { suppressHolds } : {}), overrides })}`),
+    ...live.map(action => `# @layer-action ${action.input} = ${action.verb} ${action.layerId}${action.scope ? ` in ${action.scope}` : ''}`),
   ].join('\n')
 }
 /** Replace the activation for one input, keeping every other input intact. */
 export function setLayerActions(text: string, input: string, next: LayerAction[]) {
   const layers = readLayers(text)
-  const kept = readLayerActions(text, layers).filter(action => action.input !== input && action.input !== `!${input}`)
+  const button = activatorTarget(input)
+  const kept = readLayerActions(text, layers).filter(action => activatorTarget(action.input) !== button)
   return writeLayers(text, layers, [...kept, ...next])
 }
 // Parsing a whole configuration is pure, and the text only changes when the
@@ -254,11 +310,28 @@ function parseLayerEntries(text: string) {
   return entries
 }
 export function layerLine(key: string, value: string) { return key.startsWith('# @overlay ') ? `${key} ${value}` : `${key} = ${value}` }
+/**
+ * Settings a layer does not inherit from Default, with the value they take in
+ * a layer that does not set them. Trigger-scaled gyro belongs to the layer that
+ * sets it up: a driving layer that uses both triggers must not keep slowing the
+ * gyro because Default aims with the left trigger. The mapper side of this rule
+ * is the layer composer (src-tauri services/config_layers.rs, LAYER_SCOPED).
+ */
+export const LAYER_SCOPED_SETTINGS: Readonly<Record<string, string>> = { GYRO_TRIGGER_SCALE: 'OFF' }
+const layerScoped = (key: string) => Object.prototype.hasOwnProperty.call(LAYER_SCOPED_SETTINGS, key.toUpperCase())
+/** Whether a layer sets `key` itself (always true for Default, which has no layer). */
+export const layerSets = (layer: Pick<ConfigLayer, 'overrides'> | undefined, key: string) =>
+  !layer || Object.keys(layer.overrides).some(own => own.toUpperCase() === key.toUpperCase())
 export function projectLayer(text: string, id: string) {
   const base = defaultLayer(text)
   const layer = readLayers(text).find(layer => layer.id === id)
   if (!layer) return base
   const keys = new Set(Object.keys(layer.overrides))
+  // Layer-scoped settings Default sets and this layer does not: shown (and
+  // run, by the composer) at their off value rather than inherited.
+  const scopedOff = Object.entries(LAYER_SCOPED_SETTINGS).filter(([key]) => !layerSets(layer, key) &&
+    Object.keys(layerEntries(base)).some(own => own.toUpperCase() === key))
+  for (const [key] of scopedOff) for (const own of Object.keys(layerEntries(base))) if (own.toUpperCase() === key) keys.add(own)
   // Action names belong to the binding they describe. A different layer output
   // must not inherit a name such as "Sprint" when it now sends the handbrake.
   const baseEntries = layerEntries(base)
@@ -272,7 +345,7 @@ export function projectLayer(text: string, id: string) {
     if (keys.has(key) || seen.has(key)) return false
     seen.add(key); return true
   }).reverse()
-  return [...lines, ...Object.entries(layer.overrides).map(([key, value]) => layerLine(key, value))].join('\n')
+  return [...lines, ...Object.entries(layer.overrides).map(([key, value]) => layerLine(key, value)), ...scopedOff.map(([key, value]) => layerLine(key, value))].join('\n')
 }
 export function foldLayer(text: string, id: string, edited: string, before = projectLayer(text, id)) {
   if (edited === before) return text
@@ -285,7 +358,9 @@ export function foldLayer(text: string, id: string, edited: string, before = pro
     // Set by hand back to what Default has: the layer stops overriding it, so
     // it follows Default again (the same rule the Default layer applies to
     // its imports, utils/inheritedOverrides.ts).
-    if (next[key] !== undefined && base[key] !== undefined && sameValue(next[key], base[key])) { delete layer.overrides[key]; continue }
+    // Layer-scoped settings are the exception: not inherited, so matching
+    // Default is still this layer's own choice.
+    if (next[key] !== undefined && base[key] !== undefined && sameValue(next[key], base[key]) && !layerScoped(key)) { delete layer.overrides[key]; continue }
     if (next[key] === undefined && !key.startsWith('#') && !isBinding(key)) delete layer.overrides[key]
     else layer.overrides[key] = next[key] ?? (key.startsWith('#') ? '' : 'NONE')
   }
@@ -308,7 +383,7 @@ export function convertModeshifts(text: string, layer: ConfigLayer, trigger: str
   return setLayerActions(result, trigger, [...actions, { input: trigger, verb: 'hold', layerId: layer.id }])
 }
 export function inputUses(text: string, command: string, layers = readLayers(text), name: InputNamer = rawName): string[] {
-  const uses = actionsOnInput(readLayerActions(text, layers), command).map(action => describeAction(action, layers))
+  const uses = actionsOnInput(readLayerActions(text, layers), command).map(action => describeAction(action, layers, name))
   const targets = new Set<string>(), shifted = new Set<string>(), chords = new Set<string>()
   for (const key of Object.keys(layerEntries(text)).filter(key => !key.startsWith('#'))) {
     const comma = key.indexOf(',')
@@ -368,13 +443,13 @@ export function modeActivation(actions: LayerAction[], layerId: string, name: In
   const on = mine.filter(action => onVerbs.includes(action.verb))
   const off = mine.filter(action => action.verb === 'remove')
   const primary = on[0]
-  const released = !!primary?.input.startsWith('!')
+  const released = !!primary && activatorReleased(primary.input)
   const verbs = [...new Set(on.map(action => action.verb))]
   const phrase = !primary ? (off.length ? 'Nothing turns it on' : 'Not on a button yet')
     : primary.verb === 'hold' ? (released ? 'On while let go' : 'On while held')
     : primary.verb === 'toggle' ? (released ? 'Let go to open' : 'Tap to open')
     : (released ? 'Let go to turn on' : 'Turns on')
-  const closes = off.length ? `${[...new Set(off.map(action => name(action.input.replace(/^!/, ''))))].join(' or ')} closes` : ''
+  const closes = off.length ? `${[...new Set(off.map(action => name(activatorTarget(action.input))))].join(' or ')} closes` : ''
   return { primary, on, off, mixed: verbs.length > 1, phrase, closes, released }
 }
 

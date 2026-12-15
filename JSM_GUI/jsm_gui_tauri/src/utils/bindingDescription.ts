@@ -5,8 +5,8 @@ import { loadConfigBindingName } from './loadConfigBinding'
 import { describeOutputValue } from './virtualController'
 import { playSoundLabel } from './controllerSounds'
 import type { BindingCommand, HeldLed } from './bindingCommands'
-import { layerActionDescriptionKeys, layerVerbKeys, type ConfigLayer, type LayerAction } from './layers'
-import { isReleasedInput } from './released'
+import { activatorReleased, describeConditions, layerActionDescriptionKeys, layerVerbKeys, parseActivator, scopeText, type ConfigLayer, type LayerAction } from './layers'
+import { inputDisplayName } from '../keymap/inputNames'
 import { formatStickModeLabel } from '../constants/sticks'
 import { parseRumbleBinding } from './bindingParameters'
 import { parseCycleBinding } from './cycleBinding'
@@ -235,11 +235,17 @@ export const layerNameOf = (layers: readonly Pick<ConfigLayer, 'id' | 'name'>[],
 
 /** "Hold Aim", "Turn on Comms": the tile's words. */
 export const describeLayerAction = (action: LayerAction, layers: readonly Pick<ConfigLayer, 'id' | 'name'>[], t: TFunction): string =>
-  t('keymap.layerTile', { verb: t(layerVerbKeys[action.verb]), layer: layerNameOf(layers, action.layerId) })
+  t('keymap.layerTile', { verb: t(layerVerbKeys[action.verb]), layer: layerNameOf(layers, action.layerId) }) + onlyWhile(action) + scopeText(action.scope, layers as ConfigLayer[])
+
+/** " · only while Left grip not held" for a switch with conditions ("!MISC6,RSR"), else ''. */
+const onlyWhile = (action: LayerAction) => {
+  const { conditions } = parseActivator(action.input)
+  return conditions.length ? ` · only while ${describeConditions(conditions, input => inputDisplayName(input, 'generic'))}` : ''
+}
 
 /** "On while A is held", "Releasing A turns it on": what the lane's row said. */
 export const explainLayerAction = (action: LayerAction, inputName: string, t: TFunction): string =>
-  t(layerActionDescriptionKeys[action.verb][isReleasedInput(action.input) ? 1 : 0], { input: inputName })
+  t(layerActionDescriptionKeys[action.verb][activatorReleased(action.input) ? 1 : 0], { input: inputName }) + onlyWhile(action)
 
 /** A command's output in words, whatever its source: the row, the summary
  *  and the sheet title all read from here so they cannot disagree. */

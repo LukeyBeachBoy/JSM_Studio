@@ -108,11 +108,11 @@ const ARROW_KEEPERS = 'input:not([type="checkbox"]):not([type="radio"]):not([typ
  * -- and reading it here as well would act twice: RT clicking the mouse also
  * turned the page. An empty path means the mapper has not said; keep reading.
  */
-const padOwnedElsewhere = (activeProfile: unknown) => {
+export const padOwnedElsewhere = (activeProfile: unknown) => {
   if (typeof activeProfile !== 'string' || !activeProfile.trim()) return false
   if (isStudioNavigationProfile(activeProfile)) return false
   // Studio's own AutoLoad rule (JSM Evolved.txt), which loads AppNavigation.
-  return !/(^|[/])AutoLoad[/][^/]+$/i.test(activeProfile.trim())
+  return !/(^|[\\/])AutoLoad[\\/][^\\/]+$/i.test(activeProfile.trim())
 }
 
 export function useControllerNavigation(options: Options) {
@@ -249,6 +249,7 @@ export function useControllerNavigation(options: Options) {
         return
       }
       if (action.kind === 'hold' && action.button === 'MENU') {
+        finishFieldAdjustment()
         padFeedback(latest.current.onSave() === false ? 'edge' : 'select', 'right')
         return
       }
@@ -297,6 +298,10 @@ export function useControllerNavigation(options: Options) {
           // or dialog hears them as a pad event instead (the action picker's
           // groups), as it does the bumpers.
           const side = action.button === 'LT' ? 'left' : 'right'
+          // A page that reads the triggers as analog input (Trigger
+          // sensitivity) owns them: a pull is not a press, and the section
+          // tick would drown the haptics that page plays at its own stops.
+          if (document.activeElement?.closest('[data-analog-triggers]')) return
           if (overlayOpen()) { if (sendPad(action.button)) padFeedback('section', side); return }
           padFeedback(onSectionStep(action.button === 'LT' ? -1 : 1) === false ? 'edge' : 'section', side)
           return
@@ -308,7 +313,8 @@ export function useControllerNavigation(options: Options) {
         case 'MENU': {
           // Parameter editors and text entry use Menu for Done. Let the
           // active overlay commit before the shell considers its options menu.
-          if (overlayOpen()) { if (sendPad(action.button)) padFeedback('select'); return }
+          if (overlayOpen() && sendPad(action.button)) { padFeedback('select'); return }
+          finishFieldAdjustment()
           // Tap opens configuration options; hold saves from any page.
           padFeedback(latest.current.onMenu() === false ? 'edge' : 'titleBar', 'right')
           return
@@ -395,7 +401,7 @@ export function useControllerNavigation(options: Options) {
       }
       if (key === 'Home') { event.preventDefault(); latest.current.onHome(); return }
       if (key === 'm') {
-        event.preventDefault(); mDown = true; mHeld = false
+        event.preventDefault(); finishFieldAdjustment(); mDown = true; mHeld = false
         mTimer = setTimeout(() => { if (mDown) { mHeld = true; latest.current.onSave() } }, HOLD_MENU_MS)
       }
     }
@@ -415,6 +421,8 @@ export function useControllerNavigation(options: Options) {
 
     let heldKey = ''
     let navigationOwner: number | undefined
+    let previewHeldLeft = false
+    let previewHeldRight = false
     const dispose = desktopBridge.onTelemetrySample(payload => {
       if (document.body.dataset.identifyingController === 'true') { navigator.reset(true); return }
       const { enabled, testing } = latest.current
@@ -441,7 +449,12 @@ export function useControllerNavigation(options: Options) {
         const status = candidate.status!
         return status.buttons || Math.hypot(status.leftStick.x, status.leftStick.y) > 0.25 || Math.hypot(status.rightStick.x, status.rightStick.y) > 0.25 || status.triggers.left > 0.15 || status.triggers.right > 0.15
       }) ?? candidates.find(candidate => candidate.handle === navigationOwner) ?? candidates[0]
-      if (navigationOwner !== device?.handle) { navigator.reset(true); navigationOwner = device?.handle }
+      if (navigationOwner !== device?.handle) {
+        navigator.reset(true)
+        navigationOwner = device?.handle
+        previewHeldLeft = false
+        previewHeldRight = false
+      }
       if (!testing && padOwnedElsewhere(device?.activeProfile ?? sample?.activeProfile)) { navigator.reset(true); return }
       if (!device?.status) { navigator.reset(true); return }
       const status = device.status
@@ -450,12 +463,16 @@ export function useControllerNavigation(options: Options) {
       const preview = testing ? null : (document.activeElement as HTMLElement | null)?.closest('[data-preview-navigation]')
       const previewStick = new CustomEvent('jsm:preview-stick', { detail: { leftStick: status.leftStick, rightStick: status.rightStick }, cancelable: true })
       preview?.dispatchEvent(previewStick)
+      // A stick used to point at an item can still be held when its actions
+      // take focus. That gesture ends on release, before the next move or scroll.
+      previewHeldLeft = (previewStick.defaultPrevented || previewHeldLeft) && Math.hypot(status.leftStick.x, status.leftStick.y) > 0.2
+      previewHeldRight = (previewStick.defaultPrevented || previewHeldRight) && Math.hypot(status.rightStick.x, status.rightStick.y) > 0.2
       const pressedSince = (status as { pressedSince?: unknown }).pressedSince
       const actions = navigator.update({
         buttons: getPressedControllerCommandSet(device),
         pressedSince: typeof pressedSince === 'number' ? getPressedControllerCommandSet({ ...device, status: { ...status, buttons: pressedSince } }) : undefined,
-        leftStick: previewStick.defaultPrevented ? { x: 0, y: 0 } : status.leftStick,
-        rightStick: previewStick.defaultPrevented ? { x: 0, y: 0 } : status.rightStick,
+        leftStick: previewHeldLeft ? { x: 0, y: 0 } : status.leftStick,
+        rightStick: previewHeldRight ? { x: 0, y: 0 } : status.rightStick,
         triggers: status.triggers,
       }, performance.now(), testing)
       for (const action of actions) perform(action)

@@ -59,18 +59,17 @@ const fixture = [
     assert.match(saved, /LSR,RIGHT_TOUCHPAD_AREA\s*=\s*0\.3(?:000)?\s+0\.9/);
     assert.doesNotMatch(saved, /^(?:# @controller type-\d+ )?RIGHT_TOUCHPAD_AREA\s*=/m, 'a shifted pick must not alter the normal pad');
     assert.doesNotMatch(saved, /^(?:# @controller type-\d+ )?TOUCHPAD_AREA\s*=/m, 'the base listener must ignore a shifted picker route');
-    await shifted.getByRole('radiogroup', { name: '2 · Fit the pad to your box', exact: true }).focus();
-    await page.keyboard.press('ArrowLeft');
+    await shifted.getByRole('radiogroup', { name: '2 · Fit the pad to your box', exact: true }).getByText('Stretch to fill', { exact: true }).click();
     await page.keyboard.press('Control+s');
     await page.waitForFunction(() => /LSR,RIGHT_TOUCHPAD_AREA_FIT\s*=\s*STRETCH/.test(window.__saved));
     assert.match(await page.evaluate(() => window.__saved), /^RIGHT_TOUCHPAD_AREA_FIT = UNIFORM$/m, 'normal fit survives a shifted Stretch choice');
     await shifted.getByRole('radio', { name: /^Mouse\s/ }).first().click();
     await shifted.getByRole('button', { name: /^Fine-tune/ }).click();
     await page.locator('[data-trackpad-fine-tune-page="right"]').waitFor();
-    await page.getByRole('button', { name: /^Momentum/ }).click();
+    await page.getByRole('button', { name: /^Smoothing/ }).click();
     await page.getByText('Derivative cutoff frequency', { exact: true }).waitFor();
     assert.equal(await page.getByText('How soon flicks escape', { exact: true }).count(), 0);
-    await page.screenshot({ path: 'tools/desktop-config-20261020/shared-shift-glide-1440.png' });
+    await page.screenshot({ path: 'tools/desktop-config-20261020/shared-shift-smoothing-1440.png' });
     // Close tuning, the shift editor and its list; the original pad stays Mouse.
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     await normal.locator('[data-mode-shift-entry]').waitFor();

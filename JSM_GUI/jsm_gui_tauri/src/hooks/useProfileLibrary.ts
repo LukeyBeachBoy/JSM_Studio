@@ -10,12 +10,14 @@ import { loadConfigBindingValue } from '../utils/loadConfigBinding'
 import type { SteamConversion } from '../utils/steamLayout'
 import { associateNewConfiguration } from './useLibraryGraph'
 import { readGameMeta, setGameMeta } from '../utils/libraryGraph'
+import { MenuResizeDraft } from '../utils/menuResizeDraft'
 
 type Options = {
   textOverride?: string; profileNameOverride?: string; profilePathOverride?: string; normalize?: boolean
   /** No toast on success: the caller says what happened in its own words (a
    *  test starting, save-and-apply as one action), or nothing was saved. */
   quiet?: boolean
+  applyFollows?: boolean
 }
 type Params = {
   configText: string
@@ -37,6 +39,12 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
   const [activeProfilePath, setActiveProfilePath] = useState('')
   const [applied, setApplied] = useState<{ name: string | null; text: string | null; revision: number }>({ name: null, text: null, revision: 0 })
   const drafts = useRef(new Map<string, string>())
+  const menuDrafts = useRef(new Map<string, MenuResizeDraft>())
+  const menuResizeDraft = (name: string) => {
+    let draft = menuDrafts.current.get(name)
+    if (!draft) { draft = new MenuResizeDraft(); menuDrafts.current.set(name, draft) }
+    return draft
+  }
   const savedContents = useRef(new Map<string, string>())
   const selection = useRef(0)
   const appliedRevision = useRef(0)
@@ -71,7 +79,10 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     const previous = editor.current
     if (previous.currentLibraryProfile) {
       const draft = previous.finalizeDraft?.() ?? previous.configText
-      if (discardPrevious) drafts.current.delete(previous.currentLibraryProfile)
+      if (discardPrevious) {
+        drafts.current.delete(previous.currentLibraryProfile)
+        menuDrafts.current.delete(previous.currentLibraryProfile)
+      }
       else if (draft !== savedContents.current.get(previous.currentLibraryProfile)) drafts.current.set(previous.currentLibraryProfile, draft)
       else drafts.current.delete(previous.currentLibraryProfile)
     }
@@ -80,6 +91,7 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     setActiveProfilePath(profile.path)
     // Only unsaved edits are drafts. Caching an unchanged editor here masks a
     // newer file on the next open (for example a restored controller layout).
+    if (!drafts.current.has(profile.name)) menuDrafts.current.delete(profile.name)
     savedContents.current.set(profile.name, profile.content)
     resetConfigHistory(drafts.current.get(profile.name) ?? profile.content)
     setAppliedConfig(profile.content)
@@ -160,9 +172,12 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     const text = serializeConfig(parseConfigText(ensureHeaderLines(options?.textOverride ?? configText)))
     const name = options?.profileNameOverride ?? currentLibraryProfile
     if (!name) { report(t('messages.saveProfileNoTarget'), true); return false }
-    const result = await desktopBridge.saveLibraryProfile(name, text)
+    const resize = menuDrafts.current.get(name)
+    const revision = resize?.revision ?? 0
+    const result = await desktopBridge.saveLibraryProfile(name, text, options?.applyFollows)
     if (!result) { report(t('messages.saveProfileFailed'), true); return false }
     finishSave(name, text, options?.textOverride ?? configText)
+    resize?.saved(revision)
     if (!options?.quiet) report(t('messages.profileSaved', { profileName: result.name }))
     return true
   }
@@ -229,6 +244,8 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     }
     if (!result) { report(t('messages.renameProfileFailed'), true); return }
     const draft = drafts.current.get(name)
+    const resize = menuDrafts.current.get(name)
+    if (resize) { menuDrafts.current.delete(name); menuDrafts.current.set(result.name, resize) }
     if (draft !== undefined) { drafts.current.delete(name); drafts.current.set(result.name, draft) }
     const saved = savedContents.current.get(name)
     if (saved !== undefined) { savedContents.current.delete(name); savedContents.current.set(result.name, saved) }
@@ -246,6 +263,7 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     if (!result.success) { report(result.error || t('messages.deleteProfileFailed'), true); return }
     drafts.current.delete(name)
     savedContents.current.delete(name)
+    menuDrafts.current.delete(name)
     const names = await refreshLibraryProfiles()
     if (name === editor.current.currentLibraryProfile) {
       // Do not preserve the deleted editor as a draft.
@@ -362,7 +380,7 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
   return {
     libraryProfiles, isLibraryLoading, libraryReady, editedLibraryNames, currentLibraryProfile, activeProfilePath,
     appliedProfileName: applied.name, appliedRevision: applied.revision, runtimeConfig: applied.text,
-    refreshLibraryProfiles, applyConfig, saveConfig, handleLoadProfileFromLibrary, followAppliedProfile,
+    refreshLibraryProfiles, applyConfig, saveConfig, menuResizeDraft, handleLoadProfileFromLibrary, followAppliedProfile,
     handleLibraryProfileNameChange: (name: string, value: string) => setEditedLibraryNames(prev => ({ ...prev, [name]: value })),
     handleCreateProfile, handleRenameProfile, handleDeleteLibraryProfile, handleImportProfile, handleImportSteamLayout, handleCopyActiveProfile, handleSaveAsCopy,
   }

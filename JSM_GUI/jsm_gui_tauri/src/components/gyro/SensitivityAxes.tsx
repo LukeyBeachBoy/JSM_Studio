@@ -1,14 +1,14 @@
 import { useId, useState, type ComponentProps } from 'react'
 import { ValueRow } from '../ui/console'
-import { joinVerticalSpeeds, readGyroSpeed, readPair, writePair } from '../../utils/gyroSpeed'
+import { joinVerticalSpeeds, readGyroSpeed, readStartingSensitivity, writePair } from '../../utils/gyroSpeed'
 import { SwitchRow, useGyro } from './GyroContext'
 import styles from './Gyro.module.css'
 
 export function useSensitivityAxes() {
   const gyro = useGyro()
   const speed = readGyroSpeed(gyro.text)
-  const floor = readPair(gyro.text, 'GYRO_STEADYING_FLOOR')
-  const splitFloor = !!floor && floor[0] !== floor[1]
+  const { key, values: floor } = readStartingSensitivity(gyro.text)
+  const splitFloor = floor[0] !== floor[1]
   const [expanded, setExpanded] = useState(speed.separateY)
   const [floorExpanded, setFloorExpanded] = useState(splitFloor)
   return {
@@ -21,7 +21,7 @@ export function useSensitivityAxes() {
       separate: floorExpanded || splitFloor,
       change(next: boolean) {
         setFloorExpanded(next)
-        if (!next && splitFloor) gyro.setText(previous => writePair(previous, 'GYRO_STEADYING_FLOOR', [floor[0], floor[0]]))
+        if (!next && splitFloor) gyro.setText(previous => writePair(previous, key, [floor[0], floor[0]]))
       },
     },
   }
@@ -41,7 +41,7 @@ type Props = {
   separate: boolean
   horizontal: Pick<RowProps, 'value' | 'onChange' | 'label' | 'data' | 'onReset'>
   vertical: Pick<RowProps, 'value' | 'onChange' | 'label' | 'data' | 'onReset'>
-} & Pick<RowProps, 'setting' | 'onX' | 'disabled' | 'max'>
+} & Pick<RowProps, 'setting' | 'onX' | 'disabled' | 'max' | 'format' | 'fineStep'> & Partial<Pick<RowProps, 'step'>>
 
 export function AxisSensitivity({ title, hint, separate, horizontal, vertical, ...rest }: Props) {
   const titleId = useId()

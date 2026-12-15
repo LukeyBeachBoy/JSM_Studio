@@ -6,6 +6,9 @@ export type TelemetryPadState = {
   x: number
   y: number
   touched: boolean
+  hardwareClick?: boolean
+  hardwareClicks?: number
+  lastClickPressure?: number
   pressure?: number
   speed?: number
   /** Rotation already applied by the mapper, in clockwise degrees. */
@@ -17,6 +20,8 @@ export type TelemetryGripState = {
   // set it is decided in the controller, from LEFT_GRIP_RANGE / RIGHT_GRIP_RANGE.
   pressed: boolean
 }
+
+type PadVelocity = { x: number; y: number; peakSpeed?: number; maxDistance?: number }
 
 export type TelemetryDeviceStatus = {
   buttons: number
@@ -39,12 +44,14 @@ export type TelemetryDeviceStatus = {
     sensY: number
     sampleHz?: number
     tiltAngle: number
+    /** GYRO_TRIGGER_SCALE multiplier the mapper applied this poll (1 when off). */
+    triggerScale?: number
   }
   leftPad?: TelemetryPadState
   rightPad?: TelemetryPadState
   /** Physical pad pixels per second, also available during Studio navigation. */
-  leftPadVelocity?: { x: number; y: number }
-  rightPadVelocity?: { x: number; y: number }
+  leftPadVelocity?: PadVelocity
+  rightPadVelocity?: PadVelocity
   /** Unrotated sensor coordinates, before square-edge clamping. */
   leftPadRaw?: { x: number; y: number }
   rightPadRaw?: { x: number; y: number }

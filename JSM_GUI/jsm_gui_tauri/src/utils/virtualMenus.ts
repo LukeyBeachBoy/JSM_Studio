@@ -43,6 +43,8 @@ export function virtualMenuProblem(menus: VirtualMenu[]): string | null {
     if (!Number.isFinite(menu.deadzone) || menu.deadzone < 0 || menu.deadzone >= 1) return 'The centre deadzone must be between 0% and 99%.'
     if ([...menu.actions, ...(menu.centerAction ? [menu.centerAction] : [])].some(action => !action.binding.trim() || /[\r\n\0]/.test(action.binding))) return 'Each action needs a single-line JSM binding.'
     const placement = menu.placement
+    if (placement.iconSize !== undefined && (!Number.isFinite(placement.iconSize) || placement.iconSize < 4 || placement.iconSize > 80))
+      return 'Choose an icon size between 4 and 80 pixels.'
     if (![placement.x, placement.y, placement.size, placement.fontSize, placement.labelFontSize ?? 18, placement.outputFontSize ?? placement.fontSize].every(Number.isFinite) || placement.x < 0 || placement.x > 1 || placement.y < 0 || placement.y > 1 || placement.size < 120 || placement.size > 1600 || placement.fontSize < 8 || placement.fontSize > 40 || (placement.labelFontSize ?? 18) < 8 || (placement.labelFontSize ?? 18) > 40 || (placement.outputFontSize ?? placement.fontSize) < 8 || (placement.outputFontSize ?? placement.fontSize) > 40) return 'Keep the menu position, size and text sizes within their shown ranges.'
     for (const attachment of menu.attachments) {
       if (attachment.navigation !== undefined && (!['JOYSTICK', 'JOYSTICK_CURSOR'].includes(attachment.navigation) || !['LSTICK', 'RSTICK'].includes(attachment.source))) return 'Joystick navigation modes require a left or right stick.'

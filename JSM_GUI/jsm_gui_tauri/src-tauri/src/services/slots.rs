@@ -100,6 +100,47 @@ pub fn refresh_snapshot(app:&AppHandle,id:u8)->Result<(),String> {
     let name=slot.profile_name.as_deref().ok_or("No configuration assigned")?;
     write_snapshot(app,id,&source(name))
 }
+
+/// A library save publishes the saved revision to every slot assigned that
+/// profile. Serialize it with hotkeys and foreground reassignment so a save
+/// cannot overwrite a slot after it has switched to a different profile.
+pub fn save_profile(app: &AppHandle, state: &AppState, name: &str, content: &str, apply_follows: bool) -> Result<String, String> {
+    let _edit = EDIT.lock().map_err(|_| "Slots are busy")?;
+    let saved = runtime::save_library_profile(app, name, content)?;
+    let config = get();
+    let active = refresh_saved_slots(&config, &runtime::runtime_dir(app)?, &saved, content)?;
+    // Save-and-apply already sends its own mapper command after the save.
+    if let Some(id) = active.filter(|_| !apply_follows) {
+        let previous = runtime::read_runtime_mapping_state(app)?;
+        let source = source(&saved);
+        if previous.active_profile_path.eq_ignore_ascii_case(&source) {
+            let target = snapshot(id);
+            config_layers::prepare(app, &target)?;
+            let next = runtime::set_slot_profile(app, &source, &target)?;
+            if next.mapping_enabled && !state.studio_testing.load(Relaxed) && jsm_process::is_running(state)? {
+                crate::commands::apply_slot_mapping_state(app, state, &next)?;
+            }
+            config_layers::applied();
+            let _ = app.emit("runtime-mapping-state", &next);
+            let _ = app.emit("applied-profile-changed", serde_json::json!({"name":saved,"path":source,"content":content}));
+        }
+    }
+    Ok(saved)
+}
+
+fn refresh_saved_slots(config: &Slots, root: &std::path::Path, name: &str, content: &str) -> Result<Option<u8>, String> {
+    let mut active = None;
+    for slot in &config.slots {
+        if slot.profile_name.as_deref().is_some_and(|assigned| assigned.eq_ignore_ascii_case(name)) {
+            runtime::write_file_if_changed(root.join(snapshot(slot.id)), content)
+                .map_err(|error| format!("Could not update slot {}: {error}", slot.id))?;
+            if config.enabled && slot.id == config.active_slot {
+                active = Some(slot.id);
+            }
+        }
+    }
+    Ok(active)
+}
 pub fn rename_profile(app:&AppHandle,old:&str,new:&str)->Result<(),String> {
     let _edit=EDIT.lock().map_err(|_|"Slots are busy")?;
     let mut config=get();let mut changed=false;
@@ -357,6 +398,30 @@ mod tests {
         assert!(!serde_json::from_str::<Slots>(&serde_json::to_string(&off).unwrap()).unwrap().show_notifications);
     }
     fn config()->Slots {let mut c=Slots::default();c.enabled=true;c.slots[0].profile_name=Some("Game".into());c.slots[0].buttons=vec!["MOUSE_BACK".into(),"UP".into()];c.slots[0].controller_model=Some("type-25".into());c}
+    #[test]
+    fn saving_a_library_profile_updates_assigned_slots_and_only_selects_a_matching_live_slot() {
+        let root = std::env::temp_dir().join(format!("jsm-slot-save-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let mut slots = config();
+        slots.slots[1].profile_name = Some("Desktop".into());
+        slots.slots[2].profile_name = Some("GAME".into());
+        runtime::write_file_atomically(root.join(snapshot(1)), "GYRO_ON = NONE").unwrap();
+        runtime::write_file_atomically(root.join(snapshot(2)), "desktop draft").unwrap();
+        let saved = "GYRO_ON = NONE\n# @controller type-24 TOUCH = GYRO_ON";
+        assert_eq!(refresh_saved_slots(&slots, &root, "Game", saved).unwrap(), Some(1));
+        for id in [1, 3] {
+            assert_eq!(std::fs::read_to_string(root.join(snapshot(id))).unwrap(), saved);
+        }
+        slots.active_slot = 2;
+        assert_eq!(refresh_saved_slots(&slots, &root, "Game", "updated").unwrap(), None);
+        slots.enabled = false;
+        slots.active_slot = 1;
+        assert_eq!(refresh_saved_slots(&slots, &root, "Game", "latest").unwrap(), None);
+        assert_eq!(std::fs::read_to_string(root.join(snapshot(1))).unwrap(), "latest");
+        assert_eq!(std::fs::read_to_string(root.join(snapshot(2))).unwrap(), "desktop draft");
+        assert!(!root.join(snapshot(4)).exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     fn device(up:bool,handle:i64)->Value {serde_json::json!({"handle":handle,"type":25,"status":{"buttons":if up {1u64<<32} else {0}}})}
     #[test]
     fn any_press_order_root_alone_is_inert_and_full_hotkey_fires_once() {

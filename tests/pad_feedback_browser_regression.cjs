@@ -47,7 +47,7 @@ const PROFILE = ['RESET_MAPPINGS', 'LEFT_TOUCHPAD_MODE = MOUSE', 'RIGHT_TOUCHPAD
       return sub;
     };
     const close = async sub => { await sub.locator('[data-modal-close]').evaluate(button => button.click()); await sub.waitFor({ state: 'detached' }); };
-    const own = (sub, name) => row(sub, new RegExp(`^${name} has its own feel`));
+    const own = (sub, name) => row(sub, new RegExp(`^${name} has its own haptics`));
     const segment = (sub, column, label) => sub.locator(`[data-feel="${column}"] [role="radiogroup"][aria-label="${label}"]`);
     const chosen = async (sub, column, label) => (await segment(sub, column, label).locator('[data-current="true"]').innerText()).trim();
     const { adjustField: step } = require('./adjust_field_helper.cjs');
@@ -59,7 +59,7 @@ const PROFILE = ['RESET_MAPPINGS', 'LEFT_TOUCHPAD_MODE = MOUSE', 'RIGHT_TOUCHPAD
     await flip(own(sheet, 'Left pad'));
     assert.equal(await chosen(sheet, 'touch', 'Strength'), 'Light', 'its own feel starts from the shared 25%');
     await step(segment(sheet, 'touch', 'Strength'), 'ArrowRight');
-    await step(sheet.locator('[data-feel="touch"] [role="slider"]').filter({ hasText: 'Tick every' }), 'ArrowRight', 2);
+    await step(sheet.locator('[data-feel="touch"] [role="slider"]').filter({ hasText: 'Haptic interval' }), 'ArrowRight', 2);
     await close(sheet);
     sheet = await open('right');
     await flip(own(sheet, 'Right pad'));
@@ -85,15 +85,15 @@ const PROFILE = ['RESET_MAPPINGS', 'LEFT_TOUCHPAD_MODE = MOUSE', 'RIGHT_TOUCHPAD
     // Each shift is a row in the "while holding" list that opens its own editor page.
     await page.locator('[data-subpage] [data-modeshift-list] [data-modeshift="MISC5"]').click();
     const shift = page.locator('[data-modeshift-editor="MISC5"]');
-    await row(shift, /^Feedback/).click();
-    const shiftSheet = page.getByRole('dialog', { name: /^Left (pad|trackpad) · Feedback$/ });
-    await shiftSheet.waitFor();
-    assert.equal(await isOn(row(shiftSheet, /^Separate feedback/)), false);
-    await flip(row(shiftSheet, /^Separate feedback/));
-    await row(shiftSheet, /^Strength/).focus(); await page.keyboard.press('Enter'); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Enter');
-    await page.keyboard.press('Escape'); await shiftSheet.waitFor({ state: 'detached' });
+    await shift.locator('[data-trackpad-fine-tune]').click();
+    const shiftSheet = page.locator('[data-subpage]').last();
+    await shiftSheet.locator('[data-group="feel"]').click();
+    assert.equal(await isOn(own(shiftSheet, 'Left pad')), false);
+    await flip(own(shiftSheet, 'Left pad'));
+    await segment(shiftSheet, 'touch', 'Strength').getByText('Strong', { exact: true }).click();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Control+s');
-    await page.waitForFunction(() => /MISC5,LEFT_TOUCHPAD_HAPTIC_INTENSITY = 45/.test(window.__lastSaved));
+    await page.waitForFunction(() => /MISC5,LEFT_TOUCHPAD_HAPTIC_INTENSITY = 85/.test(window.__lastSaved));
     saved = await page.evaluate(() => window.__lastSaved);
     assert.match(saved, /^(?:# @controller type-\d+ )?LEFT_TOUCHPAD_HAPTIC_INTENSITY = 50$/m);
     await page.reload();

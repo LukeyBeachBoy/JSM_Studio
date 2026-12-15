@@ -5,6 +5,7 @@ pub mod ai_chatgpt;
 pub mod bases;
 pub mod credentials;
 pub mod steam_library;
+pub mod game_artwork;
 pub mod app_icon;
 pub mod area_picker;
 pub mod appearance;
@@ -38,3 +39,4 @@ pub mod updates;
 pub mod console_history;
 
 pub mod slot_toast;
+pub mod layer_toast;

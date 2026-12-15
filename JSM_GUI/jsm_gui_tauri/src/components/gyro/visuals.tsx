@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { accelCurveSettleSpeed, accelSensitivityAt, curveSampleSpeeds, type AccelCurveParams } from '../../utils/accelCurve'
 import { niceCeil } from '../../utils/niceNumbers'
+import { aimingSensitivityAt } from '../../utils/gyroTriggerScale'
 import { replaySmoothing, type SteadyingSettings } from '../../utils/gyroSteadiness'
 import { STEAM_BACK_ART, STEAM_FRONT_ART } from '../controllerArt'
 import type { TelemetrySample } from '../../hooks/useTelemetry'
@@ -105,12 +106,18 @@ function Axes({ f, xLabel, yLabel, xTicks }: { f: Frame; xLabel: string; yLabel:
 const pathOf = (points: [number, number][]) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('')
 
 /** Speed: aim speed against turning speed, the current curve and the ones to compare. */
-export function SpeedResponse({ params, secondary, compare = [], live, caption }: {
+/** The curve while a trigger is held (GYRO_TRIGGER_*): Steady lowers its top, the speed scales it. */
+export type AimingCurve = { response: { speed: number; steady: number }; label: string; live: boolean }
+
+export function SpeedResponse({ params, secondary, compare = [], live, caption, aiming }: {
   params: AccelCurveParams; secondary?: AccelCurveParams; compare?: { label: string; params: AccelCurveParams }[]; live: number | null; caption?: string
+  aiming?: AimingCurve
 }) {
   const all = [params, ...(secondary ? [secondary] : []), ...compare.map(item => item.params)]
   const xMax = niceCeil(Math.max(120, ...all.map(p => accelCurveSettleSpeed(p) * 1.1), (params.steadying?.recovery ?? 0) * 1.1, (params.steadying?.cutoff ?? 0) * 1.1))
-  const yMax = Math.max(0.5, ...all.map(p => Math.max(p.minSens, p.maxSens))) * 1.25
+  const aimAt = (speed: number) => aiming ? aimingSensitivityAt(speed, params, aiming.response) : 0
+  const yMax = Math.max(0.5, ...all.map(p => Math.max(p.minSens, p.maxSens)), aiming ? aimAt(xMax) : 0, aiming ? aimAt(0) : 0) * 1.25
+  const aimingLine = aiming ? pathOf(curveSampleSpeeds(xMax, 60, params.steadying).map(s => [px(FRAME, s, xMax), py(FRAME, aimAt(s), yMax)])) : ''
   const line = (p: AccelCurveParams) => pathOf(curveSampleSpeeds(xMax, 60, p.steadying).map(s =>
     [px(FRAME, s, xMax), py(FRAME, accelSensitivityAt(s, p), yMax)]))
   const liveSpeed = live === null ? null : Math.min(xMax, live)
@@ -125,6 +132,11 @@ export function SpeedResponse({ params, secondary, compare = [], live, caption }
     {secondary && <path className={styles.verticalResponse} data-response-axis="vertical" d={line(secondary)}><title>Vertical sensitivity</title></path>}
     <path className={styles.curve} data-response-axis="horizontal" d={line(params)}><title>Horizontal sensitivity</title></path>
     <text className={styles.curveLabel} x={FRAME.left + 8} y={py(FRAME, accelSensitivityAt(0, params), yMax) - 8}>{caption}</text>
+    {aiming && <g data-aiming-curve={aiming.label}>
+      <path className={styles.aimingCurve} d={aimingLine}><title>While aiming ({aiming.label})</title></path>
+      <text className={styles.aimingLabel} x={FRAME.w - FRAME.right - 4} y={py(FRAME, aimAt(xMax), yMax) + 16} textAnchor="end">{aiming.label}</text>
+      {aiming.live && liveSpeed !== null && <circle className={styles.liveDot} cx={px(FRAME, liveSpeed, xMax)} cy={py(FRAME, aimAt(live!), yMax)} r={4} />}
+    </g>}
     {liveSpeed !== null && <circle className={styles.liveDot} data-live-speed={live} cx={px(FRAME, liveSpeed, xMax)} cy={py(FRAME, accelSensitivityAt(live!, params), yMax)} r={5}><title>{fmt(live!)} °/s · {fmt(accelSensitivityAt(live!, params), 2)} RWS{live! > xMax ? ' · beyond chart range' : ''}</title></circle>}
   </svg>
 }

@@ -60,12 +60,25 @@ fn publish_layer_stack(app: &AppHandle, profile: &str, layers: &[config_layers::
     let names: Vec<Value> = ids.iter().filter_map(|id| layers.iter().find(|layer| &layer.id == id))
         .map(|layer| serde_json::json!({ "id": layer.id, "name": layer.name })).collect();
     let stack = serde_json::json!({ "profile": profile, "layers": names });
-    let changed = LAYER_STACK.lock().map(|mut current| {
-        let changed = current.as_ref() != Some(&stack);
+    let previous = LAYER_STACK.lock().map(|mut current| {
+        let previous = current.clone();
         *current = Some(stack.clone());
-        changed
-    }).unwrap_or(false);
-    if changed { let _ = app.emit("layer-stack", stack); }
+        previous
+    }).unwrap_or(None);
+    if previous.as_ref() == Some(&stack) { return; }
+    let _ = app.emit("layer-stack", stack);
+    // A layer came on or went off within the same configuration: the toast.
+    // Not on start-up (nothing before) or a configuration change (another
+    // profile's layers are not a switch you made).
+    let Some(previous) = previous else { return };
+    if previous["profile"].as_str() != Some(profile) { return; }
+    let before: Vec<&str> = previous["layers"].as_array().map(|list| list.iter().filter_map(|layer| layer["id"].as_str()).collect()).unwrap_or_default();
+    let find = |id: &str| layers.iter().find(|layer| layer.id == id);
+    if let Some(layer) = ids.iter().rev().find(|id| !before.contains(&id.as_str())).and_then(|id| find(id)) {
+        crate::services::layer_toast::notify(app, layer, true);
+    } else if let Some(layer) = before.iter().rev().find(|id| !ids.iter().any(|now| now == *id)).and_then(|id| find(id)) {
+        crate::services::layer_toast::notify(app, layer, false);
+    }
 }
 
 #[derive(Default)]
@@ -462,7 +475,7 @@ mod azeron_tests {
         let layer = PreparedLayer { id: "cyborg-driving".into(), name: "Driving".into(),
             holds: vec![], applies: vec![], removes: vec![], toggles: vec!["JOY22".into()],
             profile_path: "driving.txt".into(), base: String::new(),
-            overrides: [("LEFT_STICK_MODE".into(), "LEFT_STICK".into()), ("LUP".into(), "NONE".into())].into(), suppress_holds: false };
+            overrides: [("LEFT_STICK_MODE".into(), "LEFT_STICK".into()), ("LUP".into(), "NONE".into())].into(), suppress_holds: false, ..Default::default() };
         let layers = vec![layer];
         let mut state = LayerActivation::default();
         let idle = json!({"handle":25,"type":25,"status":{"buttons":0}});

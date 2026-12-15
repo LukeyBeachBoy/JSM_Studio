@@ -139,7 +139,6 @@ export function KeyComboPicker(props: KeyPickerProps & { onBack: () => void }) {
       hints={[{ button: 'Y', label: right ? t('pickers.leftHand', 'Left-hand keys') : t('pickers.rightHand', 'Right-hand keys') }]}
       onPad={button => {
         if (button === 'Y') { setRight(value => !value); return true }
-        if (button === 'MENU') { done(); return true }
         if (button === 'X') { onBack(); return true }
         return false
       }}>

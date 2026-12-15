@@ -35,7 +35,7 @@ const profiles: Record<string, string> = {
   ].join('\n') + '\n',
   // Like the real template, it still sets its own polling (Timing's "Still set in a file", 2f).
   'FPS Template': 'RESET_MAPPINGS\nS = SPACE\nUP = 1\nDOWN = 2\nTICK_TIME = 1\n',
-  Cyberpunk: 'RESET_MAPPINGS\nS = SPACE\nZL = RMOUSE\n',
+  Cyberpunk: 'RESET_MAPPINGS\nS = SPACE\nZL = RMOUSE\nRSR = LMOUSE\n!MISC6,RSR = NONE\n# @layer {"id":"cyberpunk-driving","name":"Driving","overrides":{"L":"NONE","LSL":"X_LB"}}\n# @layer-action !MISC6,RSR = apply cyberpunk-driving in default\n# @layer-action !MISC6,RSR = remove cyberpunk-driving in cyberpunk-driving\n',
   Gamepad: 'RESET_MAPPINGS\n',
 }
 

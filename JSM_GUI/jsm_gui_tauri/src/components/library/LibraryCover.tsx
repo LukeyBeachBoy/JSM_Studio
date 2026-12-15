@@ -1,4 +1,5 @@
 import { forwardRef, type ReactNode, type MouseEvent } from 'react'
+import { artworkPosition, useCustomArtwork } from './customArtwork'
 import { useGameArt, monogram, nameHue } from './gameArt'
 import { AppIconImage } from '../AppIconImage'
 import { Icon } from '../icons/Icon'
@@ -12,6 +13,7 @@ import { utilityArtwork } from './utilityArtwork'
 // gradient (STYLE-FLAT.md).
 
 type Props = {
+  artworkKey: string
   name: string
   sub?: ReactNode
   live?: 'live' | 'older' | null
@@ -30,9 +32,10 @@ type Props = {
 }
 
 export const LibraryCover = forwardRef<HTMLButtonElement, Props>(function LibraryCover(
-  { name, sub, live, steamAppId, exePath, desktop, compact, current, hints, caption, onClick, onFocus, onDoubleClick, data }, ref) {
+  { artworkKey, name, sub, live, steamAppId, exePath, desktop, compact, current, hints, caption, onClick, onFocus, onDoubleClick, data }, ref) {
   const art = useGameArt({ steamAppId, exePath }, compact ? ['header', 'capsule'] : ['capsule', 'header'])
-  const url = art.url ?? utilityArtwork(name)
+  const custom = useCustomArtwork(artworkKey)
+  const url = custom?.image ?? art.url ?? utilityArtwork(name)
   const hue = nameHue(name)
   return (
     <button ref={ref} type="button" className={styles.cover} data-art={url ? 'true' : undefined} aria-current={current ? 'true' : undefined}
@@ -40,7 +43,7 @@ export const LibraryCover = forwardRef<HTMLButtonElement, Props>(function Librar
       data-hints={hints} data-caption={caption} onClick={onClick} onFocus={onFocus} onDoubleClick={onDoubleClick} {...data}
       style={url ? undefined : { background: desktop ? undefined : `hsl(${hue} 28% 20%)` }}>
       {url
-        ? <img className={styles.coverArt} src={url} alt="" draggable={false} />
+        ? <img className={styles.coverArt} style={{ objectPosition: custom ? artworkPosition(custom) : undefined }} src={url} alt="" draggable={false} />
         : (
           <span className={styles.generated} aria-hidden="true">
             {desktop

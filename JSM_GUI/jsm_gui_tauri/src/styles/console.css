@@ -82,7 +82,7 @@
   cursor: pointer;
   transition: background var(--dur-1) var(--ease-standard);
 }
-.state-button[data-tone='accent'] { background: var(--accent); color: var(--text-on-accent); }
+.state-button[data-tone='accent'] { --glyph-ink: var(--accent); background: var(--accent); color: var(--text-on-accent); }
 .state-button[data-tone='accent']:hover { background: var(--accent-strong); }
 .state-button[data-tone='control'] { background: var(--surface-control); color: var(--text-1); }
 .state-button[data-tone='control']:hover:not([aria-disabled='true']) { background: var(--surface-control-hover); }
@@ -94,7 +94,17 @@
 /* Console v2 (V3): the status chip's dot says the state at a glance. */
 .state-button { gap: var(--sp-2); }
 .state-button__dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.state-button__sep { opacity: .6; }
+.configuration-actions { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; font-size: var(--fs-hint); }
+.configuration-actions .menu-chip { font: inherit; font-weight: var(--fw-semibold); }
+.configuration-actions .state-button { padding-inline: var(--sp-3); }
+.state-button__action { order: 1; display: grid; text-align: left; line-height: 1.15; }
+.state-button__action > span { font-size: var(--fs-hint); font-weight: normal; }
+.configuration-actions .state-button .hint-key { background: transparent; border: 1px solid currentColor; color: inherit; }
+@media (max-width: 1100px) {
+  .titlebar[data-frameless] .configuration-actions .menu-chip span { max-width: 4.5em; line-height: 1.15; white-space: normal; }
+  .configuration-actions .menu-chip { display: flex; padding-inline: var(--sp-2); gap: var(--sp-1); }
+  .configuration-actions .state-button { font-size: var(--fs-hint); padding-inline: var(--sp-2); }
+}
 .state-button .state-button__glyph, .state-button .hint-key { flex: none; color: currentColor; }
 .state-button[data-tone='accent'] .state-button__dot { background: var(--warn, #f0a05a); }
 .state-button[data-tone='testing'] .state-button__dot { background: var(--telemetry); }
@@ -217,8 +227,15 @@ body[data-input-source='controller'] .summary-row:focus { background: var(--surf
 }
 /* A sheet opened from a full-screen sub-page (z 45) sits over it, and covers
    it whole: the sub-page has no title bar above it (LIBRARY: the wizard's
-   Every binding, Steam import's Show all, the assistant's Working on). */
-body:has([data-subpage]) > .sheet-layer { z-index: 46; inset: 0; }
+   Every binding, Steam import's Show all, the assistant's Working on).
+   Only when the sheet came after a sub-page and nothing was opened from it
+   since: Chords, Fine-tune or a picker opened from the sheet (also portalled
+   to body, after it) must cover the sheet, not slide under it. */
+body > [data-subpage] ~ .sheet-layer:not(:has(~ [data-subpage])) { z-index: 46; inset: 0; }
+/* A sheet drawn in place (Layout's and Buttons' rows, z-dialog there) is under
+   every full-screen sub-page: a sub-page is only open over it because the
+   sheet opened it (Chords, Fine-tune, Switch layer). */
+body:has(> [data-subpage]) .sheet-layer:not(body > .sheet-layer) { z-index: var(--z-drawer); }
 .sheet {
   position: absolute;
   top: 0;
@@ -306,7 +323,8 @@ body:has([data-subpage] ~ .dialog-layer) [data-subpage] .hint-capsule { visibili
 
 /* ============ Configuration menu (1e): centred, 520, 52px rows ============ */
 .modal-overlay.config-menu-overlay {
-  inset: var(--titlebar-h) 0 var(--hintbar-h) 0;
+  inset: 0;
+  z-index: var(--z-popover);
   margin: 0;
 }
 .config-menu {

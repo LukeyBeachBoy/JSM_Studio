@@ -165,15 +165,17 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  await press('-');
  await page.locator('.config-menu').waitFor({state:'detached'});
  await page.locator('.app-shell[data-page-group="home"]').waitFor();
- // A Studio page has no configuration menu, and B there is Home.
+ // Menu also opens over Studio settings. B returns to Settings and then Home.
  // Home's Settings tile opens the hub; Press timing is on its rail.
  await page.getByRole('button',{name:/^Settings/}).click();
  await page.locator('.section-item').filter({hasText:/^Press timing$/}).click();
  await page.waitForFunction(() => (document.querySelector('.page-header__title') ?? document.querySelector('.page-tab[aria-current="page"]'))?.textContent === 'Press timing');
  assert.equal(await group(), 'studio');
  await press('+');
- await page.waitForTimeout(150);
- assert.equal(await page.locator('.config-menu').count(), 0, 'Menu does nothing on a Studio page');
+ await page.locator('.config-menu').waitFor();
+ await press('E');
+ await page.locator('.config-menu').waitFor({state:'detached'});
+ assert.equal(await group(), 'studio');
  await press('E');
  await page.locator('.app-shell[data-page-group="home"]').waitFor();
  await press('E');
@@ -217,6 +219,6 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
  assert.equal(await page.evaluate(() => document.body.dataset.inputSource), 'keyboard', 'a real key switches the ring back to keyboard');
 
  assert.deepEqual(errors,[]);
- console.log('PASS: LB/RB paging, pad focus with controller ring, A opens and B closes, RT sections, View Home and B back, Up to the title bar, Menu opens the Configuration menu (not on Studio), Test mode suspends navigation until View + Menu or Esc');
+ console.log('PASS: LB/RB paging, pad focus with controller ring, A opens and B closes, RT sections, View Home and B back, Up to the title bar, Menu opens the Configuration menu (including Studio), Test mode suspends navigation until View + Menu or Esc');
  } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

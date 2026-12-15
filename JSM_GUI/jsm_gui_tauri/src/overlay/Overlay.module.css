@@ -202,13 +202,14 @@
   --pad-inset: 0px;
 }
 
-/* Sized from the same variable as the text, so one font control scales the
-   whole region together. currentColor so a selected segment inverts with it. */
+/* Older menus derive icon size from the original font setting. Make room for names in short cells. */
 .icon {
-  width: calc(var(--overlay-font, 14px) * 1.9);
-  height: calc(var(--overlay-font, 14px) * 1.9);
+  width: var(--overlay-icon-size, calc(var(--overlay-font, 14px) * 1.9));
+  height: var(--overlay-icon-size, calc(var(--overlay-font, 14px) * 1.9));
+  max-width: 100%;
+  min-height: 0;
   fill: currentColor;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
 }
 
 /* A grid item defaults to `min-height: auto`, which means its CONTENT can still
@@ -298,7 +299,7 @@
   text-shadow: none;
 }
 
-.label { font-weight: 650; letter-spacing: -.005em; }
+.label { flex-shrink: 0; line-height: 1.15; font-weight: 650; letter-spacing: -.005em; }
 
 /* The key as a keycap: a small dark pill under the label. */
 .binding {
@@ -359,7 +360,7 @@
   font-size: calc(var(--overlay-label-font, var(--overlay-font, 14px)) * .8);
 }
 .center .label, .center .binding { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.center .icon { width: 1.5em; height: 1.5em; }
+.center .icon { width: var(--overlay-icon-size, 1.5em); height: var(--overlay-icon-size, 1.5em); }
 
 /* The app's light theme: the editor's previews wear the app's own tokens
    rather than the overlay's dark ink. The in-game overlay window sets no
