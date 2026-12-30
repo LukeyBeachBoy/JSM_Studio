@@ -13,6 +13,13 @@
   padding: calc(40px + var(--sp-5)) var(--sp-9) var(--sp-6);
 }
 
+@media (max-height: 740px) {
+  .page[data-picker='icon'] { padding-top: var(--sp-4); gap: var(--sp-3); }
+  .page[data-picker='icon'] .title { font-size: var(--fs-page); }
+  .page[data-picker='icon'] .groupNote { display: none; }
+  .page[data-picker='icon'] .aside { padding: var(--sp-3); gap: var(--sp-2); }
+}
+
 /* ---- Header: glyph · eyebrow / title · the extra way in */
 .header { flex: none; display: flex; align-items: center; gap: var(--sp-5); }
 .lead { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 48px; height: 52px; color: var(--text-1); }

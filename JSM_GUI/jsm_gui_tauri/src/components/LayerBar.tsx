@@ -1,3 +1,4 @@
+import type { MenuButtonUse } from './menus/menuText'
 import { useLayerPresentation } from './useLayerPresentation'
 import { createContext, useContext } from 'react'
 import { inputUses, type ConfigLayer, type LayerAction } from '../utils/layers'
@@ -16,6 +17,7 @@ import './Layers.css'
 export function LayerIcon({ size = 16 }: { size?: number }) { return <Icon name="layer" size={size} /> }
 
 export const LayerUsageContext = createContext<{
+  menuUses: ReadonlyMap<string, MenuButtonUse[]>
   text: string; layers: ConfigLayer[]; actions: LayerAction[]; selected?: ConfigLayer
   onChangeLayers?: (layers: ConfigLayer[]) => void
   /** Replaces every mode action on one input. */
@@ -23,11 +25,11 @@ export const LayerUsageContext = createContext<{
   onSelect?: (id: string) => void; onNavigate?: (command: string) => void; disabled?: boolean
   /** The pad in front of you, so inputs read L4 / LB rather than LSL / L. */
   family?: ControllerVisualFamily
-}>({ text: '', layers: [], actions: [] })
+}>({ menuUses: new Map(), text: '', layers: [], actions: [] })
 
 export function useInputUses(command?: string) {
-  const { text, layers, family = 'generic' } = useContext(LayerUsageContext)
-  return command ? inputUses(text, command, layers, input => inputDisplayName(input, family)) : []
+  const { text, layers, menuUses, family = 'generic' } = useContext(LayerUsageContext)
+  return command ? inputUses(text, command, layers, input => inputDisplayName(input, family)).concat(menuUses.get(command)?.map(use => use.detail) ?? []) : []
 }
 
 /** "Changed" or "Default" beside a value while a mode is being edited. */

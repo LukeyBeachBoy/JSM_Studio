@@ -54,7 +54,7 @@ type Props = {
 
 export function BindingSheetBody({ api, initial, embedded }: Props) {
   const { t } = useTranslation()
-  const { layers, text = '', onNavigate } = useContext(LayerUsageContext)
+  const { layers, menuUses, text = '', onNavigate } = useContext(LayerUsageContext)
   // What holding (or letting go of) this input changes elsewhere: the binding
   // lives on the other input ("!MISC6,RSR = NONE" is R4's), so each row opens it.
   const changes = useMemo(() => {
@@ -201,6 +201,9 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
   return (
     <div ref={root} className={styles.sheet} data-capture-ignore="true" data-binding-sheet={api.command} data-embedded={embedded ? "true" : undefined}>
       {api.menuItem?.identity}
+      {!api.shifted && !api.menuItem && menuUses.get(api.button.command)?.map((use, i) => (
+        <div key={i} className={styles.rowContext}>{use.detail} · {t('keymap.menuControls', 'Menus')} › {use.name} › {t('keymap.menuOpenedBy', 'Opened by')}</div>
+      ))}
       {([false, true] as const).map(released => {
         const group = changes.filter(change => Boolean(change.released) === released)
         if (!group.length) return null

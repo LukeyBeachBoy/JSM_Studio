@@ -258,7 +258,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     const settled = window.setTimeout(() => setArrived(false), 1400)
     return () => { window.clearTimeout(done); window.clearTimeout(settled) }
   }, [present])
-  const { layers, selected, actions: allActions } = useContext(LayerUsageContext)
+  const { layers, selected, menuUses, actions: allActions } = useContext(LayerUsageContext)
   // Only the switches that work in the layer being edited (every layer, or this one).
   const actions = useMemo(() => allActions.filter(action => actionWorksIn(action, selected?.id)), [allActions, selected?.id])
   const origins = useContext(SettingOrigins)
@@ -319,7 +319,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
 
   const bindings = useMemo(() => {
     const names = parseBindingLabels(text)
-    const commands = new Set(configuredInputs(text))
+    const commands = new Set([...configuredInputs(text), ...menuUses.keys()])
     // Include numbered pad regions and stick-menu segments, even when offline.
     for (const match of text.matchAll(/(?:^\s*|[, +])([LR]?T\d+|[LR]M\d+)\s*=/gm)) commands.add(match[1])
     const result: Record<string, OverviewEntry> = {}
@@ -388,9 +388,11 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
       // an input to NONE binds nothing, so it does not make the input used.
       const onlyShifted = Object.keys(shiftedBy[command] ?? {})
       if (!lines.length && onlyShifted.length) lines.push({ text: t('overview.whileHeld', 'While {{name}} is held', { name: onlyShifted.map(name).join(' / ') }), kind: 'relation' })
+      const attached = menuUses.get(command)
+      attached?.forEach(use => lines.push({ text: use.detail, kind: 'relation' }))
       const used = !!lines.length || !!names[command]
       if (used || controllerSupportsInput(device, command)) result[command] = {
-        name: names[command], lines, used, hasUses: relationships.length > 0,
+        name: names[command], lines, used, hasUses: relationships.length > 0 || !!attached,
         shiftCount: shiftNames.length,
         shiftNames,
         shiftWhen,
@@ -400,7 +402,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
       }
     }
     return result
-  }, [text, device, layers, family, t, menuNames])
+  }, [text, device, layers, family, t, menuNames, menuUses])
   const labels = useMemo<Record<string, string>>(() => ({
     ...Object.fromEntries(Object.entries(bindings).map(([command, entry]) => [command, [entry.name, ...entry.lines.map(line => line.text)].filter(Boolean).join(' · ') || 'Not set'])),
     LEFT_PAD: (getKeymapValue(text, 'LEFT_TOUCHPAD_MODE') || getKeymapValue(text, 'TOUCHPAD_MODE') || 'Left pad').replace(/_/g, ' '),
@@ -554,6 +556,16 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
       said = { title: 'Hold to swap', output: 'reserved', unset: false }
     } else {
       said = { title: 'Not set', output: '', unset: true }
+    }
+    const attached = menuUses.get(command)
+    if (attached) {
+      const first = attached[0]
+      const more = attached.length > 1 ? ' +' + (attached.length - 1) : ''
+      if (said.unset || (!entry.name && entry.lines.length === attached.length)) {
+        said = { title: first.label + more, output: first.source, unset: false }
+      } else {
+        said = { ...said, output: [first.label + more, said.output].filter(Boolean).join(' · ') }
+      }
     }
     if (shifted) said = { ...said, title: shifted.name ?? describeLine(shifted.value, t, menuNames), output: `${describeLine(shifted.value, t, menuNames)} · was ${said.title}`, shifted: true, unset: false }
     else if (holding) said = { ...said, output: t('overview.held', 'Held'), holding: true }
@@ -1049,7 +1061,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
             value={!clipboard.presets.length ? 'Nothing copied yet' : `${clipboard.presets.map(commandTokenPreview).join(' · ')}${clipboard.from ? ` · from ${longName(clipboard.from)}` : ''}`}
             reason={!singleInput ? 'Paste works on one input: open its tab and pick one' : !clipboard.presets.length ? 'Nothing copied yet' : clipboard.from === singleInput ? 'This is where it was copied from' : undefined}
             onActivate={() => { if (!singleInput) return; setQuickOpen(false); requestPaste(singleInput); onSelectCommand?.(singleInput) }} />
-          <QuickRow icon={QM_ICON.uses} label="Every use" hint="Where else it turns up: layers, chords, mode shifts, pressed together"
+          <QuickRow icon={QM_ICON.uses} label="Every use" hint={singleInput && menuUses.has(singleInput) ? menuUses.get(singleInput)?.[0].detail : 'Where else it turns up: layers, chords, mode shifts, pressed together'}
             reason={!singleInput || !bindings[singleInput]?.hasUses ? 'Nothing else depends on it' : undefined}
             onActivate={() => { if (!singleInput) return; setQuickOpen(false); window.dispatchEvent(new CustomEvent('jsm:input-uses', { detail: singleInput })) }} />
         </>}

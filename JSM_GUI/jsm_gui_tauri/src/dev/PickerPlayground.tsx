@@ -54,7 +54,7 @@ export default function PickerPlayground() {
     ...(request.source ? { source: request.source } : {}),
   } : null
   return (
-    <LayerUsageContext.Provider value={{ text, layers, actions, onSetActions: (input, next) => { record({ setActions: { input, next } }); setText(previous => setLayerActions(previous, input, next)) } }}>
+    <LayerUsageContext.Provider value={{ text, layers, actions, menuUses: new Map(), onSetActions: (input, next) => { record({ setActions: { input, next } }); setText(previous => setLayerActions(previous, input, next)) } }}>
       {request && command && request.kind === 'nested' && (
         <ActionPicker inputLabel="Cycle · Step 1" command={command} virtualControllerType="NONE" specialOptions={[]} allowedOutputKinds={['keyboard', 'mouse', 'wheel', 'virtualController']}
           onSelect={(patch: BindingCommandPatch) => record({ patch })} onClose={() => setRequest(null)} />

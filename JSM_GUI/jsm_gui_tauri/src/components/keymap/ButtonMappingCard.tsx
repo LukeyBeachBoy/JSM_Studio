@@ -80,7 +80,7 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
   const [menuOpen, setMenuOpen] = useState(false)
   const [details, setDetails] = useState(false)
   const [showOtherLayers, setShowOtherLayers] = useState(false)
-  const { text, layers, selected: mode } = useContext(LayerUsageContext)
+  const { text, layers, menuUses, selected: mode } = useContext(LayerUsageContext)
   const command = api.command
   const origin = useSettingOriginInfo(command)
   const variant = useInputVariant(api.shifted ? undefined : api.button.command)
@@ -113,6 +113,8 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
   if (embedded) return <div data-input-command={command}><BindingSheetBody api={api} embedded /></div>
 
   const inputKey = api.button.command.toUpperCase()
+  const attached = api.shifted || api.menuItem ? undefined : menuUses.get(inputKey)
+  const menuSummary = attached?.map(use => use.detail).join(' · ')
   const entries = summary
   const unbound = entries.length === 0
   const primary = entries.find(entry => entry.kind === 'regular') ?? entries[0]
@@ -138,7 +140,7 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
   // set, the other set activations, While holding, and each mode's change.
   const preview = (() => {
     const items: { key: string; text: React.ReactNode; value?: string; hue?: string }[] = []
-    items.push({ key: 'primary', text: primary?.trigger ?? 'Press', value: primary ? keyboardNumber(primary.output) : undefined })
+    if (!attached || primary) items.push({ key: 'primary', text: primary?.trigger ?? 'Press', value: primary ? keyboardNumber(primary.output) : undefined })
     for (const kind of ['hold', 'double'] as const) {
       const set = entries.filter(entry => entry.kind === kind)
       if (set.length && primary?.kind !== kind) items.push({ key: kind, text: activationLabel(kind, t), value: set.map(entry => entry.output).join(' + ') })
@@ -185,7 +187,8 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
   }
   const xLabel = api.xAction?.label ?? 'Hold & double-tap'
   const hints = `A:Change;X:${xLabel};Y:Copy · clear · name;B:Back`
-  const caption = `${name}${rowSubtitle ? ` · ${rowSubtitle}` : ''} · ${unbound ? 'not set' : entries.map(entry => `${entry.trigger && entry.kind !== 'regular' ? `${entry.trigger} ` : ''}${entry.output}`).join(', ')}`
+  const outputs = entries.map(entry => entry.trigger && entry.kind !== 'regular' ? entry.trigger + ' ' + entry.output : entry.output).join(', ')
+  const caption = [name, rowSubtitle, menuSummary, outputs || (!attached && (api.emptyLabel ?? 'not set'))].filter(Boolean).join(' · ')
   const description = <span className="binding-summary-input"><OriginMarker setting={command} detail={origin?.kind === 'override' && origin.baseValue ? `base: ${describeBinding(origin.baseValue, t)}` : undefined} addressable withReset /></span>
 
   return (
@@ -222,9 +225,11 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
         <span className={styles.rowGlyph} aria-hidden="true">{api.menuItem?.icon ?? api.glyph}</span>
         <span className={styles.rowName}><span className="binding-summary-label">{name}</span><OriginMarker setting={command} compact /></span>
         <span className={styles.rowRight}>
-          {unbound ? (
+          {attached && <span className={styles.rowLabel} data-menu-role="" title={menuSummary}>{attached[0].label}{attached.length > 1 && ' +' + (attached.length - 1)}</span>}
+          {unbound && !attached && (
             <span className={styles.rowNone}>{api.emptyLabel ?? t('keymap.rowNotSet', 'Not set')}</span>
-          ) : (
+          )}
+          {!unbound && (
             <>
               {label && <span className={styles.rowLabel}>{label}</span>}
               {label
@@ -236,14 +241,16 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
         </span>
         {focused && (
           <span className={styles.preview}>
-            <span className={styles.previewLine}>
+            {attached?.map((use, i) => <span className={styles.rowContext} key={i}>{i === 0 ? use.source : use.detail} · {t('keymap.menuControls', 'Menus')} › {use.name} › {t('keymap.menuOpenedBy', 'Opened by')}</span>)}
+            {rowSubtitle && <span className={styles.rowContext}>{rowSubtitle}</span>}
+            {preview.length > 0 && <span className={styles.previewLine}>
               {preview.map(item => (
                 <span key={item.key} className={styles.previewItem} style={item.hue ? { ['--mode-hue' as string]: item.hue } as CSSProperties : undefined}>
                   {item.hue && <span className={styles.swatch} aria-hidden="true" />}
                   {item.text}{item.value ? <>: {outputArt(item.value)}</> : <small> · not set</small>}
                 </span>
               ))}
-            </span>
+            </span>}
             {layerPreviews.length > 0 && <span className={styles.otherLayers}>
               <button type="button" aria-expanded={showOtherLayers} onClick={event => { event.preventDefault(); event.stopPropagation(); setShowOtherLayers(value => !value) }}>Other layers ({layerPreviews.length})</button>
               {showOtherLayers && layerPreviews.map(({ layer, output, same }) => <span key={layer.id} className={styles.layerPreview} style={{ ['--mode-hue' as string]: hueOf(layer.id) } as CSSProperties}>

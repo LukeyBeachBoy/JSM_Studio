@@ -873,12 +873,12 @@ export function KeymapControls({
   // The Buttons rail's counts ("Menu buttons · 1 of 4"), read by the shell: an
   // input counts as set when it sends something, switches a mode or turns gyro
   // on or off.
-  const { actions: buttonLayerActions } = useContext(LayerUsageContext)
+  const { actions: buttonLayerActions, menuUses } = useContext(LayerUsageContext)
   useEffect(() => {
     if (!focusedMappingGroups.includes('face')) return
-    const set = (command: string) => isCommandBound(command) || Boolean(specialsByButton[command.toUpperCase()]) || buttonLayerActions.some(action => activatorTarget(action.input) === command)
+    const set = (command: string) => menuUses.has(command) || isCommandBound(command) || Boolean(specialsByButton[command.toUpperCase()]) || buttonLayerActions.some(action => activatorTarget(action.input) === command)
     publishSectionCounts(Object.fromEntries(listMappingGroups.map(([key, group]) => [key, { bound: group.buttons.filter(button => set(button.command)).length, total: group.buttons.length }])))
-  }, [focusedMappingGroups, listMappingGroups, isCommandBound, specialsByButton, buttonLayerActions])
+  }, [focusedMappingGroups, listMappingGroups, isCommandBound, specialsByButton, buttonLayerActions, menuUses])
 
   const selectedVisualCommand = selectedMappingCommand?.toUpperCase() ?? ''
   const selectedVisualButton =

@@ -43,6 +43,16 @@
   outline: none;
 }
 @media (max-width: 1280px) { .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 1010px) { .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (max-height: 740px) {
+  .grid { grid-auto-rows: 84px; gap: var(--sp-2); }
+  .grid .tileGlyph { width: 32px; height: 32px; }
+  .search { height: 44px; }
+  .previewWell > div { max-width: 148px; }
+  .lbl + .previewWell { height: 160px; }
+  .previewWell + .focusedName b { font-size: var(--fs-section); }
+  .focusedName span { display: none; }
+}
 .tile {
   position: relative;
   min-width: 0;
@@ -63,8 +73,8 @@
 :global(body[data-input-source='controller']) .tile:focus { background: var(--surface-selected); }
 .tile[aria-pressed='true'] { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
 .tileGlyph { width: 40px; height: 40px; fill: currentColor; flex: none; }
-.tileLabel { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text-3); }
-.tile:focus .tileLabel, .tile[aria-pressed='true'] .tileLabel { color: var(--accent); }
+.tileLabel { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text-2); }
+.tile:focus .tileLabel, .tile[aria-pressed='true'] .tileLabel { color: var(--text-1); }
 .tileCheck {
   position: absolute;
   top: 8px;
@@ -102,7 +112,7 @@
 .previewWell { height: 240px; flex: none; border-radius: 16px; background: var(--surface-sunken); display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 6px; }
 .previewWell > div { margin: 0 !important; }
 .previewFallback { display: grid; place-items: center; width: 140px; height: 140px; border-radius: 50%; background: var(--accent-strong); color: var(--text-on-accent); }
-.focusedName { display: flex; flex-direction: column; gap: 4px; }
+.focusedName { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 4px; }
 .focusedName b { font-size: 24px; font-weight: 700; }
 .focusedName span { font-size: 16px; color: var(--text-2); }
 .nowCard { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface-row); }
@@ -110,5 +120,7 @@
 .nowText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .nowText span { font-size: 15px; color: var(--text-3); }
 .nowText b { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nowClear:hover { color: var(--text-1); }
 .nowClear { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
+@media (max-height: 740px) { .note { display: none; } }
 .note { margin-top: auto; font-size: 15px; line-height: 1.4; color: var(--text-3); }

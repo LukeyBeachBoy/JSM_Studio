@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import type { MenuAttachment, MenuSelection, MenuSource, MenuType, VirtualMenu } from '../../utils/virtualMenus'
 import type { ConfigLayer } from '../../utils/layers'
 import { layerEntries, defaultLayer } from '../../utils/layers'
@@ -17,6 +18,29 @@ export function menuSourceLabel(source: MenuSource, deviceType?: number) {
     : source === 'RIGHT' && deviceType !== undefined && !controllerHasTwoTrackpads(deviceType) ? 'Touchpad' : SOURCE_LABEL[source]
   return menuSourceAvailable(source, deviceType) ? label : `${label} (unavailable)`
 }
+// These controls belong to the menu catalogue, not to the button's editable commands.
+export type MenuButtonUse = { id: string; name: string; label: string; detail: string; source: string }
+export function menuButtonUses(menus: VirtualMenu[], t: TFunction, deviceType?: number) {
+  const uses = new Map<string, MenuButtonUse[]>()
+  for (const menu of menus) for (const attachment of menu.attachments) {
+    const source = menuSourceLabel(attachment.source, deviceType)
+    const add = (input: string, label: string) => {
+      if (!input || input === 'NONE') return
+      const key = input.toUpperCase()
+      const items = uses.get(key) ?? []
+      items.push({ id: menu.id, name: menu.name, label, source, detail: label + ' · ' + source })
+      uses.set(key, items)
+    }
+    const options = { menu: menu.name }
+    // COMMAND already has its own button binding. ALWAYS has no opener.
+    if (attachment.activation === 'HOLD') add(attachment.input, t('keymap.menuHold', 'Hold for {{menu}}', options))
+    if (attachment.activation === 'TOGGLE') add(attachment.input, t('keymap.menuToggle', 'Toggle {{menu}}', options))
+    if (attachment.selection === 'CLICK') add(attachment.confirm, t('keymap.menuConfirm', 'Confirm in {{menu}}', options))
+    add(attachment.cancel, t('keymap.menuCancel', 'Cancel {{menu}}', options))
+  }
+  return uses
+}
+
 export const SOURCE_CAPTION: Record<MenuSource, string> = {
   RIGHT: 'Move your thumb on the right pad to highlight a slice.', LEFT: 'Move your thumb on the left pad to highlight a slice.',
   RSTICK: 'Tilt the right stick toward a slice.', LSTICK: 'Tilt the left stick toward a slice.',

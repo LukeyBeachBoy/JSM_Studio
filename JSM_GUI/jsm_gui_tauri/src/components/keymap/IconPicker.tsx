@@ -53,6 +53,7 @@ export const iconName = (value: string) => {
 }
 
 type Props = {
+  triggerClassName?: string
   /** Iconify name currently assigned, or '' for none. */
   value: string
   onChange: (icon: string) => void
@@ -72,7 +73,7 @@ type Props = {
  * Change icon (3d): a console button carrying the icon it changes. It opens
  * the full-screen icon picker (console v2, IconPicker.dc.html).
  */
-export function IconPicker({ value, onChange, label, item, menuName }: Props) {
+export function IconPicker({ value, onChange, label, item, menuName, triggerClassName }: Props) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [current, setCurrent] = useState<IconData | null>(null)
@@ -84,12 +85,12 @@ export function IconPicker({ value, onChange, label, item, menuName }: Props) {
   }, [value])
   return (
     <>
-      <button type="button" className="console-btn console-btn--lg" onClick={() => setOpen(true)} aria-haspopup="dialog"
-        data-caption={value ? t('pickers.iconCaption', 'Icon · {{name}}', { name: iconName(value) }) : t('keymap.iconNone', 'No icon')} data-hints="A:Change icon;B:Back">
+      <button type="button" className={triggerClassName ?? "console-btn console-btn--lg"} onClick={() => setOpen(true)} aria-haspopup="dialog"
+        data-caption={value ? t('pickers.iconCaption', 'Icon · {{name}}', { name: iconName(value) }) : t('keymap.iconNone', 'No icon')} data-hints={value ? 'A:Change icon;B:Back' : 'A:Add icon;B:Back'}>
         {current
           ? <svg className={styles.glyph} viewBox={`0 0 ${current.width} ${current.height}`} aria-hidden="true" dangerouslySetInnerHTML={{ __html: current.body }} />
           : <Icon name="overview" size={18} />}
-        {t('keymap.changeIcon', 'Change icon')}
+        {value ? t('keymap.changeIcon', 'Change icon') : t('keymap.addIcon', 'Add icon')}
       </button>
       {open && <IconPickerPage value={value} itemLabel={label} item={item} menuName={menuName} onClose={() => setOpen(false)} onChange={icon => { onChange(icon); setOpen(false) }} />}
     </>
@@ -163,14 +164,17 @@ export function IconPickerPage({ value, itemLabel, item, menuName, onChange, onC
         ? await listIcons(set, query, limit + 1)
         : (CURATED[tab] ?? []).filter(name => !needle || name.includes(needle)).map(name => `lucide:${name}`)
       if (cancelled) return
-      setMore(list.length > limit)
-      const page = list.slice(0, limit)
+      // Keep the assigned icon in reach even when it sorts beyond the loaded page.
+      const pinned = set && !needle && value.startsWith(`${set}:`)
+      const ordered = pinned ? [value, ...list.filter(name => name !== value)] : list
+      setMore(ordered.length > limit)
+      const page = ordered.slice(0, limit)
       setNames(page)
       const next = await resolveIcons(page)
       if (!cancelled) { setArt(previous => ({ ...previous, ...next })); setLoading(false) }
     }, 120)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [tab, query, limit])
+  }, [tab, query, limit, value])
   // The current icon's art, for the "Now" card, whatever category is open.
   useEffect(() => { if (value && !art[value]) resolveIcon(value).then(next => { if (next) setArt(previous => ({ ...previous, [value]: next })) }) }, [value, art])
 
@@ -235,7 +239,7 @@ export function IconPickerPage({ value, itemLabel, item, menuName, onChange, onC
       </>}>
       <label className={styles.search}>
         <Icon name="search" size={18} />
-        <input ref={searchRef} type="search" tabIndex={-1} value={query} placeholder={t('keymap.iconSearch', 'Search icons')} aria-label={t('keymap.iconSearch', 'Search icons')}
+        <input ref={searchRef} type="search" tabIndex={-1} value={query} name="icon-search" autoComplete="off" placeholder={t('keymap.iconSearch', 'Search icons') + '…'} aria-label={t('keymap.iconSearch', 'Search icons')}
           onChange={event => setQuery(event.target.value)}
           onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'ArrowDown' || (event.key === 'Enter' && names.length)) { event.preventDefault(); gridRef.current?.querySelector<HTMLElement>('button')?.focus() } }} />
         <ButtonGlyph button="Y" size={24} family={glyphFamily} />
@@ -248,17 +252,17 @@ export function IconPickerPage({ value, itemLabel, item, menuName, onChange, onC
           </div>
         )}
         {tab !== 'custom' && loading && names.length === 0 && <p className={styles.status}>{t('common.loading', 'Loading…')}</p>}
-        {tab !== 'custom' && !loading && names.length === 0 && <p className={styles.status}>{t('keymap.iconNoResults', 'Nothing matched')}</p>}
+        {tab !== 'custom' && !loading && names.length === 0 && <p className={styles.status} role="status">{t('keymap.iconNoResults', 'Nothing matched')}</p>}
         {names.map(name => {
           const icon = art[name]
           const isCurrent = name === value
           const label = iconName(name)
           return (
-            <button key={name} type="button" className={styles.tile} aria-pressed={isCurrent} aria-label={label} data-icon={name}
+            <button key={name} type="button" className={styles.tile} aria-pressed={isCurrent} aria-label={label} title={label} data-icon={name}
               data-caption={isCurrent ? t('pickers.iconCurrentCaption', '{{name}} · on the menu now', { name: label }) : label}
               data-hints={hints(label)} onFocus={() => setFocused(name)} onMouseEnter={() => { if (document.body.dataset.inputSource === 'mouse') setFocused(name) }} onClick={() => onChange(name)}>
               {icon && <svg className={styles.tileGlyph} viewBox={`0 0 ${icon.width} ${icon.height}`} aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon.body }} />}
-              <span className={styles.tileLabel}>{isCurrent ? t('pickers.iconCurrentLabel', '{{name}} (current)', { name: label }) : label}</span>
+              <span className={styles.tileLabel}>{label}</span>
               {isCurrent && <span className={styles.tileCheck} aria-hidden="true"><Icon name="success" size={12} /></span>}
             </button>
           )

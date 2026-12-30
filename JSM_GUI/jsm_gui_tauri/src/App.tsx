@@ -1,6 +1,7 @@
 import { anyControllerNavigation } from './utils/controllerNavigation'
 import { BindingProvenanceProvider, BindingSourceLegend } from './components/BindingProvenance'
 import { LayerSelector } from './components/LayerSelector'
+import { menuButtonUses } from './components/menus/menuText'
 import { LayerUsageContext } from './components/LayerBar'
 import { SlotsBar, SlotsPage } from './components/SlotsPage'
 import { InputUsageInspector } from './components/InputUsageInspector'
@@ -332,11 +333,15 @@ function App() {
   const [curveView, setCurveView] = useState<CurveSide | null>(null)
   const [virtualMenuId, setVirtualMenuId] = useState<string | null>(null)
   const menuSource = useRef<PrimaryTab>('home')
-  const menuReturn = useRef<PrimaryTab | null>(null)
+  const menuReturn = useRef<{ page: PrimaryTab; input?: string } | null>(null)
   useEffect(() => {
     const open = (event: Event) => {
-      if (menuSource.current !== 'virtualMenus') menuReturn.current = menuSource.current
-      setVirtualMenuId((event as CustomEvent<string>).detail); setPrimaryTab('virtualMenus')
+      const target = (event as CustomEvent<string | { id: string; input: string }>).detail
+      if (menuSource.current !== 'virtualMenus') {
+        menuReturn.current = { page: menuSource.current, input: typeof target === 'string' ? undefined : target.input }
+      }
+      setVirtualMenuId(typeof target === 'string' ? target : target.id)
+      setPrimaryTab('virtualMenus')
     }
     window.addEventListener('jsm:virtual-menu', open)
     return () => window.removeEventListener('jsm:virtual-menu', open)
@@ -478,9 +483,15 @@ function App() {
     if (drawerOpen) { setDrawerOpen(false); return true }
     if (returnToInput.current) { const restore = returnToInput.current; returnToInput.current = null; restore(); return true }
     if (primaryTab === 'virtualMenus' && menuReturn.current) {
-      const source = menuReturn.current
+      const { page, input } = menuReturn.current
       menuReturn.current = null
-      setPrimaryTab(source)
+      setPrimaryTab(page)
+      if (input) requestAnimationFrame(() => {
+        const key = CSS.escape(input)
+        const target = document.querySelector<HTMLElement>(`[data-overview-inputs~="${key}"], [data-input-command="${key}"] > summary`)
+        target?.focus({ preventScroll: true })
+        target?.scrollIntoView({ block: 'nearest' })
+      })
       return true
     }
     // Home is the root: B goes nowhere (the pad feels the edge), and never
@@ -1403,6 +1414,7 @@ function App() {
 
   // ---- Shell context: what the title bar, tabs and capsule describe.
   const device = sample?.devices?.[0]
+  const menuUses = useMemo(() => menuButtonUses(readVirtualMenus(effectiveConfigText).menus, t, device?.type), [effectiveConfigText, t, device?.type])
   useEffect(() => { if (!controllerPageAvailable(primaryTab, device?.type)) setPrimaryTab('buttons') }, [primaryTab, device?.type, setPrimaryTab])
   const controllerFamily = controllerVisualFamily(device?.type)
   const liveProfilePath = activeControllerProfilePath(sample)
@@ -2961,7 +2973,7 @@ function App() {
             {/* Controller light & sounds (console v2, ControllerLight). */}
             <LightSounds open={lightSoundsOpen} fromSettings={studioHub(primaryTab) === 'settings'} onClose={() => setLightSoundsOpen(false)} text={defaultText} onChange={setDefaultConfigText} layers={layers}
               onChangeDocument={setControllerDocument} device={sample?.devices?.[0]} onOpenSettings={() => { setLightSoundsOpen(false); setPrimaryTab('settings') }} />
-            <LayerUsageContext.Provider value={{ text: effectiveConfigText, layers, actions: layerActions, selected: studioPage || isHomePage(primaryTab) ? undefined : layers.find(layer => layer.id === layerId), onChangeLayers: next => setControllerDocument(previous => writeLayers(previous, next)), onSetActions: (input, next) => setControllerDocument(previous => setLayerActions(previous, input, next)), onSelect: selectLayer, onNavigate: navigateInput, disabled: isCalibrating, family: controllerFamily }}>
+            <LayerUsageContext.Provider value={{ text: effectiveConfigText, menuUses, layers, actions: layerActions, selected: studioPage || isHomePage(primaryTab) ? undefined : layers.find(layer => layer.id === layerId), onChangeLayers: next => setControllerDocument(previous => writeLayers(previous, next)), onSetActions: (input, next) => setControllerDocument(previous => setLayerActions(previous, input, next)), onSelect: selectLayer, onNavigate: navigateInput, disabled: isCalibrating, family: controllerFamily }}>
             <BindingProvenanceProvider ownText={ownDefaultText} baseText={visualBase} baseOrigins={importedBase.origins} gameName={currentLibraryProfile ?? 'Game config'}>
             <SettingOrigins.Provider value={{ config: currentLibraryProfile ?? undefined, text: effectiveConfigText, own: layerId ? Object.entries(layers.find(l => l.id === layerId)?.overrides ?? {}).map(([k,v]) => `${k} = ${v}`).join('\n') : settingSources.own, base: layerId ? settingSources.defaultText : settingSources.base, baseOrigins: importedBase.origins, origins: settingSources.origins, sourceTargets: settingSources.sourceTargets, editSource: editSettingSource,
               sharedLayoutOptions: editingControllerModel && !layerId ? key => setLayoutOption({ key, target: editingControllerModel, profile: currentLibraryProfile ?? null }) : undefined,

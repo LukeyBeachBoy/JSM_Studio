@@ -125,7 +125,7 @@ function sections(text: string, command: string, layers: ConfigLayer[], family: 
 
 export function InputUsageInspector() {
   const { t } = useTranslation()
-  const { text, layers, onNavigate, onSelect, family = 'generic' } = useContext(LayerUsageContext)
+  const { text, layers, menuUses, onNavigate, onSelect, family = 'generic' } = useContext(LayerUsageContext)
   const config = useContext(SettingOrigins).config
   const [command, setCommand] = useState<string | null>(null)
   useEffect(() => {
@@ -144,6 +144,15 @@ export function InputUsageInspector() {
   const name = command && /^(UP|DOWN|LEFT|RIGHT)$/.test(command) && !/d-pad/i.test(label) ? `D-Pad ${label}` : label
   const own = command ? sections(text, command, layers, family, describe, go, id => { close(); onSelect?.(id) }) : []
   // The same, inside each layer that changes it.
+  const attached = command && menuUses.get(command)
+  if (attached) own.unshift({
+    title: t('keymap.menuControls', 'Menus'),
+    rows: attached.map((use, i) => ({
+      key: 'menu:' + i, chain: <InputGlyph command={command} family={family} size={24} />,
+      title: use.label, detail: use.source + ' · ' + t('keymap.menuOpenedBy', 'Opened by'),
+      onOpen: () => { close(); window.dispatchEvent(new CustomEvent('jsm:virtual-menu', { detail: { id: use.id, input: command } })) },
+    })),
+  })
   const inLayers = command ? layers.map(layer => ({
     layer,
     sections: sections(Object.entries(layer.overrides).map(([key, value]) => `${key} = ${value}`).join('\n'), command, [], family, describe,
