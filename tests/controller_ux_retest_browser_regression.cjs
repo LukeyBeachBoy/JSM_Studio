@@ -68,6 +68,11 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
         assert.match(await state(), expected, sequence + ': ' + await state())
       }
     }
+    // Focus changes before the previous picker's caption clears on compact screens.
+    const expectCleared = async previous => {
+      for (let i = 0; i < 10 && previous.test(await state()); i++) await page.waitForTimeout(100)
+      assert.doesNotMatch(await state(), previous)
+    }
     const snap = async name => {
       if (process.env.JSM_SHOTS) await page.screenshot({path:process.env.JSM_SHOTS + '/' + name + page.viewportSize().width + '.png'})
     }
@@ -86,13 +91,19 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
       await page.reload()
       await page.locator('[data-home-continue]').waitFor()
       await page.waitForTimeout(600)
-      // A three-column grid puts the actions below it at minimum width.
-      // Moving between actions must not select the menu rail or a neighbour.
-      await go('e n n n n n n e d d d d d r e d e l l l l l q u u', /zone 5 of 8/i)
+      // Compact layouts stack Zones above Columns. Check the focused slider
+      // before adjusting it so we never reduce the number of menu items.
+      await go('e n n n n n n e d d d d d r e d', width === 900 ? /^Zones/ : /^Columns/)
+      if (width === 900) await go('d', /^Columns/)
+      await go('e l l l l l q')
+      assert.equal(await page.getByRole('slider', { name: 'Columns', exact: true }).getAttribute('aria-valuenow'), '3')
+      await go(width === 900 ? 'u u u' : 'u u', /zone 5 of 8/i)
       await go('x r', /Delete zone/)
       await go('l r e', /Keep zone/)
       await go('q q', /zone 5 of 8/i)
-      await go('d r x r q', /zone 8 of 8/i)
+      await go('d', /zone 8 of 8/i)
+      await go('x r', /^Delete zone/)
+      await go('q', /zone 8 of 8/i)
       await page.reload()
       await page.locator('[data-home-continue]').waitFor()
       await page.waitForTimeout(500)
@@ -101,12 +112,15 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
       await snap('hold')
       await go('d e n n', /Xbox A/)
       await go('n', /Make a menu/)
-      assert.doesNotMatch(await state(),/Xbox A/)
+      await expectCleared(/Xbox A/)
       await go('n n n', /Loads /)
       await go('n', /Command/)
-      assert.doesNotMatch(await state(), /Loads |profiles-library/)
+      await expectCleared(/Loads |profiles-library/)
       await go('p', /Loads /)
       await go('q q', /R4/)
+      // Let the layout restore focus after closing both the picker and its sheet.
+      await page.waitForTimeout(500)
+      assert.match(await state(), /^R4/)
       await go('m', /Review changes/)
       await go('e', /R4.*Hold F.*Garage/)
       await snap('review')
