@@ -1,9 +1,13 @@
+import { TRIGGER_MODE_NAMES } from './triggers/triggerModes'
+import { shiftDirectory } from '../utils/shiftDirectory'
+import { requestModeshift } from './sticks/inputSide'
+import { requestGyroRoute } from '../utils/gyroRoutes'
 import { BindingSourceMark, useBindingProvenance } from './BindingProvenance'
 import { inputContent } from './glyphs/InputText'
 import { stickMenuLinks } from '../utils/stickMenus'
 import { LayerUsageContext } from './LayerBar'
 import { inputUsage, activatorReleased, actionWorksIn, configuredInputs, readableSetting, layerEntries, layerHue, layerSlotOf, type ConfigLayer, type LayerAction, type LayerVerb } from '../utils/layers'
-import { describeBinding, explainBinding } from '../utils/bindingDescription'
+import { describeBinding, describeGestures, explainBinding } from '../utils/bindingDescription'
 import type { TFunction } from 'i18next'
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,13 +17,15 @@ import { InputGlyph } from './glyphs/InputGlyph'
 import { controllerVisualFamily, controllerButtonLabel, controllerDisplayName, getPressedControllerCommandSet, type ControllerVisualFamily } from '../utils/controllerStatus'
 import { Sheet } from './ui/Sheet'
 import { inputLongName } from '../keymap/inputNames'
-import { presetsForInput, requestPaste, setBindingClipboard, useBindingClipboard } from '../utils/bindingClipboard'
-import { commandTokenPreview } from '../utils/bindingCommands'
-import { showToast } from '../utils/toast'
+import { bindingPasteProblem, presetsForInput, requestPaste, setBindingClipboard, useBindingClipboard } from '../utils/bindingClipboard'
+import type { BindingCommandPreset } from '../utils/bindingCommands'
+import { activationLabel } from './keymap/binding/model'
+import { inputDisplayName } from '../keymap/inputNames'
+import { clearToasts, showToast } from '../utils/toast'
 import { ControllerStatusSvg } from './ControllerStatusSvg'
 import { NoController } from './NoController'
 import { SettingOrigins } from './SettingOrigin'
-import { desktopBridge } from '../platform/desktopBridge'
+import { useReservedInputs } from '../hooks/useReservedInputs'
 import { PAD_EVENT, type PadEventDetail } from '../nav/useControllerNavigation'
 import { ButtonGlyph } from './glyphs/ButtonGlyph'
 import { FACE_BUTTONS, DPAD_BUTTONS, BUMPER_BUTTONS, TRIGGER_BUTTONS, CENTER_BUTTONS, PADDLE_BUTTONS, MINI_BUTTONS, MISC_BUTTONS, LEFT_STICK_BUTTONS, RIGHT_STICK_BUTTONS, TOUCH_BUTTONS, TOUCH_STICK_BUTTONS } from '../keymap/schema'
@@ -61,6 +67,7 @@ type OverviewPageProps = {
   onConfigTextChange?: Dispatch<SetStateAction<string>>
   configText?: string
   onSelectCommand?: (command: string) => void
+  readLayer?: (id: string) => string
   onSelectLayer?: (id: string) => void
   disabled?: boolean
   /** Quick menu ▸ Calibrate gyro (was the Calibration tile). */
@@ -238,7 +245,7 @@ const QM_ICON = {
   gyro: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M12 3a9 9 0 0 1 9 9M12 21a9 9 0 0 1-9-9" /><path d="M19 9l2 3 2-3M5 15l-2-3-2 3" /></svg>,
 }
 
-export function OverviewPage({ onConfigTextChange, devices, configText, onSelectCommand, onRecalibrate, recalibrating, configName, virtualOutput, onTryIt, tryItReason, controllerScope }: OverviewPageProps) {
+export function OverviewPage({ readLayer, onSelectLayer, onNavigate, onConfigTextChange, devices, configText, onSelectCommand, onRecalibrate, recalibrating, configName, virtualOutput, onTryIt, tryItReason, controllerScope }: OverviewPageProps) {
   const { t } = useTranslation()
   const shell = useShell()
   const device = devices?.[0]
@@ -272,6 +279,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
   const pressed = useMemo(() => getPressedControllerCommandSet(device), [device])
 
   // ---- The quick menu (Y) and what it filters.
+  const [directory, setDirectory] = useState<ReturnType<typeof shiftDirectory> | null>(null)
   const [quickOpen, setQuickOpen] = useState(false)
   const [missingOpen, setMissingOpen] = useState(false)
   const [lightOpen, setLightOpen] = useState(false)
@@ -287,24 +295,8 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
   const clipboard = useBindingClipboard()
 
   // Inputs Hold to swap holds: they read "Hold to swap".
-  const [reservedNames, setReservedNames] = useState<Record<string, string[]>>({})
+  const reservedNames = useReservedInputs()
   const reserved = new Set(Object.keys(reservedNames))
-  useEffect(() => {
-    let live = true
-    desktopBridge.listGlobalChords().then(chords => {
-      if (!live) return
-      const names: Record<string, string[]> = {}
-      for (const chord of chords) {
-        const name = chord.profilePath.split(/[\\/]/).pop()?.replace(/\.txt$/i, '') || 'a configuration'
-        for (const button of chord.triggerGroups?.flat() ?? chord.buttons) {
-          const key = button.toUpperCase()
-          names[key] = [...new Set([...(names[key] ?? []), name])]
-        }
-      }
-      setReservedNames(names)
-    }).catch(() => {})
-    return () => { live = false }
-  }, [])
 
   const inputName = (command: string) => {
     const definition = definitions.find(button => button.command === command)
@@ -337,7 +329,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     for (const command of commands) {
       const lines: OverviewLine[] = getButtonBindingRows(text, command).filter(row => row.binding && row.binding !== 'NONE').map(row => {
         const binding = row.binding!
-        const output = describeLine(binding, t, menuNames)
+        const output = row.writeMode === 'line' ? describeGestures(binding, t, { normalPress: true, menuNames }) : describeLine(binding, t, menuNames)
         const condition = row.modifierCommand ? name(row.modifierCommand) : ''
         const prefix = row.slot === 'chord' ? 'Hold ' + condition : row.slot === 'simultaneous' ? 'With ' + condition : row.slot === 'tap' ? '' : row.label
         const shiftedName = row.modifierCommand ? names[row.modifierCommand + (row.slot === 'simultaneous' ? '+' : ',') + command] : ''
@@ -567,6 +559,9 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
         said = { ...said, output: [first.label + more, said.output].filter(Boolean).join(' · ') }
       }
     }
+    if (reserved.has(command) && said.title !== 'Hold to swap') {
+      said = { ...said, output: [said.output, 'Hold to swap', reservedNames[command].join(' or ')].filter(Boolean).join(' · ') }
+    }
     if (shifted) said = { ...said, title: shifted.name ?? describeLine(shifted.value, t, menuNames), output: `${describeLine(shifted.value, t, menuNames)} · was ${said.title}`, shifted: true, unset: false }
     else if (holding) said = { ...said, output: t('overview.held', 'Held'), holding: true }
     return said
@@ -731,7 +726,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
       if (full) out.push(`A full press: ${full.text}.`)
     }
     entry?.lines.filter(line => line.kind === 'relation' || line.kind === 'setting').forEach(line => { if (!/^(Enable|Disable) gyro/.test(line.text) || !gyro) out.push(sentence(line.text)) })
-    if (!out.length) out.push(reserved.has(command) ? `Reserved to swap to ${reservedNames[command]?.join(' or ') || 'another configuration'} while held. Change or remove that shortcut in Settings ▸ Hold to swap to free this input.` : 'Nothing on it yet.')
+    if (reserved.has(command) || !out.length) out.push(reserved.has(command) ? `Reserved to swap to ${reservedNames[command]?.join(' or ') || 'another configuration'} while held. Change or remove that shortcut in Settings ▸ Hold to swap to free this input.` : 'Nothing on it yet.')
     return out
   }
   const groupDescription = (slot: Slot): string[] => {
@@ -793,6 +788,8 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
   const latest = useRef({ tryIt, focusSlot })
   latest.current = { tryIt, focusSlot }
   const openQuick = () => {
+    // A previous Copy notification can obscure the destination in a short window.
+    clearToasts()
     setQuickOpen(true)
     requestAnimationFrame(() => { searchRef.current?.focus(); searchRef.current?.select() })
   }
@@ -857,12 +854,24 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
   // ---- The mode strip (P6): Default, then each mode with its swatch and how
   // it turns on, in quiet text ("hold L4", "tap R5"). LT / RT step it (App).
   const filtersOn = Boolean(query || onlyChanges || modifier || showUnbound)
-  const clearFilters = () => { setQuery(''); setOnlyChanges(false); setModifier(''); setShowUnbound(false) }
+  const focusMatch = () => {
+    const id = focusSlot?.id
+    requestAnimationFrame(() => {
+      const page = pageRef.current
+      if (!page || document.querySelector('.modal-overlay, .sheet-overlay')) return
+      const match = id ? page.querySelector<HTMLElement>(`[data-overview-slot="${CSS.escape(id)}"]`) : null
+      const target = match ?? page.querySelector<HTMLElement>('[data-overview-slot], [data-clear-find]')
+      target?.focus({ preventScroll: true })
+      target?.scrollIntoView({ block: 'nearest' })
+    })
+  }
+  const closeFind = () => { setQuickOpen(false); focusMatch() }
+  const clearFilters = () => { focusMatch(); setQuery(''); setOnlyChanges(false); setModifier(''); setShowUnbound(false) }
   // "2 free": callouts with nothing on them, as the picture counts them.
   const availableCount = allSlots.filter(slot => slotSupported(slot) && says(slot).unset).length
   const changesCount = allSlots.filter(changedHere).length
 
-  const hints = (slot?: Slot) => [slot && isReservedSlot(slot) ? 'A:Open Hold to swap' : 'A:Change', 'X:Try it', 'Y:More', layers.length ? 'LT/RT:Layer' : '', 'LB/RB:Tabs', 'B:Home'].filter(Boolean).join(';')
+  const hints = (slot?: Slot) => [slot && isReservedSlot(slot) ? 'A:Open Hold to swap' : 'A:Change', 'X:Try it', 'Y:Shifts & light', layers.length ? 'LT/RT:Layer' : '', 'LB/RB:Tabs', 'B:Home'].filter(Boolean).join(';')
   // An input Hold to swap holds (Settings) has nothing of its own to change
   // here: its callout says so and opens Hold to swap instead of a sheet.
   const isReservedSlot = (slot: Slot) => slot.kind === 'single' && reserved.has(slot.inputs[0]) && says(slot).title === 'Hold to swap'
@@ -876,7 +885,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
     const pull = trigger ? (first === 'ZL' ? device?.status?.triggers.left : device?.status?.triggers.right) ?? 0 : 0
     // The accessible name is the full account: a group names every member's.
     const members = slot.kind === 'dpad' || slot.kind === 'face' ? ` — ${slot.inputs.map(input => `${inputName(input)}: ${labels[input] ?? 'Not set'}`).join('; ')}` : ''
-    const label = slot.kind === 'single' ? reservedHere ? `Hold to swap to ${reservedNames[first]?.join(' or ') || 'another configuration'}; reserved` : labels[first] ?? said.title : `${said.title}${said.output ? ` · ${said.output}` : ''}${members}`
+    const label = slot.kind === 'single' ? reservedHere ? `Hold to swap to ${reservedNames[first]?.join(' or ') || 'another configuration'}; reserved` : (labels[first] ?? said.title) + (reserved.has(first) ? ` · Hold to swap to ${reservedNames[first].join(' or ')}` : '') : `${said.title}${said.output ? ` · ${said.output}` : ''}${members}`
     // No focus caption: the focus card under the art is this callout's
     // caption, and the footer keeps saying where you are (and in which mode).
     const shownTint = selected && changedHere(slot) ? layerSlotOf(layerIndex(selected.id)) : said.tint
@@ -942,7 +951,15 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
   const showDiagram = picture !== 'none'
 
   const quickSlot = focusSlot
+  const describePresets = (presets: BindingCommandPreset[]) => presets.map(preset =>
+    `${activationLabel(preset.triggerKind, t)} ${describeBinding(preset.outputValue, t)}`).join(' · ')
+  const inputTitle = singleInput ? inputDisplayName(singleInput, family) : ''
+  const origin = [configName, selected?.name ?? 'Default', inputTitle].filter(Boolean).join(' · ')
   const quickPresets = singleInput ? presetsForInput(text, singleInput) : []
+  const pasteProblem = bindingPasteProblem(clipboard, configName, menus)
+  const copyNote = singleInput && layerActionsOn(singleInput).length
+    ? 'Layer switches stay here. Assign them in Layers.'
+    : 'Commands only. Names and icons stay here.'
   const scope = controllerScope
 
   return (
@@ -952,7 +969,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
         {filtersOn && (
           <span className={styles.filterNote} role="status">
             Showing {[onlyChanges ? (selected ? `${selected.name}'s changes` : 'this configuration\'s changes') : '', modifier ? `changed by ${inputName(modifier)}` : '', query ? `matching “${query}”` : '', showUnbound ? 'unused inputs too' : ''].filter(Boolean).join(' · ')}
-            <button type="button" className={styles.filterClear} data-hints="A:Clear;B:Home" onClick={clearFilters}>Clear</button>
+            <button type="button" className={styles.filterClear} data-clear-find="" data-hints="A:Clear;B:Home" onClick={clearFilters}>Clear</button>
           </span>
         )}
       </div>
@@ -1013,7 +1030,7 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
               <div className={styles.focusHints}>
                 <button type="button" tabIndex={-1} data-nav-skip="" onClick={() => { if (isReservedSlot(focusSlot)) openReserved(); else onSelectCommand?.(focusSlot.target) }}><ButtonGlyph button="A" family={family} size={26} />{isReservedSlot(focusSlot) ? 'Open Hold to swap' : 'Change'}</button>
                 <button type="button" tabIndex={-1} data-nav-skip="" aria-disabled={tryItReason ? 'true' : undefined} data-caption={tryItReason ?? undefined} onClick={() => tryIt(focusSlot)}><ButtonGlyph button="X" family={family} size={26} />Try it</button>
-                <button type="button" tabIndex={-1} data-nav-skip="" onClick={openQuick}><ButtonGlyph button="Y" family={family} size={26} />More</button>
+                <button type="button" tabIndex={-1} data-nav-skip="" onClick={openQuick}><ButtonGlyph button="Y" family={family} size={26} />Shifts & light</button>
               </div>
             </div>
           )}
@@ -1021,25 +1038,56 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
         <div className={styles.column} data-overview-group="right">{visibleRight.map(callout)}</div>
       </section>
       {!visible.length && (
-        <p className={styles.empty}>Nothing matches. <button type="button" className={styles.filterClear} onClick={clearFilters}>Clear</button></p>
+        <p className={styles.empty}>Nothing matches. <button type="button" className={styles.filterClear} data-clear-find="" onClick={clearFilters}>Clear</button></p>
       )}
 
       {/* The quick menu (QuickMenu.dc.html): Y from anywhere on the page. Find,
           then what the picture shows, then this input, then the controller. */}
-      <Sheet open={quickOpen} onClose={() => setQuickOpen(false)} eyebrow={`${configName ?? 'Configuration'} · Layout`} title="Quick menu" width={560}
+      <Sheet open={quickOpen} onClose={closeFind} eyebrow={`${configName ?? 'Configuration'} · Layout`} title="Quick menu" width={560}
         hints={[{ button: 'A', label: 'Choose' }, { button: 'DPAD', label: 'Change' }, { button: 'B', label: 'Close' }]}
         actions={quickSlot ? <span className={styles.quickFor}><InputGlyph command={quickSlot.kind === 'face' ? 'S' : quickSlot.glyph} family={family} size={24} />{slotName(quickSlot)}</span> : undefined}>
         <h3 className={styles.quickGroup}>Find</h3>
         <label className={styles.find}>
           <span className={styles.findRow}>
             <svg className={styles.findIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
-            <input ref={searchRef} type="search" aria-label="Find an input or action" placeholder="Find an input or action" value={query} onChange={e => setQuery(e.target.value)}
+            <input ref={searchRef} name="layout-search" autoComplete="off" type="search" aria-label="Find an input or action" placeholder="Find an input or action…" value={query} onChange={e => setQuery(e.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && query) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  closeFind()
+                }
+              }}
               onFocus={() => { findFocused.current = true }} onBlur={() => { findFocused.current = false }}
               data-caption="Type a button, an action or a key. A opens the on-screen keyboard." />
             <span className={styles.findKeyboard} aria-hidden="true"><svg width="26" height="18" viewBox="0 0 26 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><rect x="1" y="1" width="24" height="16" rx="3" /><path d="M5 6h.01M9 6h.01M13 6h.01M17 6h.01M21 6h.01M7 12h12" /></svg>Keyboard</span>
           </span>
           <span className={styles.findHelp}>Type a button, an action or a key, like “reload” or “R”. Or just press the real button.</span>
         </label>
+        <QuickRow icon={QM_ICON.holding} label="Mode shifts" hint="Find a shift by input across all layers" value="›"
+          onActivate={() => setDirectory(shiftDirectory([
+            { layerId: '', layerName: 'Default', text: readLayer?.('') ?? configText ?? '' },
+            ...layers.map(layer => ({ layerId: layer.id, layerName: layer.name, text: readLayer?.(layer.id) ?? '' })),
+          ]))} />
+        <QuickRow icon={<span className={styles.lightDot} style={{ background: /^x[0-9a-f]{6}$/i.test(value('LIGHT_BAR')) ? `#${value('LIGHT_BAR').slice(1)}` : undefined }} />} label="Controller light & sounds"
+          hint="Light, jingle, your sounds, trackpad rotation" value="▸"
+          onActivate={() => {
+            setQuickOpen(false)
+            // MODES builds the Controller light & sounds surface and takes this
+            // event (calling preventDefault). Until it does, the light sheet opens here.
+            const event = new CustomEvent('jsm:open-light-sounds', { cancelable: true })
+            if (window.dispatchEvent(event)) setLightOpen(true)
+          }} />
+        {singleInput && quickPresets.length > 0 && <QuickRow icon={QM_ICON.copy} label={`Copy ${inputTitle}`}
+          hint={`${describePresets(quickPresets)} · ${copyNote}`} caption={`Copy ${origin} · ${describePresets(quickPresets)} · ${copyNote}`}
+          onActivate={() => { setBindingClipboard(quickPresets, singleInput, origin, configName); setQuickOpen(false); showToast(`Copied ${origin}`, 'success') }} />}
+        {singleInput && !quickPresets.length && layerActionsOn(singleInput).length > 0 &&
+          <QuickRow icon={QM_ICON.copy} label={`Copy ${inputTitle}`} hint={copyNote} reason={copyNote} />}
+        {singleInput && clipboard.presets.length > 0 && <QuickRow icon={QM_ICON.paste} reason={pasteProblem}
+          label={`${quickPresets.length ? 'Add to' : 'Paste onto'} ${inputTitle} · ${describePresets(clipboard.presets)}`}
+          hint={pasteProblem ?? `${quickPresets.length} existing · ${clipboard.presets.length} incoming from ${clipboard.origin ?? clipboard.from}${quickPresets.length ? ' · Keeps existing actions' : ''}`}
+          caption={pasteProblem ?? `${origin} · ${quickPresets.length} existing · ${clipboard.presets.length} incoming · Opens bindings to review. Undo before saving if needed.`}
+          onActivate={() => { setQuickOpen(false); requestPaste(singleInput); onSelectCommand?.(singleInput) }} />}
         <QuickRow icon={QM_ICON.unused} label="Show unused inputs" value={`${availableCount} free`} toggle={{ on: showUnbound, onChange: setShowUnbound }}
           caption="Show unused inputs · inputs with nothing on them, dimmed. Find “not set” to see only those." />
         <QuickRow icon={QM_ICON.changes} label="Show only this layer’s changes" value={changesCount ? `${changesCount}` : undefined} toggle={{ on: onlyChanges, onChange: setOnlyChanges }}
@@ -1053,14 +1101,6 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
 
         {quickSlot && <>
           <h3 className={styles.quickGroup}>{slotName(quickSlot)}</h3>
-          <QuickRow icon={QM_ICON.copy} label="Copy this input"
-            value={quickPresets.length ? quickPresets.map(commandTokenPreview).join(' · ') : undefined}
-            reason={!singleInput ? 'Copy works on one input: open its tab and pick one' : !quickPresets.length ? 'Nothing on it to copy' : undefined}
-            onActivate={() => { if (!singleInput) return; setBindingClipboard(quickPresets, singleInput); showToast(`Copied ${slotName(quickSlot)}`, 'success') }} />
-          <QuickRow icon={QM_ICON.paste} label="Paste onto this input"
-            value={!clipboard.presets.length ? 'Nothing copied yet' : `${clipboard.presets.map(commandTokenPreview).join(' · ')}${clipboard.from ? ` · from ${longName(clipboard.from)}` : ''}`}
-            reason={!singleInput ? 'Paste works on one input: open its tab and pick one' : !clipboard.presets.length ? 'Nothing copied yet' : clipboard.from === singleInput ? 'This is where it was copied from' : undefined}
-            onActivate={() => { if (!singleInput) return; setQuickOpen(false); requestPaste(singleInput); onSelectCommand?.(singleInput) }} />
           <QuickRow icon={QM_ICON.uses} label="Every use" hint={singleInput && menuUses.has(singleInput) ? menuUses.get(singleInput)?.[0].detail : 'Where else it turns up: layers, chords, mode shifts, pressed together'}
             reason={!singleInput || !bindings[singleInput]?.hasUses ? 'Nothing else depends on it' : undefined}
             onActivate={() => { if (!singleInput) return; setQuickOpen(false); window.dispatchEvent(new CustomEvent('jsm:input-uses', { detail: singleInput })) }} />
@@ -1076,21 +1116,35 @@ export function OverviewPage({ onConfigTextChange, devices, configText, onSelect
             ? `Only for this controller · On. What you change here is kept for ${scope.name ?? 'this controller'} only; other controllers keep the shared layout. Open it to switch or reset.`
             : 'Only for this controller · Off. What you change here goes to the shared layout every controller follows. Open it to give one controller a layout of its own.'}
           onActivate={() => { setQuickOpen(false); window.dispatchEvent(new Event('jsm:open-controller-layout')) }} />
-        <QuickRow icon={<span className={styles.lightDot} style={{ background: /^x[0-9a-f]{6}$/i.test(value('LIGHT_BAR')) ? `#${value('LIGHT_BAR').slice(1)}` : undefined }} />} label="Controller light & sounds"
-          hint="Light, jingle, your sounds, trackpad rotation" value="▸"
-          onActivate={() => {
-            setQuickOpen(false)
-            // MODES builds the Controller light & sounds surface and takes this
-            // event (calling preventDefault). Until it does, the light sheet opens here.
-            const event = new CustomEvent('jsm:open-light-sounds', { cancelable: true })
-            if (window.dispatchEvent(event)) setLightOpen(true)
-          }} />
         <QuickRow icon={QM_ICON.gyro} label="Calibrate gyro" hint="Set the controller down and keep it still"
           reason={!onRecalibrate ? 'Connect a controller to calibrate' : recalibrating ? 'Calibrating now…' : undefined}
           onActivate={() => onRecalibrate?.()} />
         {missing.length > 0 && <QuickRow icon={QM_ICON.missing} label="Not on this controller" hint="Kept for the controller they were made on"
           value={`${missing.length} ▸`} onActivate={() => { setQuickOpen(false); setMissingOpen(true) }} />}
       </Sheet>
+      {directory && <Sheet open onClose={() => setDirectory(null)} title="Mode shifts" eyebrow={configName ?? 'Layout'} width={560}
+        hints={[...(directory.length ? [{ button: 'A' as const, label: 'Edit' }] : []), { button: 'B', label: 'Back' }]}>
+        {!directory.length && <p>No mode shifts yet. Open a trackpad, stick, trigger or gyro to add one.</p>}
+        {directory.map(({ layerId, layerName, trigger, input, editor, summary, changes }, index) => {
+          const label = input === 'Tilt' ? input : shiftedInputName(input, family)
+          const triggerMode = editor?.page === 'triggers' && changes.find(([key]) => key === input + '_MODE')?.[1]
+          return <div key={JSON.stringify([layerId, input, trigger])}>
+            {directory[index - 1]?.input !== input && <h3 className={styles.quickGroup}>{label}</h3>}
+            <QuickRow icon={QM_ICON.holding} label={inputName(trigger.replace(/^!/, '')) + (trigger.startsWith('!') ? ' released' : ' held')}
+              hint={triggerMode ? TRIGGER_MODE_NAMES[triggerMode]?.label ?? summary : summary} value={layerName} onActivate={() => {
+                setDirectory(null)
+                setQuickOpen(false)
+                onSelectLayer?.(layerId)
+                if (editor) requestModeshift({ page: editor.page, side: editor.side, trigger })
+                else {
+                  requestGyroRoute(input === 'GYRO' ? { view: 'while-holding', trigger }
+                    : { view: 'fine-tune', group: 'tilt', sub: { view: 'tilt', part: 'holding' }, heldSetting: trigger + ',' + changes[0][0] })
+                  onNavigate('gyro')
+                }
+              }} />
+          </div>
+        })}
+      </Sheet>}
 
       {/* Bindings this controller has no input for (were "Bindings for other controller inputs"). */}
       <Sheet open={missingOpen} onClose={() => setMissingOpen(false)} eyebrow={`${configName ?? 'Configuration'} · Layout`} title="Not on this controller" width={560}

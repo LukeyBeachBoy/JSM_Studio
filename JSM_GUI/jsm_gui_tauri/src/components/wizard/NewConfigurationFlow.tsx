@@ -1,3 +1,4 @@
+import { useConfigImport } from '../../hooks/useConfigImport'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { desktopBridge, type AutoloadRule, type RunningGame, type SteamGame } from '../../platform/desktopBridge'
@@ -157,7 +158,11 @@ export function NewConfigurationFlow(props: Props) {
   const [failReason, setFailReason] = useState<string | null>(null)
   const [hold, setHold] = useState<{ button: string; progress: number } | null>(null)
   const [art, setArt] = useState<Record<string, string | null>>({})
-  const fileRef = useRef<HTMLInputElement>(null)
+  const configImport = useConfigImport((name, content) => {
+    setStartFromOpen(null)
+    onClose()
+    onImportFile(name, content)
+  })
   const ending = useRef(false)
 
   // Fresh each time it opens.
@@ -489,7 +494,7 @@ export function NewConfigurationFlow(props: Props) {
           <p className={styles.eyebrow} style={{ margin: 0 }}>Your new configuration</p>
           <div className={styles.hero}>{heroArt && <img src={heroArt} alt="" />}<b>{game && game.kind !== 'none' ? game.name : 'No game'}</b></div>
           <button type="button" className={styles.field} data-hints="A:Rename;B:Cancel" onClick={rename}>
-            <span>Name</span><b>{availableName}</b><small>{game?.exePath ? 'From the game’s folder' : 'Library name'}</small>
+            <span>Name</span><b>{availableName}</b><small>{game?.exePath ? exeFileName(game.processName ?? game.exePath) : 'Library name'}</small>
           </button>
           {nameConflict}
           <div className={styles.toggleRow}>
@@ -536,7 +541,7 @@ export function NewConfigurationFlow(props: Props) {
         </div>
       </section>
       <aside className={styles.aside} aria-label="What you get">
-        <p className={styles.eyebrow} style={{ margin: 0 }}>What you get</p>
+        <p className={styles.eyebrow} style={{ margin: 0 }}>Configuration base</p>
         {shown && <>
           <b style={{ fontSize: 24 }}>{shown.title}</b>
           <ul className={styles.gets}>
@@ -545,7 +550,7 @@ export function NewConfigurationFlow(props: Props) {
             ))}
           </ul>
         </>}
-        <p className={styles.foot}>Next you’ll try it right here, with live feedback. Change anything later from Layout.</p>
+        <p className={styles.foot}>Try this base first. Choose Keep it to save your configuration and make it live.</p>
       </aside>
     </div>
   )
@@ -585,7 +590,7 @@ export function NewConfigurationFlow(props: Props) {
           </div>
         </section>
         <aside className={styles.aside} aria-label="What was sent">
-          <p className={styles.eyebrow} style={{ margin: 0, display: 'flex' }}>What was sent<span className={styles.liveDot}>● live</span></p>
+          <p className={styles.eyebrow} style={{ margin: 0, display: 'flex' }}>What was sent{tryState === 'testing' && <span className={styles.liveDot}>● live</span>}</p>
           {nameConflict}
           <ul className={styles.log} aria-live="polite">
             {log.length === 0 && <li><time /><span /><span style={{ color: 'var(--text-2)' }}>Press a button, pull a trigger, touch a pad.</span></li>}
@@ -599,7 +604,7 @@ export function NewConfigurationFlow(props: Props) {
             ))}
           </ul>
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {choice('S', 'Keep it', 'Saves it and opens Layout', true, 'Controller: hold A to choose; tap to test. Mouse: click to keep.')}
+            {choice('S', 'Keep it', 'Saves, makes live and opens Layout', true, 'Controller: hold A to choose; tap to test. Mouse: click to keep.')}
             {choice('W', 'Change something', 'Controller: hold X · click to choose')}
             {choice('E', 'Back', 'Controller: hold B · click to choose')}
           </div>
@@ -640,7 +645,7 @@ export function NewConfigurationFlow(props: Props) {
           {[
             { label: 'Another configuration', note: 'A copy, named for this game', run: () => setStartFromOpen('configs') },
             { label: 'A Steam layout', note: 'Brought over from Steam Input', run: () => { setStartFromOpen(null); onClose(); onImportFromSteam() } },
-            { label: 'A file', note: 'A JoyShockMapper .txt', run: () => fileRef.current?.click() },
+            { label: 'A file', note: 'A JoyShockMapper .txt', run: configImport.choose },
             { label: 'Blank', note: 'Every input unbound', run: async () => {
               setStartFromOpen(null)
               const created = await onCreate({ name: (name || game?.name || 'New configuration').trim(), processName: game?.processName, exePath: game?.exePath, autoApply: canLaunch && launch, slot: autoSlot, text: newGameText(null, gameMeta) })
@@ -651,14 +656,7 @@ export function NewConfigurationFlow(props: Props) {
               <span className="unsaved-choice__text"><span className="unsaved-choice__label">{item.label}</span><span className="unsaved-choice__hint">{item.note}</span></span>
             </button>
           ))}
-          <input ref={fileRef} type="file" accept=".txt,.cfg,.ini,*/*" hidden onChange={async event => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            if (!file) return
-            setStartFromOpen(null)
-            onClose()
-            onImportFile(file.name, await file.text())
-          }} />
+          <input {...configImport.inputProps} />
         </>}
         {startFromOpen === 'configs' && libraryProfiles.filter(entry => entry !== 'Default Global Chords').map(entry => (
           <button key={entry} type="button" className="unsaved-choice" data-hints="A:Copy it;B:Back" onClick={() => { setStartFromOpen(null); void onCopyFrom(entry, (name || game?.name || `${entry} copy`).trim(), game ?? { kind: 'none', name: '' }, canLaunch && launch, autoSlot) }}>

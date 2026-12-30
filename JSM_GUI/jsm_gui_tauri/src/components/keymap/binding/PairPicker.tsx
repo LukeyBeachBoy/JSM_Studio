@@ -38,11 +38,23 @@ export function PairPicker({ kind, input, inputName, family, options, taken, ini
   })
   const groups = useMemo(() => {
     if (kind === 'diagonal') {
-      const directions = DIRECTION_GROUPS.flatMap(group => group.commands)
-      return groupOptions(DIRECTION_GROUPS, [...options, ...directions.filter(value => !options.some(option => option.value.toUpperCase() === value)).map(value => ({ value, label: value }))], value => directions.includes(value))
+      // Offer a real diagonal on the current stick first. Keep other sources
+      // reachable for existing cross-input mappings.
+      const source = [
+        ...DIRECTION_GROUPS,
+        { key: 'touch', label: 'Touch stick', commands: ['TUP', 'TRIGHT', 'TDOWN', 'TLEFT'] },
+        { key: 'motion', label: 'Motion stick', commands: ['MUP', 'MRIGHT', 'MDOWN', 'MLEFT'] },
+      ].find(group => group.commands.includes(self))
+      const groups = source ? [
+        { ...source, commands: source.commands.filter((value, index) =>
+          index % 2 !== source.commands.indexOf(self) % 2 || value === initial) },
+        ...DIRECTION_GROUPS.filter(group => group !== source),
+      ] : DIRECTION_GROUPS
+      const directions = groups.flatMap(group => group.commands)
+      return groupOptions(groups, [...options, ...directions.filter(value => !options.some(option => option.value.toUpperCase() === value)).map(value => ({ value, label: value }))], value => directions.includes(value))
     }
     return groupOptions(HOLD_GROUPS, options, value => value === self || !supported || supported.has(value) || !OPTIONAL_INPUTS.has(value))
-  }, [kind, options, supported, self])
+  }, [kind, options, supported, self, initial])
   const title = kind === 'simultaneous' ? 'Press together with…' : 'Stick diagonal'
   const subtitle = kind === 'simultaneous'
     ? `${inputName} and one other button, pressed at the same moment.`

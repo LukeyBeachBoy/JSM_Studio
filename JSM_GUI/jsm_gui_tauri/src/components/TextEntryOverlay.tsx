@@ -51,6 +51,14 @@ export function TextEntryOverlay() {
   const glyphFamily = shell.family === 'generic' ? undefined : shell.family
   const [request, setRequest] = useState<TextEntryRequest | null>(null)
   const [text, setText] = useState('')
+  const [selected, setSelected] = useState(false)
+  const [error, setError] = useState<string>()
+  const replace = (value: string) => { setSelected(false); setError(undefined); setText(value) }
+  const append = (value: string) => {
+    setText(current => (selected ? '' : current) + value)
+    setSelected(false)
+    setError(undefined)
+  }
   const [shiftOnce, setShiftOnce] = useState(false)
   const [caps, setCaps] = useState(false)
   const [symbols, setSymbols] = useState(false)
@@ -70,7 +78,7 @@ export function TextEntryOverlay() {
       event.preventDefault()
       returnFocus.current = element ?? (document.activeElement as HTMLElement | null)
       setRequest(detail)
-      setText(element ? element.value : detail.value ?? '')
+      replace(element ? element.value : detail.value ?? '')
       setShiftOnce(false)
       setCaps(false)
       setSymbols(false)
@@ -89,14 +97,16 @@ export function TextEntryOverlay() {
   const shiftHeld = held.includes('LT')
   const upper = caps !== (shiftOnce || shiftHeld)
   const type = (key: string) => {
-    setText(current => current + (upper ? key.toUpperCase() : key))
+    append(upper ? key.toUpperCase() : key)
     if (shiftHeld) typedWhileHeld.current = true
     if (shiftOnce) setShiftOnce(false)
   }
-  const backspace = () => setText(current => current.slice(0, -1))
-  const space = () => setText(current => current + ' ')
+  const backspace = () => replace(selected ? '' : Array.from(text).slice(0, -1).join(''))
+  const space = () => append(' ')
   const close = (commit: boolean) => {
     const current = request
+    const problem = commit && current?.validate?.(text)
+    if (problem) { setError(problem); return }
     setRequest(null)
     setHeld([])
     if (!current) return
@@ -109,7 +119,7 @@ export function TextEntryOverlay() {
     element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
   }
   // Enter: a new line in a text area, else the same as Done.
-  const enter = () => { if (request?.element instanceof HTMLTextAreaElement) setText(current => current + '\n'); else close(true) }
+  const enter = () => { if (request?.element instanceof HTMLTextAreaElement) append('\n'); else close(true) }
   const resetFrame = () => { const next = { x: 0, y: 0, w: 0, h: 0 }; setFrame(next); saveFrame(next) }
 
   // The pad's buttons while the keyboard is open.
@@ -177,11 +187,33 @@ export function TextEntryOverlay() {
   // arrives as a synthetic Enter on the focused key.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(false); return }
+    if (event.nativeEvent.isTrusted && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault()
+      event.stopPropagation()
+      setSelected(!!text)
+      return
+    }
+    if (event.nativeEvent.isTrusted && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
+      event.preventDefault()
+      event.stopPropagation()
+      const host = layer.current
+      const origin = event.target
+      const paste = async () => {
+        try {
+          const value = await navigator.clipboard.readText()
+          if (host?.isConnected && document.activeElement === origin && value) append(value.replace(/[\r\n]+/g, ' '))
+        } catch {
+          if (host?.isConnected) setError('Clipboard unavailable. Type the text instead.')
+        }
+      }
+      void paste()
+      return
+    }
     if (!event.nativeEvent.isTrusted || event.ctrlKey || event.altKey || event.metaKey) return
     if (event.key === 'CapsLock') { event.preventDefault(); setCaps(value => !value); return }
-    if (event.key === 'Backspace') { event.preventDefault(); event.stopPropagation(); backspace(); return }
+    if (event.key === 'Backspace' || (selected && event.key === 'Delete')) { event.preventDefault(); event.stopPropagation(); backspace(); return }
     if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); enter(); return }
-    if (event.key.length === 1) { event.preventDefault(); event.stopPropagation(); setText(current => current + event.key) }
+    if (event.key.length === 1) { event.preventDefault(); event.stopPropagation(); append(event.key) }
   }
 
   if (!request) return null
@@ -206,15 +238,15 @@ export function TextEntryOverlay() {
           <span className={styles.realKeyboard}>{KEYBOARD_ICON}A real keyboard types here too</span>
         </header>
         <div className={styles.field} aria-live="polite" data-text-field>
-          <span className={styles.value}>{text}</span><span className={styles.caret} aria-hidden="true" />
-          {request.hint && <span className={styles.hint}>{request.hint}</span>}
+          <span className={styles.value} data-selected={selected || undefined}>{text}</span><span className={styles.caret} aria-hidden="true" />
+          {error ? <span className={styles.hint} role="alert">{error}</span> : request.hint && <span className={styles.hint}>{request.hint}</span>}
         </div>
         {request.suggestions && request.suggestions.length > 0 && (
           <div className={styles.suggestions} role="group" aria-label="Suggestions">
             <span className={styles.suggestLabel}>Suggestions</span>
             {request.suggestions.map(word => (
               <button key={word} type="button" className={styles.suggestion} data-on={text === word ? 'true' : undefined}
-                onClick={() => setText(word)} data-hints="A:Use this;B:Cancel" data-caption={`${word} · A puts it in the field`}>{word}</button>
+                onClick={() => replace(word)} data-hints="A:Use this;B:Cancel" data-caption={`${word} · A puts it in the field`}>{word}</button>
             ))}
             <span className={styles.suggestNote}>Move up to choose one</span>
           </div>

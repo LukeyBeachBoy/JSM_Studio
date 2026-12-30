@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { SubPage, FineTune, stepGroup } from '../ui/console'
 import { isVirtualStickTarget } from '../../utils/virtualStickSettings'
 import { aimResponse, type GyroGroup, type GyroSub } from '../../utils/gyroRoutes'
+import { gyroShiftName } from './WhileHolding'
 import { useGyro, PadActions } from './GyroContext'
 import { useSpeedGroup, useSteadinessGroup, useDirectionGroup, useTiltGroup, useRumbleGroup } from './groups'
 import { useSensitivityAxes } from './SensitivityAxes'
@@ -25,6 +26,7 @@ export const subStack = (sub?: GyroSub | null): GyroSub[] => !sub ? [] : [sub]
 type Props = {
   open: boolean
   onClose: () => void
+  backLabel?: string
   /** Up to and including "Gyro" (and "While holding RB" for a held variant). */
   trail: string[]
   group: GyroGroup
@@ -38,7 +40,7 @@ type Props = {
   more?: MoreEntry[]
 }
 
-export function GyroFineTune({ open, onClose, trail, group, onGroup, initialSub, routeKey, onTiltWhileHolding, more }: Props) {
+export function GyroFineTune({ open, onClose, backLabel = 'Back to Gyro', trail, group, onGroup, initialSub, routeKey, onTiltWhileHolding, more }: Props) {
   const gyro = useGyro()
   const [stack, setStack] = useState<GyroSub[]>(() => subStack(initialSub))
   useEffect(() => { setStack(subStack(initialSub)) }, [routeKey]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -84,7 +86,7 @@ export function GyroFineTune({ open, onClose, trail, group, onGroup, initialSub,
   }
 
   return <>
-    <SubPage open={open} onClose={onClose} trail={trail} title="Fine-tune" stepLabel="Group" analogTriggers backLabel={gyro.held ? 'Back' : 'Back to Gyro'}
+    <SubPage open={open} onClose={onClose} trail={trail} title={gyro.held ? `Fine-tune · ${gyroShiftName(gyro.held, gyro.family)}` : 'Fine-tune'} stepLabel="Group" analogTriggers backLabel={gyro.held ? 'Back' : backLabel}
       onStep={direction => onGroup(stepGroup(groups, group, direction) as GyroGroup)}
       hints={tryIt ? [{ button: 'X', label: group === 'rumble' ? rumble.testLabel : 'Try it' }] : undefined}
       where={`${fineTrail.join(' · ')} · ${labelOf(group)}`}>

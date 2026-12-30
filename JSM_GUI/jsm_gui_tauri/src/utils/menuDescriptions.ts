@@ -17,6 +17,7 @@ export const describeScreenPosition = (x: number, y: number) => {
 /** The On-screen menu row's line: "Shown on touch · bottom left · 320 px". */
 export const describeMenuPlacement = (menu: OverlayMenu) => {
   const { placement } = menu
+  if (placement.reveal === 'never') return 'Hidden in game · zones still work'
   return [
     placement.reveal === 'touch' ? 'Shown on touch' : 'Shown once a zone is reached',
     describeScreenPosition(placement.x, placement.y).toLowerCase(),

@@ -2,7 +2,7 @@ import { inputContent } from '../glyphs/InputText'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { MenuDrawing } from '../../overlay/MenuDrawing'
 import { SummaryRow, ExpandRow } from '../ui/SummaryRow'
-import { SegmentedRow, SubPage, ValueRow } from '../ui/console'
+import { SegmentedRow, SubPage, SwitchRow, ValueRow } from '../ui/console'
 import { defaultPosition, resolveOverlayMenus, setOverlayPlacement, type OverlayMenu, type OverlayPad, type OverlayPlacement } from '../../utils/overlayLayout'
 import { resolveIcons, type IconData } from '../../utils/iconLibrary'
 import { menuBox } from '../../utils/padGeometry'
@@ -93,7 +93,7 @@ export function OnScreenMenus({ open, onClose, configName, origin, originLayerId
     setSelectedId(next.id)
   }
 
-  // The monitor's own proportions and resolution ("Your screen · 2560 × 1440").
+  // The monitor's proportions and resolution ("Your screen · 2560 × 1440").
   const screenW = typeof window !== 'undefined' && window.screen?.width ? window.screen.width : 1920
   const screenH = typeof window !== 'undefined' && window.screen?.height ? window.screen.height : 1080
   const ratio = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
@@ -146,7 +146,7 @@ export function OnScreenMenus({ open, onClose, configName, origin, originLayerId
   const selectedName = selected ? SURFACE_NAMES[splitKey(selected.key).pad] : ''
 
   return (
-    <SubPage open={open} onClose={onClose} trail={trail} title="On-screen menu" backLabel="Done"
+    <SubPage global open={open} onClose={onClose} trail={trail} title="On-screen menu" backLabel="Done"
       stepLabel={entries.length > 1 ? 'Menu' : undefined} onStep={entries.length > 1 ? step : undefined}
       where={`${configName} · ${trail.join(' · ')} · On-screen menu${selectedName ? ` · ${selectedName}` : ''}`}>
       {entries.length === 0 ? (
@@ -200,8 +200,14 @@ export function OnScreenMenus({ open, onClose, configName, origin, originLayerId
                 <b>{selectedName}</b>
                 <span>{describe(selected)}</span>
               </div>
-              <SummaryRow size="sheet" label="Position" hint="Drag it on the preview, or pick it up and move it" value={describeScreenPosition(placement.x, placement.y)} hints="A:Pick up;Y:Reset position"
-                data={{ 'data-autofocus': '' }}
+              <SegmentedRow label="Appears" data={{ 'data-autofocus': '' }} value={placement.reveal}
+                options={[
+                  { value: 'touch', label: 'On touch', caption: 'Shows as soon as the pad is touched or the stick moves.' },
+                  { value: 'ring', label: 'In a zone', caption: 'Shows once a zone is reached; hidden in the middle.' },
+                  { value: 'never', label: 'Never', caption: 'Hidden in game. Its zones still fire.' },
+                ]}
+                onChange={value => write(selected, { reveal: value as 'ring' | 'touch' | 'never' })} />
+              <SummaryRow size="sheet" label="Position" hint="Pick up to move or resize" value={describeScreenPosition(placement.x, placement.y)} hints="A:Pick up;Y:Reset position"
                 onUseDefault={() => write(selected, defaultPosition(splitKey(selected.key).pad))}
                 adjust={{
                   kind: 'custom',
@@ -219,17 +225,10 @@ export function OnScreenMenus({ open, onClose, configName, origin, originLayerId
               <ValueRow label="Text size" value={Math.round(placement.fontSize)} min={8} max={48} step={1} format={value => `${value} px`}
                 onChange={value => write(selected, { fontSize: value })} />
               <ExpandRow size="sheet" label="Shows" value={showsText}>
-                <SummaryRow size="sheet" label="Action names" toggle={{ on: placement.showLabels, onChange: on => write(selected, { showLabels: on }) }} />
-                <SummaryRow size="sheet" label="Keys" hint="The key or button each zone sends" toggle={{ on: placement.showKeys, onChange: on => write(selected, { showKeys: on }) }} />
-                <SummaryRow size="sheet" label="Icons" hint="The icons zones were given" toggle={{ on: placement.showIcons !== false, onChange: on => write(selected, { showIcons: on }) }} />
+                <SwitchRow label="Action names" on={placement.showLabels} onChange={on => write(selected, { showLabels: on })} />
+                <SwitchRow label="Keys" hint="The key or button each zone sends" on={placement.showKeys} onChange={on => write(selected, { showKeys: on })} />
+                <SwitchRow label="Icons" hint="The icons zones were given" on={placement.showIcons !== false} onChange={on => write(selected, { showIcons: on })} />
               </ExpandRow>
-              <SegmentedRow label="Appears" value={placement.reveal}
-                options={[
-                  { value: 'touch', label: 'On touch', caption: 'Shows as soon as the pad is touched or the stick moves.' },
-                  { value: 'ring', label: 'In a zone', caption: 'Shows once a zone is reached; hidden in the middle.' },
-                  { value: 'never', label: 'Never', caption: 'Hidden in game. Its zones still fire.' },
-                ]}
-                onChange={value => write(selected, { reveal: value as 'ring' | 'touch' | 'never' })} />
             </div>
           )}
         </div>

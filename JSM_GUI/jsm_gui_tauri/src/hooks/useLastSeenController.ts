@@ -57,8 +57,30 @@ export const relativeTime = (ms: number, now = Date.now()) => {
 export function useClock(intervalMs = 30_000) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs)
-    return () => window.clearInterval(timer)
+    // A tray-hidden WebView2 can still report visible. Leave the editor clock
+    // idle while a game has focus and catch up as soon as the editor returns.
+    let timer: number | undefined
+    const pause = () => {
+      window.clearTimeout(timer)
+      timer = undefined
+    }
+    const sync = () => {
+      pause()
+      if (document.hidden || !document.hasFocus()) return
+      const time = Date.now()
+      setNow(time)
+      timer = window.setTimeout(sync, intervalMs - time % intervalMs)
+    }
+    window.addEventListener('focus', sync)
+    window.addEventListener('blur', pause)
+    document.addEventListener('visibilitychange', sync)
+    sync()
+    return () => {
+      pause()
+      window.removeEventListener('focus', sync)
+      window.removeEventListener('blur', pause)
+      document.removeEventListener('visibilitychange', sync)
+    }
   }, [intervalMs])
   return now
 }

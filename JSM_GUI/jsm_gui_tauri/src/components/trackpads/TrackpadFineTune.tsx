@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { RAW_BUTTONS } from '../../utils/controllerStatus'
 import { activeOverlay } from '../../nav/activeOverlay'
 import { padCurveSpeed, type TelemetryDevice, type TelemetryPadState } from '../../hooks/useTelemetry'
@@ -205,6 +205,15 @@ export function TrackpadFineTune(props: Props) {
   const stickMode = readWord(text, stickKey)
   const zonesChanged = isSet(text, padKey.gridShape(side), padKey.gridSize(side), padKey.gridDeadzone(side), dualKey, stickKey, `${P}TOUCH_STICK_RADIUS`, `${P}TOUCH_DEADZONE_INNER`, `${P}TOUCH_RING_MODE`, `${P}TOUCH_STICK_AXIS`)
   const zoneCount = shape === 'FOUR_WAY' ? 4 : shape === 'EIGHT_WAY' ? 8 : cols * rowsCount
+  const regionPrefix = side === 'left' ? 'LT' : side === 'right' ? 'RT' : 'T'
+  const assignedZones = useMemo(() => card !== 'ZONES' ? [] : Array.from({ length: 25 }, (_, i) => i + 1).filter(index => {
+    const binding = getKeymapValue(text, regionPrefix + index)?.trim()
+    return binding && binding.toUpperCase() !== 'NONE'
+  }), [text, card, regionPrefix])
+  const hiddenCount = assignedZones.filter(index => index > zoneCount).length
+  const sizeHint = hiddenCount
+    ? `${hiddenCount} bound zone${hiddenCount === 1 ? ' is' : 's are'} hidden. Increase the size to restore ${hiddenCount === 1 ? 'it' : 'them'}.`
+    : assignedZones.length ? 'A smaller layout hides higher-numbered zones and keeps their actions.' : ''
   const partStatus: Record<PartId, string> = {
     layout: `${SHAPE_NAMES[shape] ?? shape} · ${shape === 'RECTANGLE' ? `${cols} × ${rowsCount}` : `dead zone ${Math.round(deadzone * 100)}%`}`,
     touch: DUAL_CAPTIONS[dual] ?? TOUCHPAD_DUAL_STAGE_OPTIONS.find(option => option.value === dual)?.label ?? dual,
@@ -229,10 +238,10 @@ export function TrackpadFineTune(props: Props) {
         <ModeCards columns={4} value={shape} useLabel={option => `Use ${option.label}`} hints="LB/RB:Part"
           options={['RECTANGLE', 'FOUR_WAY', 'EIGHT_WAY', 'RADIAL'].map(value => ({ value, label: SHAPE_NAMES[value], art: <ShapeArt shape={value} /> }))}
           onChange={value => writeKey(setText, padKey.gridShape(side), value === 'RECTANGLE' ? null : value)} />
-        <ValueRow label="Columns" hint={shape === 'FOUR_WAY' || shape === 'EIGHT_WAY' ? '4-way and 8-way always have their own zones. Used by Grid and Wheel.' : 'Zones across the pad, up to five'} setting={padKey.gridSize(side)} value={cols} min={1} max={5} step={1}
+        <ValueRow label="Columns" hint={shape === 'FOUR_WAY' || shape === 'EIGHT_WAY' ? '4-way and 8-way always have their own zones. Used by Grid and Wheel.' : assignedZones.length ? `${zoneCount} ${zoneCount === 1 ? 'zone' : 'zones'} in this layout. Highest assigned zone is ${assignedZones[assignedZones.length - 1]}.` : 'Zones across the pad, up to five'} setting={padKey.gridSize(side)} value={cols} min={1} max={5} step={1}
           disabled={shape === 'FOUR_WAY' || shape === 'EIGHT_WAY' ? 'Used by Grid and Wheel only.' : undefined} extraHints="LB/RB:Part"
           onChange={value => writeKey(setText, padKey.gridSize(side), `${value} ${rowsCount}`)} onReset={() => writeKey(setText, padKey.gridSize(side), null)} />
-        <ValueRow label="Rows" hint={shape === 'RADIAL' ? 'Columns × rows is the number of slices' : 'Zones down the pad, up to five'} setting={padKey.gridSize(side)} value={rowsCount} min={1} max={5} step={1}
+        <ValueRow label="Rows" hint={sizeHint || (shape === 'RADIAL' ? 'Columns × rows is the number of slices' : 'Zones down the pad, up to five')} setting={padKey.gridSize(side)} value={rowsCount} min={1} max={5} step={1}
           disabled={shape === 'FOUR_WAY' || shape === 'EIGHT_WAY' ? 'Used by Grid and Wheel only.' : undefined} extraHints="LB/RB:Part"
           onChange={value => writeKey(setText, padKey.gridSize(side), `${cols} ${value}`)} />
         <ValueRow hero label="Centre dead zone" setting={padKey.gridDeadzone(side)} value={Math.round(deadzone * 100)} min={0} max={95} step={5} fineStep={1} format={value => `${value}%`} extraHints="LB/RB:Part"
@@ -255,12 +264,13 @@ export function TrackpadFineTune(props: Props) {
   const clickEffect = feedback('CLICK_HAPTIC_EFFECT').toUpperCase()
   const clickStrength = Number(feedback('CLICK_HAPTIC_INTENSITY')) || 0
   const dampen = readNumber(text, 'TOUCHPAD_CLICK_DAMPEN', 0)
+  const gyroDampen = readNumber(text, 'GYRO_CLICK_DAMPEN', 0)
   const dampenAt = readNumber(text, 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD', 0)
   const fit = pad.card.mouseAreaFit ?? 'STRETCH'
   const clickGroup: FineTuneGroup = {
     id: 'click', label: 'Click', title: 'Click', description: side === 'single' ? 'Keep your aim still as you click.' : `Set when the ${name.toLowerCase()} clicks and how touch and click work together.`,
     status: `${clickAt ? `Pressure ${clickAt.toFixed(3)}` : 'Hardware click'}${isMouse ? ` · ${Math.round(dampen * 100)}% damping` : ''}`,
-    changed: isSet(text, pressureKey, 'TOUCHPAD_CLICK_DAMPEN', 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD'),
+    changed: isSet(text, pressureKey, 'GYRO_CLICK_DAMPEN', 'TOUCHPAD_CLICK_DAMPEN', 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD'),
     content: <>
       {side !== 'single' && <ValueRow hero label="Click pressure" setting={pressureKey} value={clickAt} min={0} max={1} step={0.01} fineStep={0.001}
         format={v => v === 0 ? 'Hardware click' : v.toFixed(3)}
@@ -268,9 +278,12 @@ export function TrackpadFineTune(props: Props) {
         onChange={v => writeKey(setText, pressureKey, v)} onReset={() => writeKey(setText, pressureKey, null)} />}
       {isMouse && <>
         <ValueRow hero={side === 'single'} label="Hold still while clicking" setting="TOUCHPAD_CLICK_DAMPEN" value={Math.round(dampen * 100)} min={0} max={100} step={5} fineStep={1} format={value => value === 0 ? 'Off' : `${value}%`}
-          hint="Reduce cursor motion as you press. 100% stops it." onChange={value => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN', value ? value / 100 : null)} onReset={() => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN', null)} />
-        <ValueRow label={dampen === 1 ? 'Fully still from' : 'Full damping from'} hint="Choose “At the click” to follow the click, or a lower pressure to steady the cursor earlier." setting="TOUCHPAD_CLICK_DAMPEN_THRESHOLD" value={dampenAt} min={0} max={1} step={0.01} fineStep={0.001}
-          format={value => value === 0 ? 'At the click' : `pressure ${value.toFixed(3)}`} disabled={dampen === 0 ? 'Turn on Hold still while clicking first.' : undefined}
+          hint="Reduce trackpad motion as you press. 100% stops it." onChange={value => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN', value / 100)} onReset={() => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN', null)} />
+        {!page.modeShift && <ValueRow label="Gyro click damping" setting="GYRO_CLICK_DAMPEN" value={Math.round(gyroDampen * 100)} min={0} max={100} step={5} fineStep={1}
+          format={value => value === 0 ? 'Off' : `${value}%`} hint="Both pads use this gyro setting. Set both damping amounts to 100% to stop pad and gyro motion together."
+          onChange={value => writeKey(setText, 'GYRO_CLICK_DAMPEN', value / 100)} onReset={() => writeKey(setText, 'GYRO_CLICK_DAMPEN', null)} />}
+        <ValueRow label={dampen === 1 ? 'Fully still from' : 'Full damping from'} hint="Shared by pad and gyro. Choose At the click or set a pressure to start damping earlier." setting="TOUCHPAD_CLICK_DAMPEN_THRESHOLD" value={dampenAt} min={0} max={1} step={0.01} fineStep={0.001}
+          format={value => value === 0 ? 'At the click' : `pressure ${value.toFixed(3)}`} disabled={dampen === 0 && !gyroDampen ? 'Enable trackpad or gyro damping first.' : undefined}
           onChange={value => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD', value)} onReset={() => writeKey(setText, 'TOUCHPAD_CLICK_DAMPEN_THRESHOLD', null)} />
       </>}
       <OpenRow label="Click haptics" value={clickStrength && clickEffect !== 'OFF' ? `${clickStrength}%` : 'Off'}
@@ -278,7 +291,7 @@ export function TrackpadFineTune(props: Props) {
       {(card === 'MOUSE' || card === 'MOUSE_AREA') && touchAndClick()}
     </>,
     visual: <PressureVisual key={`${page.liveDevice?.handle}:${side}`} device={page.liveDevice} side={side}
-      effect={clickEffect} intensity={clickStrength} pressure={status ? pad.pressure ?? null : null} clickAt={clickAt} dampenAt={isMouse && dampen ? dampenAt : 0} />,
+      effect={clickEffect} intensity={clickStrength} pressure={status ? pad.pressure ?? null : null} clickAt={clickAt} dampenAt={isMouse && (dampen || gyroDampen) ? dampenAt : 0} />,
   }
 
   // ---- Mouse area
@@ -343,7 +356,7 @@ export function TrackpadFineTune(props: Props) {
 
   return (
     <>
-      <SubPage open onClose={onClose} trail={['Trackpads', name]} title="Fine-tune" stepLabel="Group" backLabel="Back to Trackpads"
+      <SubPage open onClose={onClose} trail={['Trackpads', name]} title={page.modeShift ? `Fine-tune · ${page.modeShift.label}` : 'Fine-tune'} stepLabel="Group" backLabel="Back to Trackpads"
         onStep={direction => onGroup(stepGroup(groups, active, direction))}
         where={`Trackpads · ${name} · Fine-tune · ${groups.find(item => item.id === active)?.label ?? ''}${active === 'zones' ? ` · ${PARTS.find(item => item.id === zonePart)?.label}` : ''}`}>
         <div data-trackpad-fine-tune-page={side} data-pad-haptics={active === 'feel' || undefined} data-pad-preview={['speed', 'glide', 'smoothing', 'click'].includes(active) || undefined}>

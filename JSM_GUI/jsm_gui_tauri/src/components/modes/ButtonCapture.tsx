@@ -68,7 +68,15 @@ function CaptureBody({ trail, title, purpose, unavailable, onPick, onClose }: Om
       setLeft(remaining)
       if (!remaining) setListening(false)
     }, 250)
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setListening(false) } }
+    const onKey = (event: KeyboardEvent) => {
+      // The grid is outside the tab order during capture. Hand it the first
+      // keyboard navigation gesture before focus can escape to the title bar.
+      if (event.altKey || event.ctrlKey || event.metaKey ||
+        !['Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+      event.preventDefault()
+      event.stopPropagation()
+      setListening(false)
+    }
     window.addEventListener('keydown', onKey, true)
     return () => {
       delete document.body.dataset.padListening
@@ -109,7 +117,7 @@ function CaptureBody({ trail, title, purpose, unavailable, onPick, onClose }: Om
       <div className={styles.capture}>
         <div className={styles.captureListen} data-listening={live ? 'true' : undefined} role="status" aria-live="polite">
           {live
-            ? <><b>Press a button on the controller</b><span>{purpose ? `${purpose} · ` : ''}Tap it and let go, or choose one below · B cancels · {left} s</span></>
+            ? <><b>Press a button on the controller</b><span>{purpose ? `${purpose} · ` : ''}Press it or use the arrow keys to browse · B stops listening · {left} s</span></>
             : <><b>Choose a button</b><span>{purpose ? `${purpose} · ` : ''}{device ? 'Or listen again and press one on the controller.' : 'Connect a controller to press one instead.'}</span></>}
         </div>
         {!live && device && <button type="button" className={styles.captureAgain} data-hints="A:Listen;B:Cancel" onClick={() => { previous.current.clear(); setLeft(LISTEN_MS / 1000); setListening(true) }}>Listen for a button</button>}

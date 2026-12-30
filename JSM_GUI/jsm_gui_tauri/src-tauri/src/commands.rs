@@ -1671,6 +1671,46 @@ pub fn clear_recent_console_commands(app: AppHandle) -> CommandResult<Vec<String
     crate::services::console_history::clear(&app)
 }
 
+/// Called only by Paste gyro tuning. Never expose unrelated clipboard text to the renderer.
+#[tauri::command]
+pub fn read_gyro_tuning() -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::{
+            DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard},
+            Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+        };
+        struct Clipboard;
+        impl Drop for Clipboard {
+            fn drop(&mut self) { unsafe { CloseClipboard(); } }
+        }
+        const CF_UNICODETEXT: u32 = 13;
+        // Hold the clipboard only for the bounded copy, never during parsing.
+        let text = unsafe {
+            if OpenClipboard(std::ptr::null_mut()) == 0 {
+                return Err("Clipboard busy. Try Paste again.".into());
+            }
+            let _clipboard = Clipboard;
+            let data = GetClipboardData(CF_UNICODETEXT);
+            if data.is_null() { return Ok(None); }
+            let units = GlobalSize(data) / 2;
+            if units == 0 || units > 640_000 { return Ok(None); }
+            let ptr = GlobalLock(data) as *const u16;
+            if ptr.is_null() { return Err("Clipboard unavailable. Try Paste again.".into()); }
+            let slice = std::slice::from_raw_parts(ptr, units);
+            let end = slice.iter().position(|v| *v == 0).unwrap_or(units);
+            let text = String::from_utf16(&slice[..end]);
+            GlobalUnlock(data);
+            text.ok()
+        };
+        let Some(value) = text.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else { return Ok(None) };
+        if value["format"] != "jsm-tuning-v1" || value["kind"] != "gyro" { return Ok(None); }
+        return Ok(value["text"].as_str().filter(|s| s.len() <= 100_000).map(String::from));
+    }
+    #[cfg(not(windows))]
+    Err("Paste from the desktop clipboard is unavailable.".into())
+}
+
 /// The app in front other than this one (Library ▸ Launch with game's "Right
 /// now"); changes arrive as the "foreground-app" event.
 #[tauri::command]

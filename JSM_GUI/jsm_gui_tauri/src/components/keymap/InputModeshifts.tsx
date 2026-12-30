@@ -1,3 +1,5 @@
+import type { TelemetryDevice } from '../../hooks/useTelemetry'
+import { controllerSupportsInput } from '../../utils/controllerStatus'
 import { detachStickMenu } from '../../utils/stickMenus'
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -42,13 +44,16 @@ type SectionActionProps = {
 export type InputModeshiftsProps = {
   renderEditor?: (trigger: string) => ReactNode
   initiallyOpen?: boolean
+  initialZone?: string
+  liveDevice?: TelemetryDevice
+  inputDevice?: TelemetryDevice
   controllerFamily?: ControllerVisualFamily
   target: ModeshiftTarget
   text: string
   onChange: Dispatch<SetStateAction<string>>
   modifiers: { value: string; label: string; disabled?: boolean }[]
   virtualControllerType: VirtualControllerType
-  onEnableVirtualController?: () => void
+  onEnableVirtualController?: (scheme?: 'XBOX' | 'DS4') => void
   beginValueCapture: (key: string, label: string, onCaptured: (value: string) => void) => void
   isCapturingValue: (key: string) => boolean
   captureLabel: string
@@ -105,7 +110,7 @@ const heldInputName = (target: ModeshiftTarget, modifiers: InputModeshiftsProps[
  * out of the card's pickers here the same way it does for an input whose
  * chords live in this panel.
  */
-export function ShiftedBinding({ button, trigger, defaultOpen, rowLabel, subtitle, xAction, embedded, ...props }: InputModeshiftsProps & {
+export function ShiftedBinding({ button, trigger, defaultOpen, rowLabel, emptyLabel, subtitle, xAction, embedded, ...props }: InputModeshiftsProps & {
   button: ButtonDefinition
   trigger: string
   defaultOpen?: boolean
@@ -113,6 +118,7 @@ export function ShiftedBinding({ button, trigger, defaultOpen, rowLabel, subtitl
   embedded?: boolean
   /** The row's own name where the section around it names the input ("Region 1 · Ping"). */
   rowLabel?: string
+  emptyLabel?: string
   subtitle?: string
   xAction?: { label: string; run: () => void }
 }) {
@@ -180,6 +186,7 @@ export function ShiftedBinding({ button, trigger, defaultOpen, rowLabel, subtitl
       defaultOpen={defaultOpen}
       embedded={embedded}
       label={rowLabel}
+      emptyLabel={emptyLabel}
       subtitle={subtitle}
       xAction={xAction}
       rows={rows}
@@ -291,7 +298,16 @@ function PadModeshiftBody({ trigger, heldName, ...props }: InputModeshiftsProps 
   const { target, text, onChange } = props
   const pad = target.pad!
   const shifted = useShiftedPad(text, trigger, target)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(props.initialZone ?? null)
+  useEffect(() => {
+    if (!props.initialZone) return
+    const id = requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-modeshift-editor] [data-input-command="${CSS.escape(trigger + ',' + props.initialZone!)}"] > summary`)
+      row?.focus({ preventScroll: true })
+      row?.scrollIntoView({ block: 'center' })
+    })
+    return () => cancelAnimationFrame(id)
+  }, [props.initialZone, trigger])
   const projected = useMemo(() => projectModeshift(text, trigger), [text, trigger])
   const setProjected = useCallback<Dispatch<SetStateAction<string>>>(update => {
     const next = typeof update === 'function' ? update(projected) : update
@@ -300,6 +316,7 @@ function PadModeshiftBody({ trigger, heldName, ...props }: InputModeshiftsProps 
   const areas = useMouseAreaConfig({ readText: projected, setConfigText: setProjected, settingPrefix: `${trigger},` })
   const area = areas[pad.keyPrefix]
   const side = pad.side === 'shared' ? 'single' : pad.side
+  const status = side === 'right' ? props.liveDevice?.status?.rightPad : props.liveDevice?.status?.leftPad
   const menuKey = `${pad.keyPrefix || 'TOUCH'}:${trigger}`
   const card: TouchpadModeCardConfig = {
     mode: shifted.mode, dualStageMode: shifted.read('TOUCHPAD_DUAL_STAGE_MODE'), gridColumns: shifted.columns, gridRows: shifted.rows, gridShape: shifted.shape,
@@ -310,9 +327,9 @@ function PadModeshiftBody({ trigger, heldName, ...props }: InputModeshiftsProps 
   const click = buttons.find(button => button.command === (pad.side === 'left' ? 'MISC3' : pad.side === 'right' ? 'MISC2' : 'CAPTURE'))
   const touch = buttons.find(button => button.command === (pad.side === 'left' ? 'MISC4' : 'TOUCH'))
   return <SettingPrefix prefix={`${trigger},`}>
-    <TrackpadsPage readText={projected} setText={setProjected}
+    <TrackpadsPage readText={projected} setText={setProjected} liveDevice={props.liveDevice}
       modeShift={{ trigger, label: isReleasedInput(trigger) ? `${heldName} released` : `${heldName} held` }} dualPadController={pad.side !== 'shared'}
-      pads={[{ side, card, regions: shifted.regions, menu: resolveOverlayMenus(text)[menuKey], menuKey, live: props.livePad ?? null,
+      pads={[{ side, card, regions: shifted.regions, menu: resolveOverlayMenus(text)[menuKey], menuKey, live: props.livePad ?? null, pressure: status?.pressure, speed: status?.speed,
         touch, click, modeshiftTarget: target }]}
       padAspect={props.padAspect ?? 1} selectedRegion={selected} onSelectRegion={setSelected}
       renderButton={(button, options) => <ShiftedBinding {...props} trigger={trigger} button={button} defaultOpen={options?.defaultOpen}
@@ -375,13 +392,13 @@ function StickModeshiftBody({ trigger, ...props }: InputModeshiftsProps & { trig
     const find = (command: string) => list.find(button => button.command === command)
     return { directions: list.filter(button => new RegExp(`^${prefix}(UP|DOWN|LEFT|RIGHT)$`).test(button.command)),
       rotation: list.filter(button => new RegExp(`^${prefix}(LEFT|RIGHT)$`).test(button.command)),
-      click: find(`${prefix}3`), ring: find(`${prefix}RING`), touch: find(`${prefix}TOUCH`) }
+      click: find(`${prefix}3`), ring: find(`${prefix}RING`), touch: controllerSupportsInput(props.inputDevice, `${prefix}TOUCH`) ? find(`${prefix}TOUCH`) : undefined }
   }
   const segments = (side: 'left' | 'right') => Array.from({ length: Math.max(2, Math.min(25, Number(getKeymapValue(projected, `${side.toUpperCase()}_STICK_MENU_SIZE`)) || 8)) }, (_, i) => ({
     command: `${side === 'left' ? 'L' : 'R'}M${i + 1}`, descriptionKey: 'keymap.stickSegment', playstation: `Segment ${i + 1}`, xbox: `Segment ${i + 1}`,
   }))
-  return <SettingPrefix prefix={`${trigger},`}><SticksPage readText={projected} setText={setProjected}
-    modeShift={{ trigger, label: heldInputName(props.target, props.modifiers, trigger), side }}
+  return <SettingPrefix prefix={`${trigger},`}><SticksPage readText={projected} setText={setProjected} liveDevice={props.liveDevice}
+    modeShift={{ trigger, label: `${heldInputName(props.target, props.modifiers, trigger)} ${isReleasedInput(trigger) ? 'released' : 'held'}`, side }}
     inputs={{ left: inputs('left'), right: inputs('right') }}
     onModeChange={(SIDE, value) => props.onChange(previous => writeModeshift(detachStickMenu(previous, side, trigger), trigger, `${SIDE}_STICK_MODE`, value || 'NO_MOUSE'))}
     renderButton={(button, options) => <ShiftedBinding {...props} trigger={trigger} button={button} defaultOpen={options?.defaultOpen} rowLabel={options?.label} subtitle={options?.subtitle} xAction={options?.xAction} />}
@@ -404,13 +421,13 @@ function TriggerModeshiftBody({ trigger, ...props }: InputModeshiftsProps & { tr
   }, [props.onChange, projected, trigger])
   const read = (key: string, fallback = '') => getKeymapValue(projected, key) ?? fallback
   const write = (key: string, value: string) => props.onChange(previous => writeModeshift(previous, trigger, key, value))
-  return <SettingPrefix prefix={`${trigger},`}><TriggersPage readText={projected} setText={setProjected}
-    modeShift={{ trigger, label: heldInputName(props.target, props.modifiers, trigger), side }}
+  return <SettingPrefix prefix={`${trigger},`}><TriggersPage readText={projected} setText={setProjected} liveDevice={props.liveDevice}
+    modeShift={{ trigger, label: `${heldInputName(props.target, props.modifiers, trigger)} ${isReleasedInput(trigger) ? 'released' : 'held'}`, side }}
     zlMode={read('ZL_MODE', 'NO_FULL')} zrMode={read('ZR_MODE', 'NO_FULL')} onModeChange={(side, value) => write(side === 'left' ? 'ZL_MODE' : 'ZR_MODE', value)}
     threshold={Number(read('TRIGGER_THRESHOLD', '0.5'))} onThresholdChange={value => write('TRIGGER_THRESHOLD', value)}
     adaptiveValue={read('ADAPTIVE_TRIGGER', 'OFF')} onAdaptiveChange={value => write('ADAPTIVE_TRIGGER', value)}
     buttons={{ left: TRIGGER_BUTTONS.filter(button => /^ZLF?$/.test(button.command)), right: TRIGGER_BUTTONS.filter(button => /^ZRF?$/.test(button.command)) }}
-    renderButton={(button, options) => <ShiftedBinding {...props} trigger={trigger} button={button} defaultOpen={options?.defaultOpen} rowLabel={options?.label} subtitle={options?.subtitle} />}
+    renderButton={(button, options) => <ShiftedBinding {...props} trigger={trigger} button={button} defaultOpen={options?.defaultOpen} rowLabel={options?.label} subtitle={options?.subtitle} emptyLabel={options?.emptyLabel} />}
     renderModeshifts={() => null} describe={command => ({ binding: describeBinding(read(command), t), label: getBindingLabel(projected, command) })}
     virtualControllerType={props.virtualControllerType}
     onVirtualControllerTypeChange={value => props.onChange(previous => updateKeymapEntry(previous, 'VIRTUAL_CONTROLLER', [value]))} />
@@ -482,7 +499,7 @@ function ShiftEditor({ trigger, triggers, onRename, onRemove, onClose, onPickBut
  * "Hold which button?" sheet the Chords page uses. Unlike Steam
  * Input a control can have any number of these.
  */
-export function InputModeshifts(props: InputModeshiftsProps & { heading?: ReactNode }) {
+export function InputModeshifts(props: InputModeshiftsProps & { heading?: ReactNode; inline?: boolean }) {
   const { t } = useTranslation()
   const [editing, setEditing] = useState<string | null>(null)
   // 'new' / 'new-released' add a shift; 'change' rebinds the open one.
@@ -520,44 +537,60 @@ export function InputModeshifts(props: InputModeshiftsProps & { heading?: ReactN
 
   // Opened for one held button from elsewhere (a chord's "Also shifts", a stick
   // mode shift chip, Controller action ▸ Stick mode shift): its editor.
+  const returnToReview = useRef<(() => void) | undefined>(undefined)
+  const [initialZone, setInitialZone] = useState<string>()
   const shiftRequest = useModeshiftRequestVersion()
   useEffect(() => {
+    if (!props.inline || !shiftRequest) return
+    const triggerSide = target.mode?.key === 'ZL_MODE' ? 'left' : target.mode?.key === 'ZR_MODE' ? 'right' : null
+    const side = triggerSide ?? target.pad?.side
+    if (!side || side !== shiftRequest.side) return
+    const request = takeModeshiftRequest(triggerSide ? 'triggers' : 'touchpad', side)
+    if (!request || !triggers.includes(request.trigger)) return
+    returnToReview.current = request.onReturn
+    setInitialZone(request.zone)
+    setEditing(request.trigger)
+  }, [props.inline, shiftRequest, target.mode?.key, target.pad?.side, triggers])
+  useEffect(() => {
     const side = target.mode?.key === 'LEFT_STICK_MODE' ? 'left' : target.mode?.key === 'RIGHT_STICK_MODE' ? 'right' : null
-    if (!side || !shiftRequest || shiftRequest.side !== side) return
+    if (props.inline || !side || !shiftRequest || shiftRequest.side !== side) return
     const request = takeModeshiftRequest('joysticks', side)
     if (!request) return
     if (!modeshiftTriggers(text, target).includes(request.trigger)) {
       if (!request.create) return
       props.onChange(previous => addModeshift(previous, target, request.trigger))
     }
+    returnToReview.current = request.onReturn
     setEditing(request.trigger)
   }, [shiftRequest]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const taken = triggers.map(trigger => heldInput(trigger))
   const rebinding = picking === 'change' && editing ? editing : null
   return (
-    <section ref={anchor} className={styles.list} aria-label={`${target.title} mode shifts`} data-modeshift-list={target.id}>
-      <header className={styles.listHeader}>
+    <section ref={anchor} className={props.inline ? styles.entries : styles.list} aria-label={`${target.title} mode shifts`} data-modeshift-list={props.inline ? undefined : target.id}>
+      {!props.inline && <header className={styles.listHeader}>
         <h1 className={styles.listTitle}>{props.heading ?? t('keymap.inputModeshiftHeading', '{{input}} mode shifts', { input: target.title })}</h1>
         <p className={styles.listDescription}>{t('keymap.inputModeshiftDescription', 'Hold another button to use alternate controls for this input. Release it to return to the normal controls.')}</p>
-      </header>
+      </header>}
       <div className={styles.entries}>
         <h2 className={styles.listHeading}>{triggers.length
           ? t('keymap.inputModeshiftConfigured', 'Configured mode shifts')
           : t('keymap.inputModeshiftEmpty', 'No mode shifts yet')}</h2>
         {triggers.map(trigger => <ShiftRow key={trigger} {...props} trigger={trigger} onOpen={() => setEditing(trigger)} />)}
-        <OpenRow label={t('keymap.inputModeshiftAdd', 'Add mode shift')}
+        {!props.inline && <OpenRow label={t('keymap.inputModeshiftAdd', 'Add mode shift')}
           hint={t('keymap.inputModeshiftAddHint', 'Choose a button to hold, then configure its alternate controls')}
-          icon={<Icon name="add" size={20} />} onOpen={() => setPicking('new')} hints="A:Pick button;B:Back" data={{ 'data-add-modeshift': '' }} />
+          icon={<Icon name="add" size={20} />} onOpen={() => setPicking('new')} hints="A:Pick button;B:Back" data={{ 'data-add-modeshift': '' }} />}
       </div>
-      <AdvancedDisclosure className={styles.activationOptions} label={t('keymap.inputModeshiftAdvanced', 'Advanced activation')}
+      {!props.inline && <AdvancedDisclosure className={styles.activationOptions} label={t('keymap.inputModeshiftAdvanced', 'Advanced activation')}
         summary={t('keymap.inputModeshiftAdvancedSummary', 'Apply a mode shift while a button is released')}>
         <OpenRow label={t('keymap.inputModeshiftReleasedAdd', 'Add released-button mode shift')}
           hint={t('keymap.inputModeshiftReleasedHint', 'Alternate controls apply whenever the chosen button is not held')}
           onOpen={() => setPicking('new-released')} hints="A:Pick button;B:Back" data={{ 'data-add-modeshift-released': '' }} />
-      </AdvancedDisclosure>
+      </AdvancedDisclosure>}
       {editing && triggers.includes(editing) && (
-        <ShiftEditor {...props} trigger={editing} triggers={triggers} onRename={rename} onClose={() => setEditing(null)}
+        <ShiftEditor {...props} initialZone={initialZone} trigger={editing} triggers={triggers} onRename={rename} onClose={() => { setEditing(null); setInitialZone(undefined)
+          returnToReview.current?.()
+          returnToReview.current = undefined }}
           onRemove={() => remove(editing)} onPickButton={() => setPicking('change')} />
       )}
       {picking && (

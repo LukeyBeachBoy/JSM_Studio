@@ -252,6 +252,10 @@ export function TimingPage({ onRemoveLines, libraryKey, configName, onOpenConfig
 
   const preset = presetOf(values)
   const usePreset = (value: string) => {
+    if (value === 'custom') {
+      document.querySelector<HTMLElement>('[data-timing-row="hold"]')?.focus()
+      return
+    }
     const chosen = TIMING_PRESETS.find(item => item.value === value)
     if (!chosen) return
     setDraft(previous => ({ ...previous, holdPressMs: chosen.hold, dblPressMs: chosen.dbl, simPressMs: chosen.sim }))
@@ -261,10 +265,12 @@ export function TimingPage({ onRemoveLines, libraryKey, configName, onOpenConfig
 
   return (
     <SettingsColumns asideLabel="Every row has a test" main={<>
-      <ModeCards columns={3} value={preset} onChange={usePreset} label={undefined}
-        options={TIMING_PRESETS.map(item => ({ value: item.value, label: item.label, caption: item.caption }))}
-        more={preset === 'custom' ? { label: 'Custom', caption: `Hold ${seconds(values.holdPressMs)} · your own numbers`, current: true, onOpen: () => document.querySelector<HTMLElement>('[data-timing-row="hold"]')?.focus() } : undefined} />
-      <div className={styles.sectionBody} data-nav-region="timing">
+      <ModeCards columns={preset === 'custom' ? 4 : 3} value={preset} onChange={usePreset}
+        options={[
+          ...TIMING_PRESETS.map(({ value, label, caption }) => ({ value, label, caption })),
+          ...(preset === 'custom' ? [{ value: 'custom', label: 'Custom', caption: `Hold ${seconds(values.holdPressMs)}` }] : []),
+        ]} />
+      <div className={styles.sectionBody}>
         {row('hold', () => <ValueRow label="Hold time" hint="Longer than this and a press is a hold" setting="HOLD_PRESS_TIME" global value={values.holdPressMs / 1000} min={0.05} max={1} step={0.01} fineStep={0.005}
           format={value => `${value.toFixed(2)} s`} onChange={value => set({ holdPressMs: Math.round(value * 1000) })} onReset={() => set({ holdPressMs: JSM_DEFAULTS.holdPressMs })} onX={tryIt('hold')} data={{ 'data-timing-row': 'hold' }} />)}
         {row('double', () => <ValueRow label="Double-tap window" hint="The second tap has to land within this" setting="DBL_PRESS_WINDOW" global value={values.dblPressMs / 1000} min={0.05} max={1} step={0.01} fineStep={0.005}

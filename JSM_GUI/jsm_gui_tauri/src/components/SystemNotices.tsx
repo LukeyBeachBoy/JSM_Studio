@@ -64,6 +64,7 @@ type ConfigErrorsProps = {
   errors: ConfigError[]
   /** The applied text, to show the lines around the first error when it is in the profile itself. */
   appliedText?: string | null
+  editor?: boolean
   onOpenSource: (error: ConfigError) => void
   onDismiss: () => void
   compact?: boolean
@@ -72,9 +73,15 @@ type ConfigErrorsProps = {
 // Couldn't load a line (System States 17e): which line, why, the lines around
 // it, and a way straight to it. JoyShockMapper skips a line it cannot use and
 // applies the rest, so this says exactly that rather than "nothing applied".
-export function ConfigErrors({ errors, appliedText, onOpenSource, onDismiss, compact }: ConfigErrorsProps) {
+export function ConfigErrors({ errors, appliedText, onOpenSource, onDismiss, compact, editor }: ConfigErrorsProps) {
   const first = errors[0]
   if (!first) return null
+  if (editor) return <section className={styles.banner} role="alert" aria-label="Check configuration">
+    <Icon name="error" size={20} />
+    <span className={styles.bannerText}><b>{fileName(first.profile)} · Line {first.line}</b> {first.reason}{errors.length > 1 ? ` (${errors.length} issues)` : ''}</span>
+    <button type="button" className="button button--primary button--sm" data-hints="A:Open source;B:Home" onClick={() => onOpenSource(first)}>Fix line {first.line}</button>
+    <button type="button" className="button button--secondary button--sm" onClick={() => { onDismiss(); focusPageStart() }}>Dismiss</button>
+  </section>
   if (compact) return <section className={styles.banner} role="alert" aria-label="Configuration errors">
     <Icon name="error" size={20} />
     <span className={styles.bannerText}><b>{fileName(first.profile)}: {errors.length === 1 ? 'a line was skipped' : `${errors.length} lines were skipped`}.</b> {first.reason}</span>

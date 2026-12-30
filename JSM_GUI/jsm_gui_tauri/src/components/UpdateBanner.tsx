@@ -28,7 +28,7 @@ export function UpdateBanner() {
       <button type="button" className={styles.updateBannerAction} disabled={phase === 'opening'} onClick={() => void openRelease()}>
         {phase === 'opening' ? 'Opening…' : phase === 'error' ? 'Try again' : 'View release'}
       </button>
-      <button type="button" className={styles.updateBannerLater} onClick={() => { setDismissed(version); focusPageStart() }}>Later</button>
+      <button type="button" className={styles.updateBannerLater} data-update-later="" onClick={() => { setDismissed(version); focusPageStart() }}>Later</button>
     </div>
   )
 }

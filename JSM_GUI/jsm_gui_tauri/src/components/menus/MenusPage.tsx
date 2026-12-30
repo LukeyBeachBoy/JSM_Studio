@@ -1,3 +1,5 @@
+import { migrateVirtualBindings } from '../../utils/virtualController'
+import { updateKeymapEntry } from '../../utils/keymap'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TelemetrySample } from '../../hooks/useTelemetry'
@@ -172,7 +174,7 @@ export function MenusPage({ text, setText, configName, resizeDraft, controllerSc
     const actions = type === 'RADIAL' && menu.actions.length === 1 ? resizeDraft.resize(controllerScope, menu, 2).actions : menu.actions
     writeChange({ type, actions })
   }
-  const enableOutput = () => setText(previous => previous + '\nVIRTUAL_CONTROLLER = XBOX\n')
+  const enableOutput = (scheme: 'XBOX' | 'DS4' = 'XBOX') => setText(previous => updateKeymapEntry(migrateVirtualBindings(previous, scheme), 'VIRTUAL_CONTROLLER', [scheme]))
 
   useEffect(() => {
     if (!review || menu?.id !== review.menuId || !menu) return
@@ -335,7 +337,7 @@ export function MenusPage({ text, setText, configName, resizeDraft, controllerSc
   if (!catalog.menus.length && !catalog.problem) return (
     <div className={styles.page} data-virtual-menus-page="" data-empty="">
       <TemplateCards onPick={create} deviceType={deviceType} />
-      {editProblem && <p role="alert" className={styles.alert}>{editProblem}</p>}
+      {!details && editProblem && <p role="alert" className={styles.alert}>{editProblem}</p>}
     </div>
   )
 
@@ -378,7 +380,7 @@ export function MenusPage({ text, setText, configName, resizeDraft, controllerSc
       <section className={styles.centre} aria-label={menu?.name ?? 'Menu'}>
         {catalog.problem ? <p role="alert" className={styles.alert}>{catalog.problem}</p> : menu && <>
           <header className={styles.title}><h2>{menu.name}</h2><span>{behaviourSentence(menu, deviceType)}</span></header>
-          {editProblem && <p role="alert" className={styles.alert}>{editProblem}</p>}
+          {!details && editProblem && <p role="alert" className={styles.alert}>{editProblem}</p>}
           {deviceType === 25 && menu.attachments.some(a => !menuSourceAvailable(a.source, deviceType)) && <div className={styles.alert} role="alert">
             <p>This menu uses an input the Azeron does not have. Use its thumbstick to pick a slice.</p>
             <button type="button" onClick={() => change({ attachments: menu.attachments.map(a => menuSourceAvailable(a.source, deviceType) ? a : { ...a, source: 'LSTICK' }) })}>Use thumbstick</button>
@@ -509,9 +511,12 @@ export function MenusPage({ text, setText, configName, resizeDraft, controllerSc
       </Sheet>}
       {menu && sheet === 'icon' && action && <IconPickerPage value={action.icon} itemLabel={action.label || slotName} item={`${menu.id}:${slotIndex}`} menuName={menu.name}
         onChange={icon => { changeAction(slotIndex, { icon }); setSheet('name') }} onClose={() => setSheet('name')} />}
-      {menu && details && <MenuDetails menu={menu} menus={catalog.menus} panel={details} deviceType={deviceType} family={family}
+      {menu && details && <MenuDetails editProblem={editProblem}
+        openerNames={[...new Set((openers.get(menu.id) ?? []).map(({input, layer}) =>
+          `${inputDisplayName(input, family)} (${layer?.name ?? 'Default'})`))]}
+        menu={menu} menus={catalog.menus} panel={details} deviceType={deviceType} family={family}
         onChange={change} onRename={() => renameMenu(menu)} onEditCentre={() => setSheet('center')} onPositionAll={() => setPositioning('all')}
-        onDelete={() => { update(catalog.menus.filter(old => old.id !== menu.id)); setDetails(null); setSelected(null) }} onClose={() => setDetails(null)} />}
+        onDelete={() => { update(catalog.menus.filter(old => old.id !== menu.id)); setDetails(null); setSelected(null) }} onClose={() => { setEditProblem(null); setDetails(null) }} />}
       {menu && positioning && <MenuPositionPage menu={menu} menus={catalog.menus} all={positioning === 'all'} onAll={() => setPositioning('all')}
         onChange={(id, patch) => update(catalog.menus.map(item => item.id === id ? { ...item, placement: { ...item.placement, ...patch } } : item))} onClose={() => setPositioning(null)} />}
       {creating && <SubPage open onClose={() => setCreating(false)} trail={['Menus']} title="New menu">
@@ -559,7 +564,7 @@ function Stepper({ label, value, min, max, caption, onChange }: { label: string;
 
 /** A slice's action on the binding sheet (BIND's BindingSheetBody). */
 function SlotSheet({ menu, index, family, controller, enableOutput, onIcon, onRename, onChange, onClose }: {
-  menu: VirtualMenu; index: number; family: ReturnType<typeof controllerVisualFamily>; controller: VirtualControllerType; enableOutput: () => void
+  menu: VirtualMenu; index: number; family: ReturnType<typeof controllerVisualFamily>; controller: VirtualControllerType; enableOutput: (scheme?: 'XBOX' | 'DS4') => void
   onIcon: (icon: string) => void; onRename: (label: string) => void; onChange: (binding: string) => void; onClose: () => void
 }) {
   const { t } = useTranslation()

@@ -50,6 +50,17 @@ const behaviourText = (behaviour: BindingOutputBehavior, out: string, input: str
 })[behaviour]
 
 /** The Fine-tune fold row's value: "Default", or what has been changed. */
+export function nameAction(api: BindingApi, command: BindingCommand, activation: string, out: string, configName: string | null | undefined, t: TFunction) {
+  if (!api.setName) return
+  requestValueEntry({
+    title: t('bind.renameAction', 'Name this action'), input: api.button.command,
+    where: `${configName ?? ''} · ${api.longName} · ${activation}`, eyebrow: `${api.longName} · ${activation} sends ${out}`,
+    hint: t('bind.renameActionHint', 'Shown beside it on the binding sheet and the overlay'),
+    value: api.nameOf(command) ?? '', suggestions: nameSuggestions([out]),
+    onDone: value => api.setName?.(command, value.trim()),
+  })
+}
+
 export function fineTuneSummary(_api: BindingApi, command: BindingCommand | undefined, t: TFunction) {
   const parts: string[] = []
   if (command && command.outputBehavior !== 'normal') parts.push(t(BEHAVIOUR_LABELS[command.outputBehavior][0], BEHAVIOUR_LABELS[command.outputBehavior][1]))
@@ -119,15 +130,7 @@ export function FineTunePage({ api, activation, activationName, commandId, onMov
     unavailable: limits.allowed.has(behaviour) ? undefined : limits.reason,
   }))
 
-  const rename = () => {
-    if (!command || !api.setName) return
-    requestValueEntry({
-      title: t('bind.renameAction', 'Name this action'), input: api.button.command, where: `${shell.configName ?? ''} · ${api.longName} · Fine-tune · Name`, eyebrow: `${api.longName} · ${activationName} sends ${out}`,
-      hint: t('bind.renameActionHint', 'Shown beside it on the binding sheet and the overlay'),
-      value: api.nameOf(command) ?? '', suggestions: nameSuggestions([out]),
-      onDone: value => api.setName?.(command, value.trim()),
-    })
-  }
+  const rename = () => { if (command) nameAction(api, command, activationName, out, shell.configName, t) }
   const menuItems: MenuItem[] = [
     { label: t('bind.renameAction', 'Name this action'), icon: <Icon name="details" size={16} />, disabled: !command || !api.setName, onSelect: rename },
     { label: t('keymap.copy', 'Copy'), icon: <Icon name="copy" size={16} />, disabled: !command || !api.copy || command.source.kind !== 'row', onSelect: () => command && api.copy?.([command]) },

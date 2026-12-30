@@ -5,7 +5,6 @@ import type { TFunction } from 'i18next'
 import { LayerUsageContext } from '../../LayerBar'
 import { useShell } from '../../../shell/ShellContext'
 import { Icon, type IconName } from '../../icons/Icon'
-import { PickerPage } from '../pickers/PickerPage'
 import { readVirtualMenus } from '../../../utils/virtualMenus'
 import { parseMenuCommand } from '../../../utils/menuCommands'
 import { OpenRow } from '../../ui/console'
@@ -25,13 +24,14 @@ import {
 } from './model'
 import { MoreArt } from './art'
 import { PairPicker } from './PairPicker'
-import { FineTunePage, fineTuneSummary } from './FineTunePage'
+import { FineTunePage, fineTuneSummary, nameAction } from './FineTunePage'
 import { WhileHoldingPage } from './WhileHoldingPage'
+import { shiftDirectory } from '../../../utils/shiftDirectory'
 import { requestModeshift } from '../../sticks/inputSide'
 import { focusSoon, useTurboDefault, usePadButtons } from './hooks'
 import styles from './binding.module.css'
 
-// Configured actions come first. Adding opens an explicit action-type choice;
+// Configured actions come first. Add and Edit share one searchable picker;
 // editing a row changes only that action, preserving its siblings.
 
 const RARE_TEXT: Record<RareActivation, { title: string; text: (input: string, output: string) => string; action: string }> = {
@@ -57,18 +57,25 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
   const { layers, menuUses, text = '', onNavigate } = useContext(LayerUsageContext)
   // What holding (or letting go of) this input changes elsewhere: the binding
   // lives on the other input ("!MISC6,RSR = NONE" is R4's), so each row opens it.
+  // The pad editor owns the entire shifted pad, including unused grid cells.
+  // Show one link per shift without hiding independent chords or tuning rows.
+  const padShifts = useMemo(() => api.shifted ? [] : shiftDirectory([{ layerId: '', layerName: '', text }])
+    .filter(row => row.editor?.page === 'touchpad' && row.trigger.replace(/^!/, '') === api.button.command.toUpperCase()
+      && row.changes.some(([key]) => key.endsWith('_TOUCHPAD_MODE') || key.endsWith('_GRID_SHAPE'))),
+  [text, api.shifted, api.button.command])
   const changes = useMemo(() => {
     const command = api.button.command.toUpperCase()
     if (api.shifted) return []
     const entries = layerEntries(text)
     return inputUsage(text, command, layers)
       .filter(use => use.kind === 'shift' && use.target.toUpperCase() !== command)
+      .filter(use => !padShifts.some(row => row.trigger.startsWith('!') === Boolean(use.released) && row.changes.some(([key]) => key === use.target)))
       .map(use => {
         const button = isControllerInput(use.target)
         const value = (entries[`${use.released ? '!' : ''}${command},${use.target}`] ?? '').split('#')[0].trim()
         return { ...use, button, name: button ? inputDisplayName(use.target, api.family) : readableSetting(use.target), value }
       })
-  }, [text, layers, api.button.command, api.shifted, api.family])
+  }, [text, layers, api.button.command, api.shifted, api.family, padShifts])
   // A button's chord is R4's (`!MISC6,RSR`): its row opens R4's sheet on its
   // Chords page, where it is listed and edited. On Layout that sheet takes this
   // one's place; elsewhere this one closes and R4's opens on the same page. A
@@ -88,7 +95,6 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState<ActivationRef>(initial ?? { kind: 'regular' })
   const [view, setView] = useState<'grid' | 'more'>('grid')
-  const [adding, setAdding] = useState(false)
   const [picking, setPicking] = useState<Picking | null>(null)
   const [pairPick, setPairPick] = useState<{ kind: 'simultaneous' | 'diagonal'; initial?: string; command?: BindingCommand } | null>(null)
   // Fine-tune: true for the activation's first command, or one chip's command (Y on a chip).
@@ -109,8 +115,8 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
   const rareSet = commands.filter((_, index) => { const of = activations[index]; return of && isRare(of.kind) })
   const turboCommand = commands.find(command => command.triggerKind === 'turbo')
   const output = (command: BindingCommand) => describeCommandOutput(command, layers, t, menus) || t('keymap.commandNoOutput', 'Nothing yet')
-  const sendsOf = (activation: ActivationRef) => { const own = commandsFor(commands, activation); const real = own.filter(command => !isNone(command)); return real.length ? real.map(output).join(' + ') : own.length ? t('bind.none', 'None') : '' }
-  const onlyChanges = changes.length > 0 && !showOwn && !embedded && !commands.some(command => command.outputValue.trim() && !isNone(command))
+  const sendsOf = (activation: ActivationRef) => { const own = commandsFor(commands, activation); const real = own.filter(command => !isNone(command)); return real.length ? real.map(command => [api.nameOf(command), output(command)].filter(Boolean).join(' · ')).join(' + ') : own.length ? t('bind.none', 'None') : '' }
+  const onlyChanges = !padShifts.length && changes.length > 0 && !showOwn && !embedded && !commands.some(command => command.outputValue.trim() && !isNone(command))
   const selectedName = selected.with ? `${activationLabel(selected.kind, t).replace(/…$/, '')} ${inputDisplayName(selected.with, api.family)}` : activationLabel(selected.kind, t)
 
   // A tile asked for from outside (X on the row, Details' "Open in…").
@@ -127,12 +133,11 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
     // After the picker has handed focus back (landing on a tile selects it).
     if (to) window.setTimeout(() => { setSelected(to); setView('grid'); focusSoon(() => root.current, isRare(to.kind) ? '[data-when="more"]' : `[data-when="${to.kind}"]`) }, 150)
   }, [commands])
-  const add = (kind: SendKind) => {
-    modeSeen.current = kind === 'mode' ? new Set(commands.filter(command => command.source.kind === 'layerAction').map(command => command.id)) : null
+  const add = (activation = selected) => {
+    modeSeen.current = new Set(commands.filter(command => command.source.kind === 'layerAction').map(command => command.id))
     // Only an empty placeholder may be replaced when adding an action.
-    const placeholder = selectedCommands.find(command => command.source.kind === 'row' && (!command.outputValue || isNone(command))) ?? null
-    setAdding(false)
-    setPicking({ kind, activation: selected, command: placeholder })
+    const placeholder = commandsFor(commands, activation).find(command => command.source.kind === 'row' && (!command.outputValue || isNone(command))) ?? null
+    setPicking({ kind: 'key', activation, command: placeholder })
   }
   const choose = (patch: BindingCommandPatch) => {
     if (!picking) return
@@ -146,15 +151,26 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
     }
   }
 
-  const rename = () => renameInput(api, t, shell.configName ?? undefined, primary ? output(primary) : '', activationLabel(selected.kind, t))
+  const rename = () => renameInput(api, t, shell.configName ?? undefined)
   const clearSelected = () => { if (selectedCommands.length) api.clear(selectedCommands) }
 
   usePadButtons(root, (button, target) => {
-    if (adding || picking || fineTune || whileHolding || pairPick) return false
+    if (picking || fineTune || whileHolding || pairPick) return false
     if (button === 'Y') {
       if (target.closest('[data-own-y]')) return false
       const chipY = target.closest<HTMLElement>('[data-chip-command]:not([aria-disabled="true"])')
       if (chipY?.dataset.chipCommand && realCommands.length > 1) { setFineTune(chipY.dataset.chipCommand); return true }
+      if (target.closest('[data-when]') && realCommands.length === 1 && primary && api.setName &&
+          primary.source.kind !== 'special' && primary.source.kind !== 'stickShift') {
+        nameAction(api, primary, selectedName, output(primary), shell.configName, t)
+        return true
+      }
+      if (chipY) {
+        const command = realCommands.find(item => item.id === chipY.dataset.chipCommand)
+        if (!command || !api.setName || command.source.kind === 'stickShift') return false
+        nameAction(api, command, selectedName, output(command), shell.configName, t)
+        return true
+      }
       rename()
       return Boolean(api.onRename)
     }
@@ -177,16 +193,18 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
 
   const tileHints = (activation: ActivationRef, set: boolean) => {
     const label = activationLabel(activation.kind, t)
+    const actions = commandsFor(commands, activation).filter(command => !isNone(command))
+    const canName = actions.length === 1 && api.setName && !['special', 'stickShift'].includes(actions[0].source.kind)
     return [
       set ? `A:${t('bind.reviewActions', 'Review actions')}` : `A:${t('bind.chooseWhat', 'Choose what {{activation}} sends', { activation: label })}`,
       set ? 'X:Clear' : '',
-      api.onRename ? 'Y:Rename' : '',
+      canName ? 'Y:Name action' : api.onRename ? 'Y:Rename input' : '',
       'B:Done',
     ].filter(Boolean).join(';')
   }
   const onTileA = (activation: ActivationRef) => {
     if (commandsFor(commands, activation).some(command => !isNone(command))) focusSoon(() => root.current, '[data-chip-command]')
-    else setAdding(true)
+    else add(activation)
   }
 
   const rareSelected = isRare(selected.kind)
@@ -204,26 +222,6 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
       {!api.shifted && !api.menuItem && menuUses.get(api.button.command)?.map((use, i) => (
         <div key={i} className={styles.rowContext}>{use.detail} · {t('keymap.menuControls', 'Menus')} › {use.name} › {t('keymap.menuOpenedBy', 'Opened by')}</div>
       ))}
-      {([false, true] as const).map(released => {
-        const group = changes.filter(change => Boolean(change.released) === released)
-        if (!group.length) return null
-        const when = released ? `While ${api.shortName} isn’t held` : `While ${api.shortName} is held`
-        return (
-          <section key={String(released)} aria-label={when} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
-            <p className={styles.eyebrowLabel}>{when}</p>
-            <div className={styles.folds}>
-              {group.map((change, index) => (
-                <OpenRow key={change.target} icon={change.button ? <InputGlyph command={change.target} family={api.family} size={22} /> : <Icon name="tuning" size={22} />}
-                  label={change.button ? `${change.name} sends ${!change.value || change.value.toUpperCase() === 'NONE' ? 'nothing' : describeBinding(change.value, t)}` : `${change.name} → ${change.value.replace(/_/g, ' ') || 'default'}`}
-                  hint={change.button ? `Instead of its usual action. A chord set on ${change.name}: opens ${change.name}’s Chords.` : 'Saved with that setting.'}
-                  value={change.button ? 'Chords' : 'Open'} onOpen={() => openChange(change)}
-                  hints={`A:${change.button ? `Open ${change.name}’s chords` : `Open ${change.name}`};B:Done`}
-                  data={{ 'data-modifies': change.target, ...(index === 0 && !released === !changes[0].released && onlyChanges ? { 'data-autofocus': '' } : {}) }} />
-              ))}
-            </div>
-          </section>
-        )
-      })}
       {!onlyChanges && <>
       <section aria-label={t('keymap.whenYou', 'When you…')} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
         <p className={styles.eyebrowLabel}>{t('bind.whenYouPress', 'When you press')}</p>
@@ -246,7 +244,7 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
           })}
           <button type="button" role="tab" data-autofocus={rareSelected || view === 'more' ? '' : undefined} aria-selected={rareSelected || view === 'more'} aria-expanded={view === 'more'} className={styles.whenTile} data-when="more" data-more="true"
             data-set={rareSelected ? (sendsOf(selected) ? 'true' : 'false') : 'true'} data-selected={rareSelected || view === 'more' ? 'true' : undefined}
-            data-hints={view === 'more' ? `A:Hide more;${api.onRename ? 'Y:Rename;' : ''}B:Done` : `A:${t('bind.showMore', 'More ways to press')};${api.onRename ? 'Y:Rename;' : ''}B:Done`}
+            data-hints={view === 'more' ? `A:Hide more;${api.onRename ? 'Y:Rename input;' : ''}B:Done` : `A:${t('bind.showMore', 'More ways to press')};${api.onRename ? 'Y:Rename input;' : ''}B:Done`}
             data-caption={`More · ${moreKinds.map(kind => activationLabel(kind, t).replace(/…$/, '')).join(', ')}`}
             onClick={() => setView(view === 'more' ? 'grid' : 'more')}>
             <span className={styles.whenLabel}>{inputContent(rareSelected ? selectedName : t('bind.more', 'More'))}</span>
@@ -266,6 +264,8 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
           {realCommands.length > 0 && (
             <div className={styles.sends} role="group" aria-label={t('bind.sendsList', '{{activation}} sends', { activation: selectedName })}>
               {realCommands.map(command => {
+                const name = api.nameOf(command)
+                const action = name ? `${name} · ${output(command)}` : output(command)
                 const special = command.source.kind === 'special'
                 const stickShift = command.source.kind === 'stickShift' ? command.source : null
                 const ledColor = command.source.kind === 'heldLed' ? command.source.color?.replace(/^#/, '') : /^LIGHT_BAR\s*=\s*x([0-9a-f]{6})/i.exec(command.outputValue)?.[1]
@@ -273,17 +273,17 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
                   <div key={command.id} className={styles.actionRow}>
                     <button type="button" className={styles.chip} data-chip-command={command.id} data-command-row={command.id} data-trigger-kind={command.triggerKind}
                       data-capturing={api.isCapturing && command.source.kind === 'row' ? undefined : undefined}
-                      aria-label={`${t('keymap.chooseAction', 'Choose action')}: ${output(command)}`}
+                      aria-label={`${t('keymap.chooseAction', 'Choose action')}: ${action}`}
                       aria-disabled={special ? 'true' : undefined} data-reason={special ? 'Set on the Gyro page: this button turns gyro on or off' : undefined}
-                      data-hints={special ? 'X:Remove;B:Done' : stickShift ? 'A:Open Mode shift;X:Remove;B:Done' : `A:Change;X:Remove;${realCommands.length > 1 ? 'Y:Fine-tune this one;' : api.onRename ? 'Y:Rename;' : ''}B:Done`}
-                      data-caption={`${output(command)}${api.nameOf(command) ? ` · ${api.nameOf(command)}` : ''}`}
+                      data-hints={special ? 'X:Remove;B:Done' : stickShift ? 'A:Open Mode shift;X:Remove;B:Done' : `A:Change;X:Remove;${realCommands.length > 1 ? 'Y:Fine-tune this one;' : api.setName ? 'Y:Name action;' : ''}B:Done`}
+                      data-caption={action}
                       onClick={() => {
                         if (stickShift) requestModeshift({ page: 'joysticks', side: stickShift.target === 'LEFT' ? 'left' : 'right', trigger: api.button.command })
                         else if (!special) setPicking({ kind: sendKindOf(command), activation: selected, command })
                       }}>
                       <Icon name={KIND_ICONS[sendKindOf(command)]} size={24} />
                       {ledColor && <span className={styles.chipSwatch} style={{ background: `#${ledColor}` }} aria-hidden="true" />}
-                      <span className={styles.actionText}><strong>{inputContent(output(command))}</strong><small>{parseMenuCommand(command.outputValue)?.verb === 'HOLD'
+                      <span className={styles.actionText}><strong>{inputContent(action)}</strong><small>{parseMenuCommand(command.outputValue)?.verb === 'HOLD'
                         ? t('bind.virtualMenuHeldHint', 'Active while this input is held; release to finish.')
                         : sendKindOf(command) === 'menu' ? t('bind.virtualMenuKind', 'Virtual menu') : t(`bind.kind.${sendKindOf(command)}`, SEND_KINDS.find(item => item.kind === sendKindOf(command))!.label)}</small></span>
                       <span className={styles.editLabel}>{t('bind.editAction', 'Edit')}</span>
@@ -297,7 +297,7 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
           )}
           <button type="button" className={styles.chip} data-add="true" data-hints="A:Also send another;B:Done"
             data-caption="Also send · several things on one press, like Ctrl and C"
-            onClick={() => setAdding(true)}>
+            onClick={() => add()}>
             <Icon name="add" size={16} />{realCommands.length ? t('bind.alsoSend', 'Also send') : t('bind.addAction', 'Add action')}
           </button>
           {realCommands.length > 1 && <p className={styles.quietNote}>{t('bind.togetherHint', 'All actions above run from the same input. Edit or remove each one separately.')}</p>}
@@ -315,11 +315,18 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
             onOpen={() => { setShowOwn(true); focusSoon(() => root.current, '[data-when="regular"], [data-when]') }}
             hints="A:Add;B:Done" data={{ 'data-own-actions': '' }} />
         )}
+        {padShifts.map(({ trigger, editor, summary }) => editor && (
+          <OpenRow key={trigger + editor.input} icon={<Icon name="tuning" size={22} />}
+            label={`${editor.side === 'right' ? 'Right' : 'Left'} pad · ${summary}`}
+            hint={`While ${api.shortName} is ${trigger.startsWith('!') ? 'released' : 'held'}`}
+            value="Edit mode shift" hints="A:Edit mode shift;B:Done"
+            onOpen={() => requestModeshift({ page: editor.page, side: editor.side, trigger })} />
+        ))}
         {api.modeshifts && !api.shifted && (
           <OpenRow icon={<Icon name="chords" size={22} />} label={t('bind.whileHolding', 'Chords')}
             hint={t('bind.whileHoldingHint', 'Hold another button to make {{input}} send something else.', { input: api.shortName })}
             value={<WhileHoldingValue api={api} />} onOpen={() => setWhileHolding(true)}
-            hints={`A:Open;${api.onRename ? 'Y:Rename;' : ''}B:Done`} data={{ 'data-fold': 'while-holding' }} />
+            hints={`A:Open;${api.onRename ? 'Y:Rename input;' : ''}B:Done`} data={{ 'data-fold': 'while-holding' }} />
         )}
         {/* Chords where this input has no Chords page of its own (a
             card outside the Buttons list): each one, changed with A, removed with X. */}
@@ -333,20 +340,30 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
         <OpenRow icon={<Icon name="tuning" size={22} />} label={t('bind.fineTune', 'Fine-tune')}
           hint={t('bind.fineTuneBehaviorHint', 'Send once · toggle · only when let go. Turbo is under More.')}
           value={fineTuneSummary(api, primary, t)} onOpen={() => setFineTune(true)}
-          hints={`A:Open;${api.onRename ? 'Y:Rename;' : ''}B:Done`} data={{ 'data-fold': 'fine-tune' }} />
+          hints={`A:Open;${api.onRename ? 'Y:Rename input;' : ''}B:Done`} data={{ 'data-fold': 'fine-tune' }} />
       </div>
 
-      {adding && (
-        <PickerPage kind="action-type" title={t('bind.addAction', 'Add action')} input={api.button.command} eyebrow={`${api.longName} · ${selectedName}`} where={`${api.longName} · ${selectedName}`} onClose={() => { setAdding(false); focusSoon(() => root.current, '[data-add]') }}>
-          <p className={styles.quietNote}>{realCommands.length ? t('bind.addAlongside', 'Choose another action to run alongside the existing actions.') : t('bind.chooseFirstAction', 'Choose what this input does.')}</p>
-          <div className={styles.actionTypes}>
-            {SEND_KINDS.map(kind => <button key={kind.kind} type="button" className={styles.actionType} data-kind={kind.kind} data-hints="A:Choose;B:Cancel" onClick={() => add(kind.kind)}>
-              <Icon name={KIND_ICONS[kind.kind]} size={24} />
-              <span><strong>{kind.kind === 'menu' ? t('bind.virtualMenuKind', 'Virtual menu') : t(`bind.kind.${kind.kind}`, kind.label)}</strong><small>{kind.caption}</small></span><span aria-hidden="true">›</span>
-            </button>)}
-          </div>
-        </PickerPage>
-      )}
+      {([false, true] as const).map(released => {
+        const group = changes.filter(change => Boolean(change.released) === released)
+        if (!group.length) return null
+        const when = released ? `While ${api.shortName} isn’t held` : `While ${api.shortName} is held`
+        return (
+          <section key={String(released)} aria-label={when} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+            <p className={styles.eyebrowLabel}>{when}</p>
+            <div className={styles.folds}>
+              {group.map((change, index) => (
+                <OpenRow key={change.target} icon={change.button ? <InputGlyph command={change.target} family={api.family} size={22} /> : <Icon name="tuning" size={22} />}
+                  label={change.button ? `${change.name} sends ${!change.value || change.value.toUpperCase() === 'NONE' ? 'nothing' : describeBinding(change.value, t)}` : `${change.name} → ${change.value.replace(/_/g, ' ') || 'default'}`}
+                  hint={change.button ? `Instead of its usual action. A chord set on ${change.name}: opens ${change.name}’s Chords.` : 'Saved with that setting.'}
+                  value={change.button ? 'Chords' : 'Open'} onOpen={() => openChange(change)}
+                  hints={`A:${change.button ? `Open ${change.name}’s chords` : `Open ${change.name}`};B:Done`}
+                  data={{ 'data-modifies': change.target, ...(index === 0 && !released === !changes[0].released && onlyChanges ? { 'data-autofocus': '' } : {}) }} />
+              ))}
+            </div>
+          </section>
+        )
+      })}
+
       {picking && (
         <KindPicker kind={picking.kind} {...api.pickerProps}
           inputLabel={`${api.shortName} · ${picking.activation.with ? `${activationLabel(picking.activation.kind, t)} ${inputDisplayName(picking.activation.with, api.family)}` : activationLabel(picking.activation.kind, t)}`}
@@ -387,15 +404,15 @@ export function BindingSheetBody({ api, initial, embedded }: Props) {
 
 /** Y Rename: the input's own name ("Jump"), on the on-screen keyboard with
  *  suggestions from what it sends. */
-export function renameInput(api: BindingApi, t: TFunction, where?: string, sends?: string, activation?: string) {
+export function renameInput(api: BindingApi, t: TFunction, where?: string) {
   if (!api.onRename) return
   const outputs = api.commands.map(command => describeCommandOutput(command, [], t)).filter(Boolean)
   requestValueEntry({
-    title: t('bind.renameTitle', 'Name what {{input}} does', { input: api.shortName }),
+    title: t('bind.renameInputTitle', 'Rename input · {{input}}', { input: api.longName }),
     input: api.button.command,
     where: where ? `${where} · ${api.longName} · ${t('bind.rename', 'Rename')}` : undefined,
-    eyebrow: `${api.longName} · ${activation ?? 'Press'} sends ${sends || outputs[0] || 'nothing yet'}`,
-    hint: t('bind.renameHint', 'Name'),
+    eyebrow: `${api.longName} · All actions`,
+    hint: t('bind.inputNameHint', 'Names the whole input. Individual action names stay the same.'),
     value: api.label ?? '',
     suggestions: nameSuggestions(outputs),
     onDone: value => api.onRename?.(value.trim()),

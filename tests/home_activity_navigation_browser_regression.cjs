@@ -133,7 +133,7 @@ async function run() {
       await page.waitForTimeout(250)
       await page.screenshot({path: `tests/tmp/mouse-back-binding-${width}.png`})
       await binding.getByRole('button', {name: 'Also send', exact:true}).click()
-      const picker = page.locator('[data-picker="action-type"]')
+      const picker = page.locator('[data-picker="actions"]')
       await picker.waitFor()
       // Press over the dimmed area, where a regular pointer press dismisses the picker.
       await mouse('back', 20, 250)

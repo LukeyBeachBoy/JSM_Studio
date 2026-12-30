@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useFocusCurrentCard } from '../sticks/shared'
 import { ModeCards, OpenRow, ValueRow } from '../ui/console'
 import { AddModeshiftSheet } from '../keymap/AddModeshiftSheet'
 import { SettingOrigin } from '../SettingOrigin'
@@ -34,6 +35,7 @@ type Q1 = 'always' | 'hold' | 'unless' | 'aiming' | 'off'
 export function GyroFront({ onFineTune, onWhenOn, onCalibrate, onMatchTurn }: Props) {
   const gyro = useGyro()
   const root = useRef<HTMLDivElement>(null)
+  useFocusCurrentCard(root, 'gyro')
   const [picking, setPicking] = useState<null | 'hold_on' | 'hold_off'>(null)
   const holdInputs = useHoldInputs(gyro.family, gyro.callbacks.gridCommands)
   const output = (gyro.get('GYRO_OUTPUT') ?? 'MOUSE').toUpperCase()
@@ -91,8 +93,9 @@ export function GyroFront({ onFineTune, onWhenOn, onCalibrate, onMatchTurn }: Pr
   const speedReason = motion ? 'Motion to game sends the raw motion; the game sets the speed.'
     : deflection ? 'Hold the angle sets the stick from the angle: change it under Fine-tune ▸ Direction ▸ Stick settings.' : undefined
   const held = q1 === 'hold' || q1 === 'unless'
-  const status = onNow ? 'On now' : 'Off now'
-  const statusDetail = q1 === 'always' ? 'Always on' : q1 === 'off' ? 'Switched off' : q1 === 'aiming' ? `${inputName('ZL', gyro.family)} ${onNow ? 'is' : 'is not'} pulled`
+  const zeroSpeed = onNow && !speedReason && speed.mode === 'static' && speed.base === 0
+  const status = zeroSpeed ? 'No movement' : onNow ? 'On now' : 'Off now'
+  const statusDetail = zeroSpeed ? 'Increase sensitivity above 0×' : q1 === 'always' ? 'Always on' : q1 === 'off' ? 'Switched off' : q1 === 'aiming' ? `${inputName('ZL', gyro.family)} ${onNow ? 'is' : 'is not'} pulled`
     : combined ? `${heldText} ${q1 === 'unless' ? 'not ' : ''}matched` : `${heldText} ${pressed.has(activation.button || holdButton) ? 'is held' : 'is not held'}`
 
   return (
@@ -117,7 +120,7 @@ export function GyroFront({ onFineTune, onWhenOn, onCalibrate, onMatchTurn }: Pr
       <div className={p4.frontLower}>
         <div className={styles.frontLive} data-gyro-live={onNow ? 'on' : 'off'}>
           <LiveTrace history={history} label={<>live · {omega === null ? '—' : `${Math.round(omega)} °/s`}</>} />
-          <p className={styles.frontStatus}><b data-on={onNow ? 'true' : undefined}>{status}</b><span>{statusDetail}</span></p>
+          <p className={styles.frontStatus}><b data-on={onNow && !zeroSpeed ? 'true' : undefined}>{status}</b><span>{statusDetail}</span></p>
         </div>
         <div className={p4.frontRows}>
           {held && <OpenRow label={q1 === 'unless' ? 'Gyro pauses while I hold' : 'Gyro is on while I hold'} hint={combined ? 'Several inputs · When is gyro on?' : 'A pad, a grip, any button'} value={heldText}

@@ -502,7 +502,8 @@ export function resolveOverlayMenu(
     const command = `${keys.prefix}${index + 1}`
     const binding = (read(command) ?? '').trim()
     const usable = binding && binding.toUpperCase() !== 'NONE' ? binding : ''
-    return { command, label: labels[command] ?? '', binding: usable, icon: icons[command] ?? '' }
+    const scoped = layer ? `${layer},${command}` : command
+    return { command, label: labels[scoped] ?? labels[command] ?? '', binding: usable, icon: icons[scoped] ?? icons[command] ?? '' }
   })
 
   return {

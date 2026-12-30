@@ -71,6 +71,8 @@ type Props = {
   onRename: () => void
   onEditCentre: () => void
   onPositionAll: () => void
+  editProblem: string | null
+  openerNames: string[]
   onDelete: () => void
   onClose: () => void
 }
@@ -86,9 +88,11 @@ function PreviewColumn({ menu, menus }: { menu: VirtualMenu; menus: VirtualMenu[
   </section>
 }
 
-function DeleteMenuChoices({ menu, onKeep, onDelete }: { menu: VirtualMenu; onKeep: () => void; onDelete: () => void }) {
+function DeleteMenuChoices({ menu, openerNames, onKeep, onDelete }: { menu: VirtualMenu; openerNames: string[]; onKeep: () => void; onDelete: () => void }) {
   return <>
-    <p id="menu-delete-description">Deleting this menu removes its {unitOf(menu.type, menu.actions.length)} and controls. Bindings that open it will stop working. Save the configuration to keep this change.</p>
+    <p id="menu-delete-description">Deleting this menu removes its {unitOf(menu.type, menu.actions.length)} and controls. {openerNames.length
+      ? <><strong>{openerNames.join(', ')}</strong> will no longer open this menu. Choose Keep it to reassign first.</>
+      : 'Any bindings that open this menu will stop working.'}</p>
     <button type="button" className={styles.keep} data-keep="" data-autofocus="" data-modal-close data-hints="A:Keep it;B:Keep it" onClick={onKeep}><b>Keep it</b><small>Nothing changes.</small></button>
     <button type="button" className={styles.deleteButton} data-delete="" data-hints="A:Delete;B:Keep it" onClick={onDelete}>Delete {menu.name}</button>
   </>
@@ -99,7 +103,7 @@ export function MenuDetails(props: Props) {
     <Dialog role="alertdialog" descriptionId="menu-delete-description" width={440} title={`Delete ${props.menu.name}?`} onClose={props.onClose}
       hints={[{ button: 'A', label: 'Choose' }, { button: 'B', label: 'Keep it' }]}>
       <div className={styles.deleteChoices}>
-        <DeleteMenuChoices menu={props.menu} onKeep={props.onClose} onDelete={props.onDelete} />
+        <DeleteMenuChoices menu={props.menu} openerNames={props.openerNames} onKeep={props.onClose} onDelete={props.onDelete} />
       </div>
     </Dialog>
   )
@@ -119,7 +123,7 @@ function useLanding(root: RefObject<HTMLElement | null>, selector: string) {
   }, [])
 }
 
-function OpenedByPage({ menu, menus, deviceType, family, onChange, onClose }: Props) {
+function OpenedByPage({ menu, menus, deviceType, family, editProblem, onChange, onClose }: Props) {
   useTranslation()
   const root = useRef<HTMLDivElement>(null)
   const [controls, setControls] = useState(0)
@@ -128,7 +132,7 @@ function OpenedByPage({ menu, menus, deviceType, family, onChange, onClose }: Pr
   const attachment = menu.attachments[index]
   const stick = attachment && (attachment.source === 'LSTICK' || attachment.source === 'RSTICK')
   const opener = attachment && ['HOLD', 'TOGGLE'].includes(attachment.activation)
-  const problem = virtualMenuProblem(menus.map(item => item.id === menu.id ? menu : item))
+  const problem = editProblem ?? virtualMenuProblem(menus)
 
   const changeAttachment = (patch: Partial<MenuAttachment>) => onChange({ attachments: menu.attachments.map((old, i) => i === index ? { ...old, ...patch } : old) })
   const removeControls = () => { if (!attachment) return; onChange({ attachments: menu.attachments.filter((_, i) => i !== index) }); setControls(Math.max(0, index - 1)) }
@@ -232,7 +236,7 @@ function OpenedByPage({ menu, menus, deviceType, family, onChange, onClose }: Pr
   )
 }
 
-function MorePage({ menu, menus, onChange, onRename, onEditCentre, onPositionAll, onDelete, onClose }: Props) {
+function MorePage({ menu, menus, openerNames, onChange, onRename, onEditCentre, onPositionAll, onDelete, onClose }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [deleting, setDeleting] = useState(false)
   const guard = useDeleteGuard(deleting, () => setDeleting(false))
@@ -277,7 +281,7 @@ function MorePage({ menu, menus, onChange, onRename, onEditCentre, onPositionAll
             <span className={styles.stepText}><b><Icon name="remove" size={18} /> Delete this menu</b></span>
           </button> : <div ref={guard.ref} onKeyDown={guard.onKeyDown} className={styles.deletePanel} role="alertdialog" data-focus-trap="true" aria-label={`Delete ${menu.name}?`}>
             <b>Delete {menu.name}?</b>
-            <DeleteMenuChoices menu={menu} onKeep={() => setDeleting(false)} onDelete={onDelete} />
+            <DeleteMenuChoices menu={menu} openerNames={openerNames} onKeep={() => setDeleting(false)} onDelete={onDelete} />
           </div>}
         </section>
       </div>

@@ -16,7 +16,7 @@ import styles from './Gyro.module.css'
 
 type Gyrocal = { phase: number; remainingMs: number; totalMs: number; reached: number }
 
-export function Recalibrate({ open, onClose, trail, isCalibrating, countdown }: { open: boolean; onClose: () => void; trail: string[]; isCalibrating: boolean; countdown: number | null }) {
+export function Recalibrate({ open, onClose, backLabel = 'Back to Gyro', trail, isCalibrating, countdown }: { open: boolean; onClose: () => void; backLabel?: string; trail: string[]; isCalibrating: boolean; countdown: number | null }) {
   const gyro = useGyro()
   const { runtime } = usePreferences()
   const [started, setStarted] = useState(false)
@@ -50,7 +50,7 @@ export function Recalibrate({ open, onClose, trail, isCalibrating, countdown }: 
   const ownRun = !gyro.held
 
   return (
-    <SubPage open={open} onClose={onClose} trail={trail} title="Recalibrate" backLabel={phase ? 'Close · keeps measuring' : 'Back to Gyro'}
+    <SubPage open={open} onClose={onClose} trail={trail} title="Recalibrate" backLabel={phase ? 'Close · keeps measuring' : backLabel}
       hints={[{ button: 'X', label: 'Start over' }]}>
       <PadActions x={start}><div className={styles.calibrate} data-recalibrate="" data-phase={phase}>
         <section className={styles.visualCard}>
@@ -69,7 +69,7 @@ export function Recalibrate({ open, onClose, trail, isCalibrating, countdown }: 
           ]} />
           <div className={styles.calActions}>
             <OpenRow label={phase === 2 ? 'Stop and keep the old calibration' : phase === 1 ? 'Stop' : 'Close'}
-              hint={phase === 2 ? 'Pick the controller up: a moved controller throws the run away and keeps the old calibration' : phase === 1 ? 'The mapper can’t cancel a run; it will measure after the wait. Pick it up while it measures to keep the old one.' : 'Back to Gyro'}
+              hint={phase === 2 ? 'Pick the controller up: a moved controller throws the run away and keeps the old calibration' : phase === 1 ? 'The mapper can’t cancel a run; it will measure after the wait. Pick it up while it measures to keep the old one.' : backLabel}
               onOpen={onClose} hints={`A:${phase === 2 ? 'Stop' : 'Close'};X:Start over`} data={{ 'data-cal-stop': '' }}
               disabled={phase === 2 ? 'The mapper has no stop command yet: pick the controller up and the run is thrown away, keeping the old calibration.' : undefined} />
             <OpenRow label="Start over" hint="Measure again from the start" onOpen={start} hints="A:Start over" data={{ 'data-cal-restart': '' }} />

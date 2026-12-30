@@ -1,3 +1,4 @@
+import { readGyroTuning } from '../../platform/shellBridge'
 import { useState, type ReactNode } from 'react'
 import { Sheet } from '../ui/Sheet'
 import { OpenRow } from '../ui/console'
@@ -27,13 +28,15 @@ export function useGyroMoreEntries(extra: MoreEntry[] = []): MoreEntry[] {
   }
   const paste = async () => {
     try {
-      const data = JSON.parse(await navigator.clipboard.readText())
-      if (data.format !== 'jsm-tuning-v1' || data.kind !== 'gyro' || typeof data.text !== 'string' || data.text.length > 100000) throw new Error()
-      const filtered = scopedConfig(data.text, GYRO_TUNING_KEYS)
-      if (filtered !== data.text) throw new Error()
+      const text = await readGyroTuning()
+      if (text === null || text.length > 100000 || scopedConfig(text, GYRO_TUNING_KEYS) !== text) {
+        showToast('Copy gyro tuning from another configuration first.', 'error')
+        return
+      }
+      const filtered = text
       gyro.setRootText(previous => replaceScope(previous, filtered, GYRO_TUNING_KEYS))
       showToast('Pasted gyro tuning. Save and apply when ready.')
-    } catch { showToast('Copy gyro tuning from another configuration first.', 'error') }
+    } catch { showToast('Clipboard unavailable. Check access and try Paste again.', 'error') }
   }
   return [
     ...extra,

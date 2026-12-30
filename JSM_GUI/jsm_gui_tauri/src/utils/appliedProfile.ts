@@ -42,5 +42,9 @@ export function resolveAppliedProfile(runtimePath: unknown, appliedName: string 
 }
 
 export function appliedProfileLabel(runtimePath: unknown, appliedName: string | null, slots: readonly SlotIdentity[] = []): string | null {
-  return resolveAppliedProfile(runtimePath, appliedName, slots).name
+  const name = resolveAppliedProfile(runtimePath, appliedName, slots).name
+  // Only the display label includes the stack. A load or save still uses the source name.
+  const path = typeof runtimePath === 'string' ? runtimePath.replace(/\\/g, '/') : ''
+  const layer = path.match(/(?:^|\/)profiles-library\/\.layers\/[^/]+\/(?:[^/]+\/)?\d+-([^/]+)\.txt$/i)
+  return name && layer ? `${name} · ${layer[1]}` : name
 }

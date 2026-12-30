@@ -49,11 +49,12 @@
 .panel { display: flex; flex-direction: column; gap: var(--sp-4); padding: 24px; border-radius: 16px; background: var(--surface-row); min-width: 0; }
 .bubble { align-self: flex-end; max-width: 85%; padding: 12px 18px; border-radius: 16px; background: var(--surface-control, rgba(255, 255, 255, .08)); font-size: 16px; }
 .proposal { display: flex; flex-direction: column; gap: var(--sp-3); padding: 20px; border-radius: 16px; background: var(--surface-sunken, rgba(0, 0, 0, .18)); }
-.proposal > p { margin: 0; font-size: 16px; line-height: 1.45; }
+.proposal > p { overflow-wrap: anywhere; margin: 0; font-size: 16px; line-height: 1.45; }
 .diff { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 12px; background: var(--surface-frame, #0d1217); }
 .change { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--sp-3); font-size: 16px; }
 .changeKey { font-family: var(--font-mono); font-size: 12px; color: var(--text-2); padding: 2px 6px; border-radius: 8px; background: var(--surface-control, rgba(255, 255, 255, .08)); }
-.changeText { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.scope { flex-basis: 100%; color: var(--text-2); font-size: var(--fs-hint); }
+.changeText { overflow-wrap: anywhere; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .old { color: var(--text-3); text-decoration: line-through; }
 .new { font-weight: var(--fw-semibold); }
 .same { color: var(--text-2); }
@@ -63,7 +64,7 @@
 .proposalActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .big { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 56px; border: 0; border-radius: 16px; background: var(--surface-control, rgba(255, 255, 255, .08)); color: var(--text-1); font: inherit; font-size: 16px; font-weight: var(--fw-semibold); cursor: pointer; }
 .big[data-primary='true'] { background: var(--accent); color: var(--text-on-accent); }
-.big[aria-disabled='true'] { opacity: .55; cursor: default; }
+.big:disabled, .big[aria-disabled='true'] { opacity: .55; cursor: default; }
 .footnote { margin-top: auto; color: var(--text-3); font-size: 14px; }
 .notSet { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; }
 .thinking { color: var(--text-2); font-size: 16px; }

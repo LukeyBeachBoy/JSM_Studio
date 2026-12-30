@@ -38,7 +38,7 @@ export const LibraryCover = forwardRef<HTMLButtonElement, Props>(function Librar
   const url = custom?.image ?? art.url ?? utilityArtwork(name)
   const hue = nameHue(name)
   return (
-    <button ref={ref} type="button" className={styles.cover} data-art={url ? 'true' : undefined} aria-current={current ? 'true' : undefined}
+    <button ref={ref} type="button" className={styles.cover} data-generated={!url && !desktop || undefined} data-art={url ? 'true' : undefined} aria-current={current ? 'true' : undefined}
       aria-label={[name, live === 'live' ? 'Live' : live === 'older' ? 'Live, older version' : null, typeof sub === 'string' ? sub : null].filter(Boolean).join(' · ')}
       data-hints={hints} data-caption={caption} onClick={onClick} onFocus={onFocus} onDoubleClick={onDoubleClick} {...data}
       style={url ? undefined : { background: desktop ? undefined : `hsl(${hue} 28% 20%)` }}>

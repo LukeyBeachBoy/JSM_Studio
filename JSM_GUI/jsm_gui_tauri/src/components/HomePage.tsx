@@ -222,7 +222,7 @@ export function HomePage(props: HomePageProps) {
         <div className={styles.actions}>
           <button type="button" className={styles.primary} data-autofocus={hasConfig ? '' : undefined} data-home-continue onClick={props.onContinue}
             aria-disabled={hasConfig ? undefined : true} data-reason={hasConfig ? undefined : 'Make a configuration first: New for a game'}
-            data-hints={homeHints} data-caption={hasConfig ? `Edit layout · change what ${name} does, input by input` : undefined}>
+            data-hints={homeHints} data-caption={hasConfig ? `Edit layout · Edit ${name}. Use Switch game to resume another configuration.` : undefined}>
             <ButtonGlyph button="A" size={30} family={family} className={styles.primaryGlyph} />Edit layout
           </button>
           <button type="button" className={styles.secondary} onClick={() => { if (!props.testReason) props.onTest() }}

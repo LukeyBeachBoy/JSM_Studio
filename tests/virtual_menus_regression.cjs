@@ -14,6 +14,29 @@ function load(file) {
   cache.set(file, module.exports); return module.exports
 }
 const menus = load('src/utils/virtualMenus.ts')
+{
+  const { menuButtonUses } = load('src/components/menus/menuText.ts')
+  const t = (_, fallback, { menu }) => fallback.replace('{{menu}}', menu)
+  const shortcuts = menus.createVirtualMenu('shortcuts', 'Shortcuts')
+  const hold = { source: 'RIGHT', activation: 'HOLD', input: 'LSL', selection: 'CLICK', confirm: 'RSR', cancel: 'RSL' }
+  shortcuts.attachments = [
+    hold,
+    { ...hold, source: 'LEFT', activation: 'TOGGLE', input: 'LSR', selection: 'TOUCH_RELEASE', confirm: 'R3', cancel: 'NONE' },
+    { ...hold, source: 'RSTICK', activation: 'COMMAND', input: 'L', confirm: 'NONE', cancel: 'NONE' },
+    { ...hold, source: 'LSTICK', activation: 'ALWAYS', input: 'R', confirm: 'NONE', cancel: 'NONE' },
+  ]
+  const text = menus.writeVirtualMenus('RSR = F6\n', [shortcuts])
+  const index = menuButtonUses(menus.readVirtualMenus(text).menus, t, 24)
+  assert.deepEqual([...index.keys()].sort(), ['LSL', 'LSR', 'RSL', 'RSR'])
+  assert.equal(index.get('LSL')[0].detail, 'Hold for Shortcuts · Right pad')
+  assert.equal(index.get('LSR')[0].detail, 'Toggle Shortcuts · Left pad')
+  assert.equal(index.get('RSR')[0].label, 'Confirm in Shortcuts')
+  assert.equal(index.get('RSL')[0].label, 'Cancel Shortcuts')
+  assert.match(text, /^RSR = F6/m)
+  const extra = { ...shortcuts, id: 'special', name: 'Special', attachments: [{ ...hold, source: 'RSTICK' }] }
+  assert.deepEqual(menuButtonUses([shortcuts, extra], t, 24).get('LSL').map(use => use.id), ['shortcuts', 'special'])
+  assert.equal(menuButtonUses([], t, 24).size, 0)
+}
 const { MenuResizeDraft, emptyMenuOption } = load('src/utils/menuResizeDraft.ts')
 {
   const resize = new MenuResizeDraft()
@@ -109,7 +132,7 @@ assert.equal(menus.virtualMenuProblem([faceBar]), null)
 assert.equal(menus.readVirtualMenus(menus.writeVirtualMenus('', [faceBar])).menus[0].attachments[0].source, 'ABXY')
 assert.ok(menus.virtualMenuProblem([{ ...faceBar, type: 'RADIAL' }]), 'a layout change must preserve incompatible attachments rather than silently remove them')
 assert.ok(menus.virtualMenuProblem([{ ...faceBar, attachments: [{ ...attachment('ABXY'), selection: 'TOUCH_RELEASE' }] }]))
-assert.ok(menus.virtualMenuProblem([wheel, { ...wheel, id: 'copy' }]), 'duplicate source/activation pairs rejected')
+assert.match(menus.virtualMenuProblem([{ ...wheel, name: 'Weapons' }, { ...wheel, name: 'Supplies', id: 'copy' }]), /Weapons and Supplies/, 'reservation names both menus')
 assert.ok(menus.virtualMenuProblem([{ ...wheel, attachments: [{ ...attachment('RIGHT'), activation: 'ALWAYS' }] }]))
 assert.ok(menus.virtualMenuProblem([{ ...wheel, actions: [] }]))
 assert.ok(menus.virtualMenuProblem([{ ...wheel, deadzone: NaN }]))

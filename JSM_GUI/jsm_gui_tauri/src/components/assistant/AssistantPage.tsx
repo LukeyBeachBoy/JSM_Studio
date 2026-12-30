@@ -1,3 +1,4 @@
+import { configChanges, controllerModelLabel } from '../../utils/configChanges'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { desktopBridge, DEFAULT_AI_SETTINGS, type AiConversationMessage, type AiGenerateResponse, type AiSettings } from '../../platform/desktopBridge'
@@ -7,7 +8,7 @@ import { fallbackCover } from '../../hooks/useGameArt'
 import { Icon } from '../icons/Icon'
 import { InputGlyph } from '../glyphs/InputGlyph'
 import { ButtonGlyph } from '../glyphs/ButtonGlyph'
-import { describeBinding } from '../../utils/bindingDescription'
+import { describeBinding, describeGestures } from '../../utils/bindingDescription'
 import { inputDefinitions } from '../../utils/layers'
 import { ensureHeaderLines } from '../../utils/config'
 import { requestTextEntry } from '../../nav/textEntry'
@@ -29,6 +30,7 @@ type Props = {
   onClose: () => void
   /** The configuration being edited, and its unsaved text. */
   configText: string
+  liveName?: string | null
   currentProfileName: string | null
   hasPendingChanges: boolean
   libraryProfiles: string[]
@@ -54,14 +56,11 @@ const assignments = (text: string) => {
   }
   return map
 }
-type Change = { key: string; before?: string; after?: string }
-export const diffBindings = (before: string, after: string): Change[] => {
-  const old = assignments(before), next = assignments(after)
-  const changes: Change[] = []
-  for (const [key, value] of next) if (old.get(key) !== value) changes.push({ key, before: old.get(key), after: value })
-  for (const [key, value] of old) if (!next.has(key)) changes.push({ key, before: value })
-  return changes
-}
+export const diffBindings = (before: string, after: string) =>
+  configChanges(before, after).filter(change => !HEADER.test(change.key)).map(change => {
+    const value = (raw?: string) => change.kind === 'controller' ? raw?.replace(/^[^=]+?\s*=\s*/, '') : raw
+    return { ...change, before: value(change.before), after: value(change.after) }
+  })
 const inputOf = (key: string) => {
   const command = key.split(',').pop()?.trim().toUpperCase() ?? ''
   return inputDefinitions.find(button => button.command === command) ?? null
@@ -82,7 +81,7 @@ export function suggestionsFor(family: ControllerVisualFamily, configText: strin
   ]
 }
 
-type SpeechRecognitionLike = { lang: string; interimResults: boolean; onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: (() => void) | null; start: () => void; stop: () => void }
+type SpeechRecognitionLike = { lang: string; interimResults: boolean; onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: ((event: { error?: string }) => void) | null; start: () => void; stop: () => void }
 const speechConstructor = () => {
   const w = window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike }
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
@@ -91,13 +90,14 @@ const speechConstructor = () => {
 let entryId = 0
 const nextId = () => `e${++entryId}`
 
-export function AssistantPage({ open, onClose, configText: editingText, currentProfileName: editingName, hasPendingChanges, libraryProfiles, family, onKeep, onTry, onOpenSettings }: Props) {
+export function AssistantPage({ open, onClose, configText: editingText, currentProfileName: editingName, liveName, hasPendingChanges, libraryProfiles, family, onKeep, onTry, onOpenSettings }: Props) {
   const { t, i18n } = useTranslation()
   const [settings, setSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS)
   const [picked, setPicked] = useState<{ name: string; text: string } | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [entries, setEntries] = useState<Entry[]>([])
   const [composer, setComposer] = useState('')
+  const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [listening, setListening] = useState(false)
@@ -118,7 +118,7 @@ export function AssistantPage({ open, onClose, configText: editingText, currentP
 
   const ask = async (prompt: string) => {
     const text = prompt.trim()
-    if (!text || busy) return
+    if (!text || busy || saving) return
     if (!settings.connected) { setError('The assistant isn’t set up yet.'); return }
     const base = draft ?? configText
     const history: AiConversationMessage[] = entries.map(entry => ({ role: entry.role, content: entry.result ? [entry.result.summary, ...entry.result.warnings].join('\n') : entry.content }))
@@ -148,7 +148,12 @@ export function AssistantPage({ open, onClose, configText: editingText, currentP
       if (said) setComposer(said)
     }
     recognizer.onend = () => setListening(false)
-    recognizer.onerror = () => { setListening(false); showToast('Didn’t catch that. Try again, or type it.', 'error') }
+    recognizer.onerror = event => {
+      setListening(false)
+      showToast(['not-allowed', 'service-not-allowed'].includes(event?.error ?? '')
+        ? 'Microphone access denied. Allow it in Settings or type your request with Y.'
+        : 'Didn’t catch that. Try again, or type it.', 'error')
+    }
     recognition.current = recognizer
     setListening(true)
     recognizer.start()
@@ -161,15 +166,19 @@ export function AssistantPage({ open, onClose, configText: editingText, currentP
   }
 
   const keep = async () => {
-    if (!draft) return
+    if (!draft || saving || !changes.length) return
+    setSaving(true)
+    setError(null)
     try {
       await onKeep(picked?.name ?? null, draft)
       if (picked) setPicked({ name: picked.name, text: draft })
       setEntries([])
-      showToast(`Kept in ${workingName ?? 'the configuration'}`)
-    } catch (failure) { showToast(failure instanceof Error ? failure.message : String(failure), 'error') }
+      showToast(`Saved and applied ${workingName ?? 'the configuration'}`)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally { setSaving(false) }
   }
-  const tryIt = () => { if (draft) void onTry(picked?.name ?? editingName, draft) }
+  const tryIt = () => { if (draft && !saving && changes.length) void onTry(picked?.name ?? editingName, draft) }
 
   // X speaks and Y types anywhere on the page; in the proposal Y is Try it first.
   const rootRef = useRef<HTMLDivElement>(null)
@@ -197,7 +206,8 @@ export function AssistantPage({ open, onClose, configText: editingText, currentP
   }
 
   const lastUser = [...entries].reverse().find(entry => entry.role === 'user')
-  const changes = latest?.result ? diffBindings(latest.base ?? '', latest.result.configText) : []
+  const firstBase = entries.find(entry => entry.result)?.base ?? configText
+  const changes = useMemo(() => latest?.result ? diffBindings(firstBase, latest.result.configText) : [], [firstBase, latest])
   const current = assignments(latest?.base ?? configText)
   const unchanged = (latest?.result?.unchanged ?? []).map(key => key.replace(/\s+/g, '').toUpperCase()).filter(key => current.has(key) && !changes.some(change => change.key === key))
   const glyph = (key: string) => {
@@ -256,20 +266,21 @@ export function AssistantPage({ open, onClose, configText: editingText, currentP
               {error && <p className={styles.error} role="alert">{error}</p>}
               {latest?.result && !busy && (
                 <div className={styles.proposal} data-proposal="">
+                  <p>Editing <b>{workingName ?? 'Unsaved configuration'}</b> · {liveName === workingName && liveName ? 'Live now' : `Currently live · ${liveName ?? 'None'}`}</p>
                   <p>{latest.result.summary || 'Here’s the change.'}</p>
                   <div className={styles.diff} aria-label="What changes">
                     {changes.length === 0 && <span className={styles.same}>No lines change.</span>}
-                    {changes.slice(0, 10).map(change => (
-                      <div key={change.key} className={styles.change}>
+                    {changes.map(change => (
+                      <div key={change.id} className={styles.change}>
                         {glyph(change.key)}
                         <span className={styles.changeText}>
-                          <span className={styles.old}>{change.before !== undefined ? describeBinding(change.before, t) : 'Not set'}</span>
+                          {(change.model || change.layerName) && <span className={styles.scope}>{[change.model && controllerModelLabel(change.model), change.layerName].filter(Boolean).join(' · ')}</span>}
+                          <span className={styles.old}>{change.before !== undefined ? inputOf(change.key) ? describeGestures(change.before, t) : change.before : 'Not set'}</span>
                           <span aria-hidden="true">→</span>
-                          <span className={styles.new}>{change.after !== undefined ? describeBinding(change.after, t) : 'Not set'}</span>
+                          <span className={styles.new}>{change.after !== undefined ? inputOf(change.key) ? describeGestures(change.after, t) : change.after : 'Not set'}</span>
                         </span>
                       </div>
                     ))}
-                    {changes.length > 10 && <span className={styles.same}>…and {changes.length - 10} more</span>}
                     {unchanged.slice(0, 4).map(key => (
                       <div key={`same-${key}`} className={styles.change}>
                         {glyph(key)}
@@ -280,16 +291,16 @@ export function AssistantPage({ open, onClose, configText: editingText, currentP
                   {latest.result.warnings.length > 0 && <ul className={`${styles.list} ${styles.warn}`}>{latest.result.warnings.map(item => <li key={item}>{item}</li>)}</ul>}
                   {latest.result.assumptions.length > 0 && <ul className={styles.list}>{latest.result.assumptions.map(item => <li key={item}>{item}</li>)}</ul>}
                   <div className={styles.proposalActions}>
-                    <button type="button" className={styles.big} data-primary="true" data-keep="" data-hints="A:Keep it;Y:Try it first;B:Home" onClick={() => void keep()}>
-                      <ButtonGlyph button="A" size={24} family={family} pad />Keep it
+                    <button type="button" className={styles.big} data-primary="true" data-keep="" disabled={!changes.length || saving} data-hints="A:Save and apply;Y:Try it first;B:Home" onClick={() => void keep()}>
+                      <ButtonGlyph button="A" size={24} family={family} pad />{saving ? 'Saving…' : 'Save and apply'}
                     </button>
-                    <button type="button" className={styles.big} data-hints="A:Try it first;Y:Try it first;B:Home" onClick={tryIt}>
+                    <button type="button" className={styles.big} disabled={!changes.length || saving} data-hints="A:Try it first;Y:Try it first;B:Home" onClick={tryIt}>
                       <ButtonGlyph button="Y" size={24} family={family} pad />Try it first
                     </button>
                   </div>
                 </div>
               )}
-              {!lastUser && !busy && <p className={styles.thinking}>Pick a suggestion, or say what should change. Nothing is saved until you keep it.</p>}
+              {!lastUser && !busy && <p className={styles.thinking}>Pick a suggestion, or say what should change. Choose Save and apply when you’re ready.</p>}
               <p className={styles.footnote}>Uses your own AI provider ({settings.status}). Change it in <button type="button" className="link-button" style={{ background: 'none', border: 0, color: 'var(--accent)', padding: 0, font: 'inherit', cursor: 'pointer' }} onClick={onOpenSettings}>Settings ▸ Assistant</button>.</p>
             </>
           )}

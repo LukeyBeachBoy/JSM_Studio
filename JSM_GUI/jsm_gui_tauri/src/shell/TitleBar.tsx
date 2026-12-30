@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useClock } from '../hooks/useLastSeenController'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../components/icons/Icon'
 import { Menu, type MenuItem } from '../components/ui/Menu'
@@ -101,11 +102,7 @@ export const STATUS_TEXT = {
 
 /** Home's clock (Home.dc.html: "21:40"), to the minute. */
 function Clock() {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 15_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  const now = new Date(useClock(60_000))
   return <time className="titlebar__clock" dateTime={now.toISOString()}>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
 }
 

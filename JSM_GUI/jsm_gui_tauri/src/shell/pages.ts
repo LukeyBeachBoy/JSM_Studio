@@ -46,7 +46,7 @@ export const CONTROL_PAGES: PageMeta[] = [
   page('touchpad', 'app.nav.trackpads', 'Trackpads', 'trackpads', 'controls', 'Pad modes, mouse area, orientation, touch and click bindings, and mode shifts.'),
   page('gyro', 'app.nav.gyro', 'Gyro', 'gyro', 'controls', 'Gyro activation, sensitivity, calibration, direction, roll contribution and tilt.'),
   page('virtualMenus', 'app.nav.virtualMenus', 'Menus', 'library', 'controls', 'Wheels, grids and hotbars that put many actions on one button.'),
-  page('layers', 'app.nav.layers', 'Layers', 'layers', 'controls', 'Swap a few bindings while a layer is on.'),
+  page('layers', 'app.nav.layers', 'Layers', 'layers', 'controls', 'Change several inputs together with a held or toggled layer.'),
 ]
 
 /** The old D-Pad tab: still routable (events, deep links), shown as Buttons. */
@@ -72,7 +72,7 @@ export const SETTINGS_PAGES: PageMeta[] = [
   page('startup', 'app.nav.startup', 'Startup', 'apply', 'studio', 'What happens when Windows starts, and keeping JSM Evolved up to date.', 'settings'),
   page('ai', 'app.nav.aiAssistant', 'Assistant', 'ai', 'studio', 'Choose how the assistant connects. You only do this once.', 'settings'),
   page('help', 'app.nav.documentation', 'Guides & reference', 'docs', 'studio', 'Plain-language guides and the full reference. Works offline.', 'settings'),
-  page('debugConsole', 'app.nav.debugConsole', 'Troubleshooting log', 'debug', 'studio', 'The mapper’s live log, a line to send it commands, and the fixes for when something is wrong.', 'settings'),
+  page('debugConsole', 'app.nav.debugConsole', 'Troubleshooting log', 'debug', 'studio', 'What Windows receives, live mapper log, commands and restart tools.', 'settings'),
   page('credits', 'app.nav.credits', 'About & credits', 'source', 'studio', 'The people, projects and community that made JSM Evolved possible.', 'settings'),
 ]
 

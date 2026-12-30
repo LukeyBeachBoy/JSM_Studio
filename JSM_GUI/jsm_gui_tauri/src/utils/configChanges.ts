@@ -1,8 +1,9 @@
+import { projectController } from './controllerLayouts'
 import { readLayers, readableSetting, writeLayers, readLayerActions, type ConfigLayer } from './layers'
 import { readVirtualMenus, writeVirtualMenus, type VirtualMenu } from './virtualMenus'
 import { controllerDisplayName } from './controllerStatus'
 
-export type ConfigChangeKind = 'entry' | 'layer' | 'property' | 'order' | 'menu' | 'controller'
+export type ConfigChangeKind = 'source' | 'entry' | 'layer' | 'property' | 'order' | 'menu' | 'controller'
 export type ConfigChange = {
   id: string; key: string; before?: string; after?: string; layerId?: string; layerName?: string; kind: ConfigChangeKind; property?: 'name' | 'suppressHolds' | 'icon'
   /** A virtual menu change: which menu, and which part of it ("name", "slot:2", "opened"…). */
@@ -27,6 +28,7 @@ export const controllerModelLabel = (model: string, showDeviceId = true) => {
 
 /** A line's identity inside a variant: the key it assigns, or the mode it defines. */
 function lineIdentity(line: string): string {
+  if (/^\s*#\s*@layer-order\s/.test(line)) return 'Layer order'
   const layer = line.match(/^\s*#\s*@layer\s+(.+)$/)
   if (layer) { try { return `@layer:${JSON.parse(layer[1]).id}` } catch { return line.trim() } }
   // A shared switch this controller drops belongs with that input's switches.
@@ -118,6 +120,27 @@ function menuChanges(from: VirtualMenu[], to: VirtualMenu[]): ConfigChange[] {
   return changes
 }
 
+// Re-emitting a layout can move independent assignments. Only treat order as
+// significant across imports / resets or between writes of the same key.
+function sourceStructure(text: string) {
+  const regions: string[][] = [[]]
+  const seen = new Set<string>()
+  for (const raw of writeLayers(text, readLayers(text)).split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line) continue
+    const row = line.match(controllerRow)
+    const key = row ? row[1] + ':' + lineIdentity(row[2]) : lineIdentity(line)
+    if ((!line.startsWith('#') && !line.includes('=')) || seen.has(key)) {
+      regions.push([line], [])
+      seen.clear()
+    } else {
+      regions[regions.length - 1].push(line)
+      seen.add(key)
+    }
+  }
+  return JSON.stringify(regions.map(lines => lines.sort()))
+}
+
 export function configChanges(from: string, to: string): ConfigChange[] {
   const changes: ConfigChange[] = []
   const menusFrom = menuCatalog(from), menusTo = menuCatalog(to)
@@ -127,14 +150,23 @@ export function configChanges(from: string, to: string): ConfigChange[] {
   }
   diff(new Map([...records(from, decoded)].map(([key, record]) => [key, record.value])), new Map([...records(to, decoded)].map(([key, record]) => [key, record.value])))
   if (decoded) changes.push(...menuChanges(menusFrom, menusTo))
-  const a = readLayers(from), b = readLayers(to)
-  for (const id of new Set([...b.map(l => l.id), ...a.map(l => l.id)])) {
-    const before = a.find(l => l.id === id), after = b.find(l => l.id === id), layer = after ?? before!
+  const compareLayer = (id: string, before?: ConfigLayer, after?: ConfigLayer, model?: string) => {
+    const layer = after ?? before
+    if (!layer) return
+    const start = changes.length
     if (!before || !after) changes.push({ id: JSON.stringify([id, 'layer']), key: 'Layer', kind: 'layer', layerId: id, layerName: layer.name, before: before?.name, after: after?.name })
     else {
       diff(new Map(Object.entries(before.overrides)), new Map(Object.entries(after.overrides)), after)
       for (const property of ['name', 'suppressHolds', 'icon'] as const) if (before[property] !== after[property]) changes.push({ id: JSON.stringify([id, property]), key: property === 'name' ? 'Mode name' : property === 'icon' ? 'Layer icon' : 'Pause holds while it’s on', before: property === 'icon' ? before.icon ?? '' : String(before[property] ?? false), after: property === 'icon' ? after.icon ?? '' : String(after[property] ?? false), layerId: id, layerName: after.name, kind: 'property', property })
     }
+    for (const change of changes.slice(start)) if (model) {
+      change.model = model
+      change.id = JSON.stringify([model, change.id])
+    }
+  }
+  const a = readLayers(from), b = readLayers(to)
+  for (const id of new Set([...b.map(l => l.id), ...a.map(l => l.id)])) {
+    compareLayer(id, a.find(l => l.id === id), b.find(l => l.id === id))
   }
   // The order modes are listed in is their colour and their place on the
   // strip; moving one is a change of its own.
@@ -145,7 +177,24 @@ export function configChanges(from: string, to: string): ConfigChange[] {
     const x = ca.get(id), y = cb.get(id)
     if (x?.value === y?.value) continue
     const record = (y ?? x)!
+    // A controller stores a whole layer even for a single renamed direction.
+    // Compare the effective layer so a first override includes its inherited values.
+    if (record.key === 'Layer order') {
+      const names = (text: string) => readLayers(projectController(text, record.model)).map(layer => layer.name).join(' · ')
+      changes.push({ id: JSON.stringify(['controller', id]), key: record.key, kind: 'controller', model: record.model, before: names(from), after: names(to) })
+      continue
+    }
+    if (record.key.startsWith('@layer:')) {
+      const layerId = record.key.slice(7)
+      const find = (text: string) => readLayers(projectController(text, record.model)).find(layer => layer.id === layerId)
+      const start = changes.length
+      compareLayer(layerId, find(from), find(to), record.model)
+      if (changes.length > start) continue
+    }
     changes.push({ id: JSON.stringify(['controller', id]), key: record.key, kind: 'controller', model: record.model, before: x?.value, after: y?.value })
+  }
+  if (!changes.length && from !== to && sourceStructure(from) !== sourceStructure(to)) {
+    changes.push({ kind: 'source', id: 'source', key: 'Source text', before: 'Saved file', after: 'Line order or file contents changed' })
   }
   return changes
 }
@@ -153,15 +202,26 @@ export function configChanges(from: string, to: string): ConfigChange[] {
 /** Find the owning record using the same identities as the diff, including model and layer scope. */
 export function changeSourceLine(text: string, change: ConfigChange): number | undefined {
   const lines = text.split(/\r?\n/)
-  const raw = change.model ? controllerRecords(text).get(`${change.model}|${change.key}`)?.lines.slice(-1)[0]
+  const raw = change.model ? controllerRecords(text).get(`${change.model}|${change.layerId ? `@layer:${change.layerId}` : change.key}`)?.lines.slice(-1)[0]
     : change.layerId ? lines.find(line => lineIdentity(line) === `@layer:${change.layerId}`)
     : change.kind === 'menu' ? lines.find(line => menusLine.test(line))
     : records(text, false).get(change.key)?.lines.slice(-1)[0]
   return raw === undefined ? undefined : lines.lastIndexOf(raw) + 1
 }
 
+function restoreLayerField(current: ConfigLayer, saved: ConfigLayer, change: ConfigChange) {
+  const layer = { ...current, overrides: { ...current.overrides } }
+  if (change.property === 'name') layer.name = saved.name
+  else if (change.property === 'icon') layer.icon = saved.icon
+  else if (change.property === 'suppressHolds') layer.suppressHolds = saved.suppressHolds
+  else if (saved.overrides[change.key] === undefined) delete layer.overrides[change.key]
+  else layer.overrides[change.key] = saved.overrides[change.key]
+  return layer
+}
+
 /** Restore this setting from the saved baseline while keeping unrelated edits. */
 export function revertConfigChange(current: string, baseline: string, change: ConfigChange): string {
+  if (change.kind === 'source') return baseline
   if (change.displayNameChange) {
     const { displayNameChange, ...binding } = change
     return revertConfigChange(revertConfigChange(current, baseline, binding), baseline, displayNameChange)
@@ -196,6 +256,29 @@ export function revertConfigChange(current: string, baseline: string, change: Co
     }
     return writeVirtualMenus(current, menus)
   }
+  if (change.model && change.layerId) {
+    const { model, layerId } = change
+    const key = `@layer:${layerId}`
+    const restoreLine = () => revertConfigChange(current, baseline, { ...change, layerId: undefined, kind: 'controller', key })
+    if (change.kind === 'layer') return restoreLine()
+    const find = (text: string) => readLayers(projectController(text, model)).find(layer => layer.id === layerId)
+    const layer = find(current), saved = find(baseline)
+    if (!layer || !saved) return current
+    const restored = restoreLayerField(layer, saved, change)
+    // When the last override is reverted, restore the original line (or inheritance).
+    if (restored.name === saved.name && restored.suppressHolds === saved.suppressHolds && restored.icon === saved.icon &&
+      Object.keys(restored.overrides).length === Object.keys(saved.overrides).length &&
+      Object.entries(restored.overrides).every(([k, v]) => saved.overrides[k] === v)) return restoreLine()
+    const replacement = `# @controller ${model} # @layer ${JSON.stringify(restored)}`
+    const lines = current.split(/\r?\n/)
+    const index = lines.findIndex(line => {
+      const row = line.match(controllerRow)
+      return row?.[1] === model && lineIdentity(row[2]) === key
+    })
+    if (index < 0) lines.push(replacement)
+    else lines[index] = replacement
+    return lines.join('\n')
+  }
   if (change.kind === 'controller' && change.model) {
     const identity = (raw: string) => {
       const pad = raw.match(controllerPad)
@@ -221,13 +304,7 @@ export function revertConfigChange(current: string, baseline: string, change: Co
       return writeLayers(current, layers, actions)
     }
     if (index < 0) return current
-    const layer = { ...layers[index], overrides: { ...layers[index].overrides } }
-    if (change.kind === 'property') {
-      if (change.property === 'name') layer.name = saved?.name ?? layer.name
-      else layer.suppressHolds = saved?.suppressHolds
-    } else if (saved?.overrides[change.key] === undefined) delete layer.overrides[change.key]
-    else layer.overrides[change.key] = saved.overrides[change.key]
-    layers[index] = layer
+    if (saved) layers[index] = restoreLayerField(layers[index], saved, change)
     return writeLayers(current, layers)
   }
   const decoded = menuCatalog(current) !== null && menuCatalog(baseline) !== null

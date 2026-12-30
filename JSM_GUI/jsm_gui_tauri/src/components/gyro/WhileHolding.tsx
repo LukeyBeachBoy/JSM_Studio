@@ -105,6 +105,21 @@ function summary(rootText: string, trigger: string, source: Source) {
   return named.length ? `Changes ${named.join(', ')}` : `${keys.length} setting${keys.length === 1 ? '' : 's'}`
 }
 
+export function gyroShiftName(trigger: string, family: Parameters<typeof inputName>[1]) {
+  return `${inputName(trigger.replace(/^!/, ''), family)} ${trigger.startsWith('!') ? 'released' : 'held'}`
+}
+
+export function GyroShiftRows({ triggers, onOpen }: { triggers: string[]; onOpen: (trigger: string) => void }) {
+  const gyro = useGyro()
+  return <>{triggers.map(trigger => {
+    const button = trigger.replace(/^!/, '')
+    return <OpenRow key={trigger} label={<span className={styles.heldLabel}>
+      <InputGlyph command={button} family={gyro.family} size={28} />
+      {gyroShiftName(trigger, gyro.family)}
+    </span>} hint={summary(gyro.rootText, trigger, 'gyro')} onOpen={() => onOpen(trigger)} hints="A:Change settings;B:Layout" />
+  })}</>
+}
+
 /** The list of held variants; `renderEditor` draws the scoped editor for the open one. */
 export function WhileHolding({ open, onClose, trail, source, renderEditor, initialEditing }: {
   open: boolean; onClose: () => void; trail: string[]; source: Source

@@ -27,7 +27,7 @@ type Options = {
   family: ControllerVisualFamily
   glyph: ReactNode
   virtualControllerType: VirtualControllerType
-  onEnableVirtualController: () => void
+  onEnableVirtualController: (scheme?: 'XBOX' | 'DS4') => void
   t: TFunction
 }
 

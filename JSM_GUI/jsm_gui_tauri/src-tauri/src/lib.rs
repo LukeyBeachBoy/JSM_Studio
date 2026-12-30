@@ -145,6 +145,8 @@ pub fn run() {
                 .unwrap_or(true);
             if show_window_at_launch(std::env::args(), start_in_tray) {
                 show_main_window(&app.handle());
+            } else {
+                hide_editor_view(app.handle());
             }
 
             Ok(())
@@ -203,6 +205,7 @@ pub fn run() {
             commands::delete_autoload_rule,
             commands::app_icon,
             commands::pick_executable,
+            services::app_icon::pick_config_import,
             commands::recalibrate_gyro,
             commands::get_windows_pointer_speed,
             commands::get_calibration_seconds,
@@ -290,6 +293,7 @@ pub fn run() {
             commands::list_recent_console_commands,
             commands::record_console_command,
             commands::clear_recent_console_commands,
+            commands::read_gyro_tuning,
             commands::get_foreground_app,
             commands::restart_mapper,
         ])
@@ -321,7 +325,9 @@ pub fn run() {
             // explicit app_handle.exit()) tears anything down -- see below.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                if window.hide().is_ok() && window.label() == "main" {
+                    hide_editor_view(window.app_handle());
+                }
             }
         })
         .build(context)
@@ -340,8 +346,17 @@ pub fn run() {
     });
 }
 
+// Tauri's window visibility and WebView2's rendering visibility are separate.
+// Put just the editor to sleep in the tray. The overlay and mapper stay live.
+fn hide_editor_view(app_handle: &tauri::AppHandle) {
+    if let Some(window) = app_handle.get_webview_window("main") {
+        let _ = window.as_ref().hide();
+    }
+}
+
 pub(crate) fn show_main_window(app_handle: &tauri::AppHandle) {
     if let Some(window) = app_handle.get_webview_window("main") {
+        let _ = window.as_ref().show();
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();

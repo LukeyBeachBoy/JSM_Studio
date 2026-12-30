@@ -1,3 +1,4 @@
+import { useReservedInputs } from '../hooks/useReservedInputs'
 import { detachStickMenu, stickMenuLinks, isDirectStickMenu } from '../utils/stickMenus'
 import { activatorTarget } from '../utils/layers'
 import { readVirtualMenus, writeVirtualMenus } from '../utils/virtualMenus'
@@ -49,6 +50,7 @@ import {
   type ButtonDefinition,
 } from '../keymap/schema'
 import { useBindingCapture } from '../keymap/useBindingCapture'
+import { useShell } from '../shell/ShellContext'
 import { setBindingClipboard, useBindingClipboard } from '../utils/bindingClipboard'
 import { useButtonRowState } from '../keymap/useButtonRowState'
 import { ButtonBindingsCard } from './keymap/ButtonBindingsCard'
@@ -616,6 +618,7 @@ export function KeymapControls({
   // clipboard bar's Clear are how you put it down.
   // One clipboard for every page (utils/bindingClipboard): Layout's quick menu
   // copies and pastes through it too.
+  const { configName: clipboardProfile } = useShell()
   const { presets: bindingClipboard } = useBindingClipboard()
   useEffect(() => {
     if (bindingClipboard.length === 0) return
@@ -651,10 +654,11 @@ export function KeymapControls({
   const stableBindingIconChange = useStable(onBindingIconChange)
   const stableBindingLabelChange = useStable(onBindingLabelChange)
   const stableOpenConfigEditor = useStable(onOpenConfigEditor)
+  const reservedNames = useReservedInputs()
   const stableVirtualControllerTypeChange = useStable(onVirtualControllerTypeChange)
   // With no virtual controller chosen yet, binding the pad through has to pick
   // one; Xbox is the scheme nearly every game reads without extra setup.
-  const enableVirtualController = useCallback(() => stableVirtualControllerTypeChange('XBOX'), [stableVirtualControllerTypeChange])
+  const enableVirtualController = useCallback((scheme: 'XBOX' | 'DS4' = 'XBOX') => stableVirtualControllerTypeChange(scheme), [stableVirtualControllerTypeChange])
   const onEnableVirtualController = onVirtualControllerTypeChange ? enableVirtualController : undefined
 
   const { captureLabel, beginCapture, beginValueCapture, cancelCapture, isCapturing, isCapturingValue } = useBindingCapture(useCallback((button, slot, rowId, value, options) => {
@@ -1044,8 +1048,8 @@ export function KeymapControls({
         onHeldLedBrightnessChange={onConfigTextChange ? value => onConfigTextChange(previous => value === null ? removeKeymapEntry(previous, `${button.command},LED_BRIGHTNESS`) : updateKeymapEntry(previous, `${button.command},LED_BRIGHTNESS`, [value])) : undefined}
         inheritedFrom={inheritedFrom(configIncludes ?? null, INCLUDE_ROOT, button.command)}
         onOpenConfigEditor={onOpenConfigEditor ? stableOpenConfigEditor : undefined}
-        subtitle={options?.subtitle}
-        emptyLabel={options?.emptyLabel}
+        subtitle={[options?.subtitle, reservedNames[button.command] && `Hold to swap to ${reservedNames[button.command].join(' or ')}`].filter(Boolean).join(' · ') || undefined}
+        emptyLabel={reservedNames[button.command] ? 'Hold to swap' : options?.emptyLabel}
         modeshiftPanel={options?.modeshifts ? modeshiftPanelProps : undefined}
         xAction={options?.xAction}
         rows={rows}
@@ -1088,13 +1092,13 @@ export function KeymapControls({
         label={options?.label}
         modeshifts={modeshiftsFor(button.command)}
         bindingClipboard={bindingClipboard}
-        onCopyBindings={presets => setBindingClipboard(presets, button.command)}
+        onCopyBindings={presets => setBindingClipboard(presets, button.command, [clipboardProfile, inputDisplayName(button.command, controllerFamily)].filter(Boolean).join(' · '), clipboardProfile)}
       />
     )
   }
 
-  const renderModeshifts =(target: ModeshiftTarget, side?: 'left' | 'right') => onConfigTextChange && (
-    <InputModeshifts controllerFamily={controllerFamily} target={target} text={readText} onChange={onConfigTextChange} modifiers={modifierOptions}
+  const renderModeshifts = (target: ModeshiftTarget, side?: 'left' | 'right', inline = false) => onConfigTextChange && (
+    <InputModeshifts inline={inline} liveDevice={liveDevice} inputDevice={inputDevice} controllerFamily={controllerFamily} target={target} text={readText} onChange={onConfigTextChange} modifiers={modifierOptions}
       virtualControllerType={virtualControllerType ?? 'NONE'}
       onEnableVirtualController={onEnableVirtualController}
       beginValueCapture={beginValueCapture} isCapturingValue={isCapturingValue} captureLabel={captureLabel}
@@ -1427,7 +1431,7 @@ export function KeymapControls({
             adaptiveValue={adaptiveTriggerValue} onAdaptiveChange={onAdaptiveTriggerChange}
             liveDevice={liveDevice}
             buttons={{ left: TRIGGER_BUTTONS.filter(button => /^ZLF?$/.test(button.command)), right: TRIGGER_BUTTONS.filter(button => /^ZRF?$/.test(button.command)) }}
-            renderButton={renderButtonCard} renderModeshifts={target => renderModeshifts(target)}
+            renderButton={renderButtonCard} renderModeshifts={(target, inline) => renderModeshifts(target, undefined, inline)}
             describe={command => { const info = describeTouchpadRegion(command); return { binding: info.binding ? describeBinding(info.binding, t) : '', label: info.label } }}
             virtualControllerType={virtualControllerType ?? 'NONE'} onVirtualControllerTypeChange={onVirtualControllerTypeChange} />
         </ConfigScope>
@@ -1453,7 +1457,7 @@ export function KeymapControls({
                 click: find(`${S}3`), ring: find(`${S}RING`), touch: supported(find(`${S}TOUCH`)),
               }]
             })) as Record<'left' | 'right', { directions: ButtonDefinition[]; rotation: ButtonDefinition[]; click?: ButtonDefinition; ring?: ButtonDefinition; touch?: ButtonDefinition }>}
-            renderButton={renderButtonCard} renderModeshifts={target => renderModeshifts(target)}
+            renderButton={renderButtonCard} renderModeshifts={(target, inline) => renderModeshifts(target, undefined, inline)}
             modeshiftTarget={side => {
               const groupKey = side === 'left' ? 'leftStick' : 'rightStick'
               const SIDE = side === 'left' ? 'LEFT' : 'RIGHT'
@@ -1517,7 +1521,7 @@ export function KeymapControls({
                   pressure: liveDevice?.status?.leftPad?.pressure, speed: liveDevice?.status?.leftPad?.speed,
                 }]}
             padAspect={livePadAspect} selectedRegion={selectedTouchpadGridCommand} onSelectRegion={setSelectedTouchpadGridCommand}
-            renderButton={renderButtonCard} renderModeshifts={target => renderModeshifts(target, target.pad?.side === 'left' ? 'left' : target.pad?.side === 'right' ? 'right' : undefined)}
+            renderButton={renderButtonCard} renderModeshifts={(target, inline) => renderModeshifts(target, target.pad?.side === 'left' ? 'left' : target.pad?.side === 'right' ? 'right' : undefined, inline)}
             describe={command => { const info = describeTouchpadRegion(command); return { binding: info.binding ? describeBinding(info.binding, t) : '', label: info.label } }}
             stickButtons={TOUCH_STICK_BUTTONS}
             onBindTouchStickWasd={onBindDirectionsToWasd ? () => { onBindDirectionsToWasd('touchStick'); showToast(t('messages.bindWasdDone')) } : undefined}

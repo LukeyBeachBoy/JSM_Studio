@@ -82,6 +82,7 @@ export function useMapperLog(consoleText?: string) {
 }
 
 type MapperConsoleProps = {
+  historyRevision?: number
   consoleText?: string
   /** The shared log (Troubleshooting); the console keeps its own when absent. */
   log?: ReturnType<typeof useMapperLog>
@@ -89,7 +90,7 @@ type MapperConsoleProps = {
   onMore?: () => void
 }
 
-export function MapperConsole({ consoleText, log: shared, onMore }: MapperConsoleProps) {
+export function MapperConsole({ consoleText, log: shared, onMore, historyRevision = 0 }: MapperConsoleProps) {
   const own = useMapperLog(shared ? undefined : consoleText)
   const log = shared ?? own
   const [command, setCommand] = useState('')
@@ -100,7 +101,18 @@ export function MapperConsole({ consoleText, log: shared, onMore }: MapperConsol
   const input = useRef<HTMLInputElement | null>(null)
   const host = useRef<HTMLElement | null>(null)
 
-  useEffect(() => { void shellBridge.listRecentConsoleCommands().then(setRecent).catch(() => {}) }, [])
+  const historyRequest = useRef(0)
+  useEffect(() => {
+    const request = ++historyRequest.current
+    if (historyRevision) {
+      setRecent([])
+      const frame = requestAnimationFrame(() => input.current?.focus())
+      return () => cancelAnimationFrame(frame)
+    }
+    void shellBridge.listRecentConsoleCommands().then(items => {
+      if (request === historyRequest.current) setRecent(items)
+    }).catch(() => {})
+  }, [historyRevision])
   useEffect(() => {
     const element = viewport.current
     if (element && follow.current) element.scrollTop = element.scrollHeight
@@ -111,7 +123,10 @@ export function MapperConsole({ consoleText, log: shared, onMore }: MapperConsol
     if (!text) return
     setSending(true)
     log.add([{ at: Date.now(), text, kind: 'command' }])
-    void shellBridge.recordConsoleCommand(text).then(setRecent).catch(() => {})
+    const request = ++historyRequest.current
+    void shellBridge.recordConsoleCommand(text).then(items => {
+      if (request === historyRequest.current) setRecent(items)
+    }).catch(() => {})
     try {
       const result = await desktopBridge.runCalibrationCommand(text)
       const output = (result.output ?? '').split(/\r?\n/).map(line => line.trimEnd()).filter(Boolean)
@@ -166,17 +181,20 @@ export function MapperConsole({ consoleText, log: shared, onMore }: MapperConsol
       </div>
       <form className={styles.commandLine} onSubmit={event => { event.preventDefault(); void send() }}>
         <span className={styles.prompt} aria-hidden="true">›</span>
-        <input ref={input} aria-label="Command to send to JoyShockMapper" placeholder="Type a command" value={command} data-hints="A:Keyboard;B:Leave field"
+        <input ref={input} name="mapper-command" autoComplete="off" aria-label="Command to send to JoyShockMapper" placeholder="Type a command…" value={command} data-hints="A:Keyboard;B:Leave field"
           onChange={event => setCommand(event.target.value)} spellCheck={false} />
-        <button type="button" className="button button--secondary button--sm" data-hints={hints('A:Keyboard')} onClick={type} data-caption="Keyboard · A opens the on-screen keyboard; Enter sends. Or pick a recent one">Keyboard</button>
+        <button type="button" className="button button--secondary button--sm" data-hints={hints('A:Keyboard')} onClick={type} data-caption="Keyboard · A opens the on-screen keyboard; Enter sends. Pick a recent command to edit it">Keyboard</button>
         <button type="submit" className="button button--ghost button--sm" tabIndex={-1} disabled={sending || !command.trim()}>{sending ? 'Sending…' : 'Send'}</button>
       </form>
-      <p className={styles.help}>A opens the on-screen keyboard; Enter sends. Or pick a recent one.</p>
+      <p className={styles.help}>A opens the on-screen keyboard; Enter sends. Pick a recent command to edit it.</p>
       {recent.length > 0 && (
         <div className={styles.recent} role="group" aria-label="Recent commands">
           <span className={styles.recentTitle}>Recent</span>
           {recent.map(item => (
-            <button key={item} type="button" className={styles.recentItem} data-hints={hints('A:Send it')} onClick={() => void send(item)}>{item}</button>
+            <button key={item} type="button" className={styles.recentItem} data-hints={hints('A:Recall command')} onClick={() => {
+              setCommand(item)
+              input.current?.focus()
+            }}>{item}</button>
           ))}
         </div>
       )}

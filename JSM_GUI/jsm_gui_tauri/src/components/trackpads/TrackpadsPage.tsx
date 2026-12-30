@@ -60,7 +60,7 @@ export type TrackpadsPageProps = {
   selectedRegion: string | null
   onSelectRegion: (command: string) => void
   renderButton: RenderBindingRow
-  renderModeshifts: (target: ModeshiftTarget) => ReactNode
+  renderModeshifts: (target: ModeshiftTarget, inline?: boolean) => ReactNode
   describe: (command: string) => { binding: string; label?: string }
   /** TUP, TDOWN, TLEFT, TRIGHT, TRING: one set shared by every touch stick. */
   stickButtons: ButtonDefinition[]
@@ -155,7 +155,7 @@ export function TrackpadsPage(props: TrackpadsPageProps) {
   usePadButton(root, 'X', regions.length > 1 ? stepRegion : undefined)
   useFocusCurrentCard(root, side)
   // B on a top-level tab goes to Layout (App), so the footer says so.
-  const stepHints = `Y:More;LT/RT:${twoPads ? 'Other pad' : 'Pad'};B:Layout`
+  const stepHints = props.modeShift ? 'Y:More;B:Back' : `Y:More;LT/RT:${twoPads ? 'Other pad' : 'Pad'};B:Layout`
   const area = pad.card.mouseArea ?? null
   const fit = pad.card.mouseAreaFit ?? 'STRETCH'
   const areaCursor = card === 'MOUSE_AREA' && livePoint ? mapTouchToArea(toUnit(livePoint.x), toUnit(livePoint.y), area ?? { x: 0, y: 0, w: 1, h: 1 }, fit, props.padAspect, 16 / 9) : null
@@ -178,7 +178,7 @@ export function TrackpadsPage(props: TrackpadsPageProps) {
       <SwitchRow label="Click required" hint="Zones fire only when you press the pad in" setting={padKey.requiresClick(side)} extraHints={stepHints}
         on={readWord(readText, padKey.requiresClick(side)) === 'ON'} onChange={on => writeKeys(setText, { [padKey.requiresClick(side)]: on ? 'ON' : 'OFF' })}
         onReset={readWord(readText, padKey.requiresClick(side)) ? () => writeKeys(setText, { [padKey.requiresClick(side)]: null }) : undefined} />
-      {pad.menu && <OpenRow label="Zone overlay" hint={`Shows this pad’s bound zones · ${describeMenuPlacement(pad.menu)}`} value="Arrange" hints={`A:Arrange;${stepHints}`}
+      {pad.menu && <OpenRow label="Zone overlay" hint={describeMenuPlacement(pad.menu)} value="Visibility & position" hints={`A:Edit overlay;${stepHints}`}
         onOpen={() => window.dispatchEvent(new CustomEvent('jsm:menu-layout', { detail: pad.menuKey }))} />}
       {touchClickRows}
     </>
@@ -220,7 +220,7 @@ export function TrackpadsPage(props: TrackpadsPageProps) {
   }
 
   return (
-    <div ref={root} className={p4.front} id={`trackpad-${side === 'single' ? 'shared' : side}`} data-trackpad-page={side}>
+    <div ref={root} className={p4.front} id={`trackpad-${side === 'single' ? 'shared' : side}`} data-trackpad-page={side} data-nav-region={props.modeShift ? 'shift-controls' : undefined}>
       <InputSideProxies page="touchpad" side={side === 'right' ? 'right' : 'left'} commands={twoPads
         ? { left: ['LEFT_PAD', 'MISC4', 'MISC3', ...pads[0].regions.map(button => button.command)], right: ['RIGHT_PAD', 'TOUCH', 'MISC2', ...(pads[1]?.regions.map(button => button.command) ?? [])] }
         : { left: [], right: [] }}
@@ -246,6 +246,7 @@ export function TrackpadsPage(props: TrackpadsPageProps) {
         <div className={p4.frontRows}>
           {card === 'ZONES' && <p className={styles.zoneExplanation}>Zones belong to this trackpad and fire its bindings when touched or clicked. Their overlay mirrors the pad. Reusable menus opened by buttons live on the Virtual menus page.</p>}
           {rows}
+          {!props.modeShift && shifts.length > 0 && props.renderModeshifts(pad.modeshiftTarget, true)}
           {!props.modeShift && <ModeShiftRow count={shifts.length} onOpen={() => setHolding(true)} />}
           <OpenRow label="Fine-tune" hint={card === 'ZONES' ? 'Zone shape, touch stick, click, orientation, haptics and bindings' : card === 'MOUSE_AREA' ? 'Mouse area and pad fit, click, orientation, haptics and bindings' : card === 'MOUSE' ? 'Sensitivity, smoothing, momentum, click, orientation, haptics and bindings' : 'Touch stick, click, orientation, haptics and bindings'}
             value="Open" hints={`A:Open;${stepHints}`} data={{ 'data-trackpad-fine-tune': side }} onOpen={() => setFineTune(card === 'MOUSE' ? 'speed' : card === 'MOUSE_AREA' ? 'area' : card === 'TOUCH_STICK' ? 'zones:stick' : 'zones')} />

@@ -149,6 +149,7 @@ export type BindingApi = {
   paste?: () => void
   canPaste: boolean
   pasteLabel: string
+  pasteProblem?: string
   /** A command's own name (Fine-tune ▸ Y Rename). */
   nameOf: (command: BindingCommand) => string | undefined
   setName?: (command: BindingCommand, value: string) => void

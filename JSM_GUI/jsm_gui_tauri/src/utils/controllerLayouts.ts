@@ -1,3 +1,4 @@
+import { isNativeInput } from '../constants/nativeInputs'
 import type { TelemetryDevice } from '../hooks/useTelemetry'
 import { controllerDisplayName, controllerSupportsInput } from './controllerStatus'
 import { commandKey, stripComment } from './configIncludes'
@@ -98,6 +99,13 @@ export function projectController(text: string, model: string, effectiveBase = c
   const deleted = (layer: (typeof variantLayers)[number]) => (layer as typeof layer & { deleted?: boolean }).deleted
   const merged = baseLayers.map(layer => variantLayers.find(variant => variant.id === layer.id) ?? layer)
     .concat(variantLayers.filter(layer => !baseLayers.some(base => base.id === layer.id))).filter(layer => !deleted(layer))
+  // The order belongs to this layout. Keep inherited values live, including
+  // new shared layers added after the order was saved.
+  const order = overrides.filter(line => orderMarker.test(line)).pop()?.replace(orderMarker, '').trim().split(/\s+/)
+  if (order) {
+    const rank = new Map(order.map((id, index) => [id, index]))
+    merged.sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length))
+  }
   // "# @layer-action-removed X = toggle id": this controller drops a switch the
   // shared layout has (foldController writes it when one is removed or replaced).
   const removed = new Set(overrides.filter(line => removedActionMarker.test(line)).map(line => identity(line)))
@@ -105,7 +113,7 @@ export function projectController(text: string, model: string, effectiveBase = c
   // NO_CHORD skips this condition entirely. NONE is still a real binding
   // that consumes the button while the condition holds.
   for (const line of overrides) {
-    if (/^#\s*@layer\s/.test(line) || removedActionMarker.test(line)) continue
+    if (/^#\s*@layer\s/.test(line) || orderMarker.test(line) || removedActionMarker.test(line)) continue
     if (/=\s*NO_CHORD\s*$/.test(stripComment(line))) {
       const key = commandKey(line)
       if (key?.includes(',')) {
@@ -117,9 +125,11 @@ export function projectController(text: string, model: string, effectiveBase = c
   }
   return writeLayers(lines.filter(line => !removed.has(identity(line))).join('\n'), merged)
 }
+const orderMarker = /^\s*#\s*@layer-order\s+/
 const removedActionMarker = /^\s*#\s*@layer-action-removed\s/
 
 function identity(line: string): string | null {
+  if (orderMarker.test(line)) return '@layer-order'
   const layer = line.match(/^\s*#\s*@layer\s+(.+)$/)
   if (layer) { try { return `@layer:${JSON.parse(layer[1]).id}` } catch { return null } }
   const removedAction = line.match(/^\s*#\s*@layer-action-removed\s+([^=]+)=(.*)$/)
@@ -190,7 +200,10 @@ export function foldController(text: string, model: string, before: string, afte
   const sharedText = foldSharedFlagCommands(text, before, after)
   const old = editableLines(before), next = editableLines(after)
   const oldOverlays = overlayLines(before), nextOverlays = overlayLines(after)
-  if (old.size === next.size && [...old].every(([key, value]) => next.get(key) === value) &&
+  const layerIds = (lines: Map<string, string>) => [...lines.keys()].filter(key => key.startsWith('@layer:')).map(key => key.slice(7))
+  const priorOrder = layerIds(old), order = layerIds(next)
+  const moved = priorOrder.filter(id => order.includes(id)).join(' ') !== order.filter(id => priorOrder.includes(id)).join(' ')
+  if (!moved && old.size === next.size && [...old].every(([key, value]) => next.get(key) === value) &&
     oldOverlays.size === nextOverlays.size && [...oldOverlays].every(([key, value]) => nextOverlays.get(key) === value)) return sharedText
   const overrides = editableLines(controllerOverrides(text, model).join('\n'))
   const base = shared === undefined ? null : editableLines(shared)
@@ -214,6 +227,12 @@ export function foldController(text: string, model: string, before: string, afte
     else if (key.startsWith('@layer-action:') && base?.has(key)) overrides.set(key, old.get(key)!.replace(/@layer-action\s+/, '@layer-action-removed '))
     else overrides.delete(key)
   }
+  if (moved || overrides.has('@layer-order')) {
+    const inherited = base ? layerIds(base).filter(id => order.includes(id)) : []
+    const natural = [...inherited, ...layerIds(overrides).filter(id => order.includes(id) && !inherited.includes(id))]
+    if (natural.join(' ') === order.join(' ') || order.length < 2) overrides.delete('@layer-order')
+    else overrides.set('@layer-order', `# @layer-order ${order.join(' ')}`)
+  }
   const kept = foldSharedOverlays(sharedText.split(/\r?\n/).filter(line => line.match(row)?.[1] !== model), before, after)
   return [...kept.filter((line, index, all) => index < all.length - 1 || line.trim()), ...[...overrides.values()].map(line => `# @controller ${model} ${line}`)].join('\n') + '\n'
 }
@@ -234,8 +253,11 @@ export function unavailableControllerInputs(text: string, device?: TelemetryDevi
   const single = singlePadModel(model)
   const missing = (input: string) => {
     if (/^JOY[0-9]+$/.test(input) || device.type === 25 && inputDefinitions.some(button => button.command === input)) return !controllerSupportsInput(device, input)
-    if (/^(LEFT|RIGHT)_(TOUCH|GRID)/.test(input)) return device.type !== 24 && !(single && input.startsWith(side.toUpperCase()))
+    // A pad mode, pressure threshold or grid size is not an action that can
+    // be moved onto a button. Only the unused pad's real bindings need a home.
+    if (!isNativeInput(input)) return false
     if (single && translateControllerToken(input, side) !== input) return false
+    if (single && /^(LT|RT)\d+$/.test(input)) return true
     if (/^(TOUCH|T\d|TUP|TDOWN|TLEFT|TRIGHT|TRING)/.test(input)) return ![4, 5, 24].includes(device.type)
     if (/^(LT|RT)\d+|^MISC[1-6]$|^[LR]MINI$|^[LR]S[LR]$|^[LR]TOUCH$/.test(input)) return !controllerSupportsInput(device, input)
     return false

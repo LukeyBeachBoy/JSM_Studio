@@ -63,8 +63,14 @@ export function AiMappingPage({ onOpenAssistant }: AiMappingPageProps) {
     return () => { disposed = true }
   }, [])
 
+  const testRevision = useRef(0)
   const save = useCallback(async (patch: AiSettingsInput) => {
-    try { setSettings(await desktopBridge.saveAiSettings(patch)) }
+    try {
+      const updated = await desktopBridge.saveAiSettings(patch)
+      setSettings(updated)
+      ++testRevision.current
+      setTest({})
+    }
     catch (error) { showToast(`Couldn't save the assistant settings: ${error instanceof Error ? error.message : String(error)}`, 'error') }
   }, [])
 
@@ -75,9 +81,10 @@ export function AiMappingPage({ onOpenAssistant }: AiMappingPageProps) {
   useEffect(() => { void detect() }, [detect])
 
   const runTest = async (provider: AiProvider) => {
+    const revision = testRevision.current
     setTest(current => ({ ...current, [provider]: 'testing' }))
     const result = await desktopBridge.testAiConnection(provider)
-    setTest(current => ({ ...current, [provider]: result }))
+    if (revision === testRevision.current) setTest(current => ({ ...current, [provider]: result }))
     return result
   }
 

@@ -10,6 +10,7 @@ export type TextEntryRequest = {
   element?: HTMLInputElement | HTMLTextAreaElement
   /** No field: the starting text, and what Done hands back. */
   value?: string
+  validate?: (value: string) => string | undefined
   onDone?: (value: string) => void
   /** The overlay's header (TextEntry.dc.html): "Name this action", and above
    *  it what it is for, "A button · Press sends Space". */

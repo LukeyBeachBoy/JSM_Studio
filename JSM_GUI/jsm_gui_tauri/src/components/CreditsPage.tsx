@@ -52,7 +52,15 @@ export function CreditsPage() {
   const [licence, setLicence] = useState(false)
   const update = useUpdateStatus()
   const host = useRef<HTMLDivElement>(null)
-  usePadButton('X', () => { void checkForUpdatesNow() }, host)
+  const checkOrView = () => update?.available
+    ? void shellBridge.installUpdate().catch(() => setLinkError(true))
+    : void checkForUpdatesNow()
+  const later = () => document.querySelector<HTMLButtonElement>('[data-update-later]')
+  usePadButton('X', () => {
+    const button = later()
+    if (update?.available && button) button.focus()
+    else void checkForUpdatesNow()
+  }, host)
   usePadButton('Y', () => { setLicence(true) }, host)
   const openLink = async (url: string) => {
     setLinkError(false)
@@ -63,7 +71,7 @@ export function CreditsPage() {
   const featured = FEATURED.map(id => all.find(entry => entry.id === id)).filter((entry): entry is CreditEntry & { group: string } => Boolean(entry))
   const rest = CREDIT_GROUPS.filter(group => group.id !== 'people').map(group => ({ ...group, entries: group.entries.filter(entry => !(FEATURED as readonly string[]).includes(entry.id) && entry.id !== 'react') })).filter(group => group.entries.length)
   const restCount = rest.reduce((sum, group) => sum + group.entries.length, 0)
-  const hints = (a: string) => `${a};X:Check for updates;Y:Read the licence;B:Home`
+  const hints = (a: string) => more ? `${a};B:Back to About` : `${a};X:${update?.available && later() ? 'Go to Later' : 'Check for updates'};Y:Read the licence;B:Home`
   const link = (entry: CreditEntry, title: string, sub: string, avatar?: string) => (
     <a key={entry.id} className={styles.entry} href={entry.url} target="_blank" rel="noopener noreferrer" data-credit={entry.id}
       onClick={event => { event.preventDefault(); void openLink(entry.url) }} data-hints={hints('A:Open link')} data-caption={`${title} · ${t(`credits.entries.${entry.id}`, entry.description)}`}>
@@ -83,7 +91,7 @@ export function CreditsPage() {
           </p>
           <p className={styles.builtOn}>Built on JoyShockMapper · MIT licence</p>
         </div>
-        <button type="button" className="button button--secondary" onClick={() => update?.available ? void shellBridge.installUpdate().catch(() => setLinkError(true)) : void checkForUpdatesNow()} data-hints={hints(update?.available ? 'A:View release' : 'A:Check for updates')}>
+        <button type="button" className="button button--secondary" onClick={checkOrView} data-hints={hints(update?.available ? 'A:View release' : 'A:Check for updates')}>
           {update?.checking ? 'Checking…' : update?.available ? `View release ${update.latestVersion}` : 'Check for updates'}
         </button>
       </header>

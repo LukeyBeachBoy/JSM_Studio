@@ -570,7 +570,12 @@ export function HelpDocsPage({ onOpenPage, focusSetting }: { onOpenPage?: (tab: 
     requestAnimationFrame(() => host.current?.querySelector<HTMLElement>(`[data-topic="${next.id}"]`)?.focus({ preventScroll: true }))
   }
   useStepClaim('jsm:page-step', direction => { if (normalizedQuery) goToRelativeMatch(direction); else stepTopic(direction) })
-  const askSearch = () => requestValueEntry({ title: 'Search the guides', eyebrow: 'Guides & reference', value: search, hint: 'Every guide and the manual, offline', onDone: value => setSearch(value) })
+  const askSearch = () => requestValueEntry({ title: 'Search the guides', eyebrow: 'Guides & reference', value: search, hint: 'Every guide and the manual, offline', onDone: value => {
+    const query = value.trim().toLowerCase()
+    const direct = query && topics.find(entry => entry.title.toLowerCase().includes(query))
+    if (direct) { setTopicId(direct.id); setActiveSlug(null) }
+    setSearch(value)
+  } })
   const searchRef = useRef(askSearch)
   searchRef.current = askSearch
   useEffect(() => {
@@ -634,7 +639,11 @@ export function HelpDocsPage({ onOpenPage, focusSetting }: { onOpenPage?: (tab: 
         )}
         <span className={styles.topicKeys} aria-hidden="true">LB · {normalizedQuery ? 'Match' : 'Topic'} · RB</span>
         <div className={styles.topicList} role="tablist" aria-orientation="vertical">
-          {topics.map(entry => {
+          {[...topics].sort((a, b) => {
+            if (!normalizedQuery) return 0
+            const rank = (entry: typeof a) => entry.title.toLowerCase().includes(normalizedQuery.toLowerCase()) ? 0 : topicMatches.get(entry.id) ? 1 : 2
+            return rank(a) - rank(b)
+          }).map(entry => {
             const count = topicMatches.get(entry.id) ?? 0
             const dim = Boolean(normalizedQuery) && count === 0
             return (

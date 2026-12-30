@@ -1,6 +1,6 @@
 import { menuCommandLabel, parseMenuCommand } from './menuCommands'
 import type { TFunction } from 'i18next'
-import { parseBindingExpression, type BindingToken } from './keymap'
+import { explicitBindingTokens, parseBindingExpression, type BindingToken } from './keymap'
 import { loadConfigBindingName } from './loadConfigBinding'
 import { describeOutputValue } from './virtualController'
 import { playSoundLabel } from './controllerSounds'
@@ -174,6 +174,14 @@ const parseTokens = (value: string): BindingToken[] => {
  * Falls back to the raw text whenever there is nothing to translate, so a
  * token this does not model is still shown rather than swallowed.
  */
+export const describeGestures = (value: string, t: TFunction, context?: BindingDescriptionContext) => {
+  const tokens = explicitBindingTokens(parseTokens(value))
+  if (tokens.length < 2 || new Set(tokens.map(token => token.eventModifier)).size < 2) {
+    return describeBinding(value, t, context)
+  }
+  return tokens.map(token => describeToken(token, t, { ...context, normalPress: true })).join(' · ')
+}
+
 export const describeBinding = (value: string, t: TFunction, context?: BindingDescriptionContext): string => {
   // Console commands already parsed by the binding editor arrive without
   // quotes. Keep their argument together; it is not another keyboard key.

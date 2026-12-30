@@ -57,7 +57,7 @@ export function useConfigIncludes(configText: string, rootPath: string) {
             if (seen.has(path)) return
             seen.add(path)
             if (!cache.current.has(path)) {
-              cache.current.set(path, await desktopBridge.readConfigFile(path))
+              cache.current.set(path, await desktopBridge.readConfigFile(path).catch(() => null))
             }
             const text = cache.current.get(path)
             if (text == null) return

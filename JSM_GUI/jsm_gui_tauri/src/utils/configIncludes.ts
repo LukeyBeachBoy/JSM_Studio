@@ -30,6 +30,7 @@ export type IncludeResolution = {
   missing: string[]
   // Includes that would have re-entered a file already being loaded.
   cyclic: string[]
+  problems?: { target: string; path: string; kind: 'missing' | 'cycle' }[]
 }
 
 // JSM cuts a line at its first '#', so a trailing note never reaches the parser.
@@ -96,6 +97,7 @@ type SourcedLine = { line: string; source: string }
 export function resolveIncludes(rootPath: string, files: ConfigFiles): IncludeResolution {
   const missing: string[] = []
   const cyclic: string[] = []
+  const problems: NonNullable<IncludeResolution['problems']> = []
   const order: string[] = []
 
   const walk = (path: string, stack: string[]): SourcedLine[] => {
@@ -103,12 +105,18 @@ export function resolveIncludes(rootPath: string, files: ConfigFiles): IncludeRe
     // forever. The runtime has no guard for this, so refusing here is strictly
     // safer than reproducing it.
     if (stack.includes(path)) {
-      if (!cyclic.includes(path)) cyclic.push(path)
+      if (!cyclic.includes(path)) {
+        cyclic.push(path)
+        problems.push({ target: stack[1] ?? path, path, kind: 'cycle' })
+      }
       return []
     }
     const text = files[path]
     if (text == null) {
-      if (!missing.includes(path)) missing.push(path)
+      if (!missing.includes(path)) {
+        missing.push(path)
+        problems.push({ target: stack[1] ?? path, path, kind: 'missing' })
+      }
       return []
     }
     if (!order.includes(path)) order.push(path)
@@ -142,6 +150,7 @@ export function resolveIncludes(rootPath: string, files: ConfigFiles): IncludeRe
     order,
     missing,
     cyclic,
+    problems,
   }
 }
 

@@ -90,8 +90,8 @@ export function ConfigurationMenu({ open, configName, status, items, onClose }: 
   if (!open) return null
 
   const back = () => { cameFrom.current = viewing; setViewing(null) }
-  // The pad lands on the item asked for, else the first that can act: never
-  // on "Review changes · Nothing unsaved" (UX review, S1).
+  // Review stays at the same position even with no edits or undo history.
+  // For an unselected choice list (including Make live), Back is always first.
   const landing = items.find(item => item.defaultFocus && !item.idle) ?? items.find(item => !item.idle && item.defaultFocus !== false)
 
   return createPortal(

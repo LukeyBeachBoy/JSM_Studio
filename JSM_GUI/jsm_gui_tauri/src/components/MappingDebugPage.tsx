@@ -41,6 +41,15 @@ const fallbackStatus: InputDebugHookStatus = {
 export function MappingDebugPage({ consoleText, configText, appliedConfig, hasPendingChanges, liveName, mapperStopped }: MappingDebugPageProps) {
   const log = useMapperLog(consoleText)
   const [receives, setReceives] = useState(false)
+  const [historyRevision, setHistoryRevision] = useState(0)
+  const clearRecent = async () => {
+    try {
+      await shellBridge.clearRecentConsoleCommands()
+      setHistoryRevision(value => value + 1)
+      setMenu(false)
+      showToast('Recent commands cleared.')
+    } catch { showToast('Couldn’t clear recent commands. Try again.', 'error') }
+  }
   const [menu, setMenu] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const findButton = usePressCapture(buttons => {
@@ -52,7 +61,7 @@ export function MappingDebugPage({ consoleText, configText, appliedConfig, hasPe
     try { await shellBridge.restartMapper(); showToast(`${liveName ?? 'The configuration'} loads again in a second.`, 'success') }
     catch (error) {
       // Older builds: launching is restarting.
-      try { await desktopBridge.launchJSM(); showToast('The mapper is starting.', 'success') } catch { showToast(`Could not restart the mapper: ${error instanceof Error ? error.message : String(error)}`, 'error') }
+      try { await desktopBridge.launchJSM(); showToast('The mapper is starting.', 'success', 'mapper-restart') } catch { showToast(`Could not restart the mapper: ${error instanceof Error ? error.message : String(error)}`, 'error', 'mapper-restart') }
     } finally { setBusy(null) }
   }
   const reconnect = async () => {
@@ -73,7 +82,7 @@ export function MappingDebugPage({ consoleText, configText, appliedConfig, hasPe
         { label: state, tone: mapperStopped ? 'warn' : 'ok' },
         { label: log.paused ? 'Paused' : 'Live', tone: log.paused ? 'off' : 'ok' },
       ]} />
-      <MapperConsole log={log} consoleText={consoleText} onMore={() => setMenu(true)} />
+      <MapperConsole historyRevision={historyRevision} log={log} consoleText={consoleText} onMore={() => setMenu(true)} />
     </>} aside={<>
 
       <SettingsSection title="Look closer">
@@ -93,7 +102,7 @@ export function MappingDebugPage({ consoleText, configText, appliedConfig, hasPe
         <div className={settingsStyles.mainColumn} style={{ maxWidth: 640 }}>
           <OpenRow label="Copy the log" hint="To paste into a bug report" onOpen={() => { setMenu(false); void copyLog(log.lines) }} hints="A:Copy;B:Back" />
           <OpenRow label="Clear the log" hint="Only what this page shows; the mapper keeps running" onOpen={() => { setMenu(false); log.clear() }} hints="A:Clear;B:Back" />
-          <OpenRow label="Clear recent commands" onOpen={() => { setMenu(false); void shellBridge.clearRecentConsoleCommands() }} hints="A:Clear;B:Back" />
+          <OpenRow label="Clear recent commands" onOpen={() => void clearRecent()} hints="A:Clear;B:Back" />
         </div>
       </SubPage>
     </>

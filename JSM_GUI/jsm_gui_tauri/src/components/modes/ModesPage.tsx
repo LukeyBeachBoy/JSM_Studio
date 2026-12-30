@@ -60,7 +60,7 @@ export type ModesPageProps = {
   liveProfileName?: string | null
 }
 
-type Open = { kind: 'how'; id: string } | { kind: 'changes'; id: string; focus?: 'menu' | 'advanced' | 'delete' }
+type Open = { kind: 'how'; id: string } | { kind: 'changes'; id: string; changeKey?: string; focus?: 'menu' | 'advanced' | 'delete' }
 
 const TEMPLATES = ['Build', 'Photo']
 
@@ -105,6 +105,11 @@ export function ModesPage(props: ModesPageProps) {
   })
   useEffect(() => {
     const change = props.review
+    if (change?.kind === 'entry' && change.layerId) {
+      setOpen({ kind: 'changes', id: change.layerId, changeKey: change.key })
+      props.onReviewOpened?.()
+      return
+    }
     if (change?.kind !== 'property') return
     const layer = layers.find(layer => layer.id === change.layerId)
     if (!layer) return
@@ -137,7 +142,12 @@ export function ModesPage(props: ModesPageProps) {
     if (open) { lastOpen.current = open.id; return }
     const id = lastOpen.current
     lastOpen.current = null
-    if (id) requestAnimationFrame(() => grid.current?.querySelector<HTMLElement>(`[data-mode-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }))
+    if (id) requestAnimationFrame(() => {
+      const card = grid.current?.querySelector<HTMLElement>(`[data-mode-id="${CSS.escape(id)}"]`)
+      const target = card ?? grid.current?.querySelector<HTMLElement>('[data-mode-id][aria-current="true"]')
+        ?? grid.current?.querySelector<HTMLElement>('[data-default]')
+      target?.focus({ preventScroll: true })
+    })
   }, [open])
 
   // The mapper reports a layer by id and a short name; the card's full name is the one to show.
@@ -177,7 +187,7 @@ export function ModesPage(props: ModesPageProps) {
           const isFocused = focused === layer.id
           return (
             <div key={layer.id} className={`${styles.cardHost} more-host`} role="listitem">
-            <button type="button" className={styles.card} data-mode-id={layer.id} aria-current={props.selected === layer.id ? 'true' : undefined}
+            <button type="button" className={styles.card} data-mode-id={layer.id} data-autofocus={props.selected === layer.id ? "" : undefined} aria-current={props.selected === layer.id ? 'true' : undefined}
               style={{ '--mode-hue': hue, '--mode-soft': layerHue(slot, '-soft') } as CSSProperties}
               data-hints={`A:What changes;X:How it turns on;Y:Rename · colour · delete;B:Back`}
               data-caption={`${layer.name} · ${activation.primary ? `${name(activatorTarget(activation.primary.input))} ${activation.phrase.toLowerCase()}` : activation.phrase} · ${rows.length} change${rows.length === 1 ? '' : 's'}`}
@@ -231,7 +241,7 @@ export function ModesPage(props: ModesPageProps) {
       {current && open?.kind === 'how' && <ModeHow layer={current} index={index} layers={layers} text={text} actions={actions} family={family} defaults={defaults}
         onChange={onChange} onClose={() => setOpen(null)} onMove={to => move(current.id, to)}
         onOpenChanges={focus => setOpen({ kind: 'changes', id: current.id, focus })} onTry={tryLayer} tryReason={props.tryReason} disabled={disabled} />}
-      {current && open?.kind === 'changes' && <ModeChanges layer={current} index={index} layers={layers} text={text} actions={actions} family={family} defaults={defaults} focus={open.focus}
+      {current && open?.kind === 'changes' && <ModeChanges layer={current} index={index} layers={layers} text={text} actions={actions} family={family} defaults={defaults} focus={open.focus} initialKey={open.changeKey}
         onChange={onChange} onClose={() => setOpen(null)} onMove={to => move(current.id, to)} onRename={() => rename(current)} onPickIcon={() => setIconFor(current.id)} onDelete={() => remove(current)}
         onOpenHow={() => setOpen({ kind: 'how', id: current.id })} onGoTo={key => { setOpen(null); props.onGoTo(current.id, key) }}
         onEditOnLayout={() => { setOpen(null); props.onEditOnLayout(current.id) }}

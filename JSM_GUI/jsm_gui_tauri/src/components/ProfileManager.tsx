@@ -1,3 +1,4 @@
+import { useConfigImport } from '../hooks/useConfigImport'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { desktopBridge, type AutoloadRule } from '../platform/desktopBridge'
 import { PAD_EVENT, type PadEventDetail } from '../nav/useControllerNavigation'
@@ -105,7 +106,7 @@ export function ProfileManager(props: ProfileManagerProps) {
   const signInText = texts['Windows Sign-in'] ?? ''
   const signInReference = useMemo(() => windowsSignInGuide(signInText, steamFrontArt), [signInText])
   const [subWhere, setSubWhere] = useState<string | null>(null)
-  const importRef = useRef<HTMLInputElement>(null)
+  const configImport = useConfigImport(onImportFile)
   const pageRef = useRef<HTMLDivElement>(null)
   const [importLanding, setImportLanding] = useState<string | null>(null)
   useEffect(() => {
@@ -338,16 +339,12 @@ export function ProfileManager(props: ProfileManagerProps) {
     const builtIn = name ? chordsFor(name) : []
     const baseName = facts?.base ? baseLabel(facts.base, builtinBases) : null
     return <>
-      <input ref={importRef} type="file" accept=".txt,.cfg,.ini,*/*" hidden onChange={async event => {
-        const file = event.target.files?.[0]
-        if (file) onImportFile(file.name, await file.text())
-        event.target.value = ''
-      }} />
+      <input {...configImport.inputProps} />
       {!firstRun && <>
         <div className={styles.libraryActions}>
           <button type="button" className="button button--secondary" onClick={onNewConfiguration}><Icon name="add" size={16} />New for a game</button>
           <button type="button" className="button button--ghost" onClick={onImportFromSteam}>Import from Steam</button>
-          <button type="button" className="button button--ghost" onClick={() => importRef.current?.click()}>Import a file</button>
+          <button type="button" className="button button--ghost" onClick={configImport.choose}>Import a file</button>
         </div>
         {groups.length > 0
           ? <div className={styles.gameGrid} role="list" aria-label="Your games">
@@ -393,7 +390,7 @@ export function ProfileManager(props: ProfileManagerProps) {
           <div className={styles.buttonsRow}>
             <button type="button" className={styles.act} data-primary="true" data-autofocus="" data-hints="A:New for a game;B:Home" onClick={onNewConfiguration}><ButtonGlyph button="A" size={26} family={family} pad />New for a game</button>
             <button type="button" className={styles.act} data-hints="A:Import from Steam;B:Home" onClick={onImportFromSteam}>Import from Steam</button>
-            <button type="button" className={styles.act} data-hints="A:Import a file;B:Home" onClick={() => importRef.current?.click()}>Import a file</button>
+            <button type="button" className={styles.act} data-hints="A:Import a file;B:Home" onClick={configImport.choose}>Import a file</button>
           </div>
         </section>
       )}

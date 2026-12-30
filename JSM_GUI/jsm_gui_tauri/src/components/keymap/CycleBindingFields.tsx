@@ -5,7 +5,7 @@ import { inferOutputKindFromBindingValue, type BindingCommand, type BindingComma
 import { parseCycleBinding, cycleBinding, CYCLE_MAX_STEPS } from '../../utils/cycleBinding'
 import { describeOutputValue, getVirtualControllerTokenType, type VirtualControllerType } from '../../utils/virtualController'
 
-export function CycleBindingFields({ command, onChange, virtualControllerType = 'NONE', onEnableVirtualController }: { command: BindingCommand; onChange: (patch: BindingCommandPatch) => void; virtualControllerType?: VirtualControllerType; onEnableVirtualController?: () => void }) {
+export function CycleBindingFields({ command, onChange, virtualControllerType = 'NONE', onEnableVirtualController }: { command: BindingCommand; onChange: (patch: BindingCommandPatch) => void; virtualControllerType?: VirtualControllerType; onEnableVirtualController?: (scheme?: 'XBOX' | 'DS4') => void }) {
   const [selected, setSelected] = useState<number | null>(null)
   const steps = parseCycleBinding(command.outputValue)
   if (!steps) return null

@@ -14,13 +14,16 @@ import {
   parseRowsToCommands,
   updateCommandExpression,
 } from '../../utils/bindingCommands'
-import { takePasteRequest, useBindingClipboard } from '../../utils/bindingClipboard'
+import { useShell } from '../../shell/ShellContext'
+import { showToast } from '../../utils/toast'
+import { bindingPasteProblem, takePasteRequest, useBindingClipboard } from '../../utils/bindingClipboard'
 import {
   BindingSlot,
   ButtonBindingRow,
   ManualRowInfo,
   ManualRowState,
   appendBaseLineTokens,
+  explicitBindingTokens,
   createBindingExpression,
   parseBindingExpression,
   removeBindingExpressionToken,
@@ -126,7 +129,7 @@ type ButtonBindingsCardProps = {
   currentProfileName?: string | null
   /** Which controller's glyphs to draw beside the input's name. */
   controllerFamily?: ControllerVisualFamily
-  onEnableVirtualController?: () => void
+  onEnableVirtualController?: (scheme?: 'XBOX' | 'DS4') => void
   commandLabels?: Record<string, string>
   bindingLabel?: string
   bindingIcon?: string
@@ -623,6 +626,7 @@ export const ButtonBindingsCard = memo(function ButtonBindingsCard({
 
   // Layout's quick menu pastes by opening this card (utils/bindingClipboard).
   const clipboard = useBindingClipboard()
+  const pasteProblem = bindingPasteProblem(clipboard, useShell().configName, menus)
   useEffect(() => {
     if (menuItem || isShifted || clipboard.pasteInto !== button.command) return
     if (takePasteRequest(button.command)) pasteBindings()
@@ -641,6 +645,7 @@ export const ButtonBindingsCard = memo(function ButtonBindingsCard({
   // writeCommand handle the slot-based triggers (Double/Chord/...) individually.
   const pasteBindings = () => {
     if (bindingClipboard.length === 0) return
+    if (pasteProblem) { showToast(pasteProblem, 'error'); return }
     const baseLine = bindingClipboard.filter(
       preset =>
         hasOutputValue(preset) &&
@@ -735,13 +740,15 @@ export const ButtonBindingsCard = memo(function ButtonBindingsCard({
     }
     const keys = preset.outputKind === 'keyboard' ? preset.outputValue.trim().split(/\s+/).filter(Boolean) : []
     if (keys.length > 1) {
-      const tokens = appendBaseLineTokens([], keys.map(value => bindingCommandToToken({ ...preset, outputValue: value })))
+      // Resolve positional Tap/Hold on the original line before removing a
+      // member. A combo must only be compacted once, in its final position.
+      const tokens = keys.map(value => bindingCommandToToken({ ...preset, outputValue: value }))
       if (triggerUsesBaseLine(preset.triggerKind)) {
         const baseRow = rows.find(row => row.slot === 'tap')
         // The replaced command's token on the base line (a tap-and-hold pair's hold is its second).
         const own = replace && replace.source.kind === 'row' && (replace.source.slot === 'tap' || replace.source.slot === 'hold') && triggerUsesBaseLine(replace.triggerKind)
           ? (replace.source.writeMode === 'slot' && replace.source.slot === 'hold' ? 1 : replace.source.tokenIndex) : -1
-        const kept = (baseRow?.expression?.tokens ?? []).filter((_, index) => index !== own)
+        const kept = explicitBindingTokens(baseRow?.expression?.tokens ?? []).filter((_, index) => index !== own)
         if (replace && own < 0) removeCommand(replace)
         const expression = createBindingExpression(appendBaseLineTokens(kept, tokens))
         onBindingChange(button.command, 'tap', baseRow?.id ?? `${button.command}-tap`, serializeBindingExpression(expression), { writeMode: 'line' })
@@ -751,7 +758,7 @@ export const ButtonBindingsCard = memo(function ButtonBindingsCard({
       const slot = triggerToSlot(preset.triggerKind)
       const modifier = MODIFIER_SLOT_TYPES.includes(slot) ? preset.conditionInput || defaultModifier : undefined
       const rowId = ensureManualRow(button.command, slot, modifier ? { modifierCommand: modifier } : undefined)
-      onBindingChange(button.command, slot, rowId, serializeBindingExpression(createBindingExpression(tokens)), modifier ? { modifier } : undefined)
+      onBindingChange(button.command, slot, rowId, serializeBindingExpression(createBindingExpression(appendBaseLineTokens([], tokens))), modifier ? { modifier } : undefined)
       return
     }
     writeCommand(preset)
@@ -831,7 +838,8 @@ export const ButtonBindingsCard = memo(function ButtonBindingsCard({
     duplicate: duplicateCommand,
     copy: onCopyBindings ? picked => copyCommands(picked) : undefined,
     paste: onCopyBindings && !menuItem ? pasteBindings : undefined,
-    canPaste: bindingClipboard.length > 0,
+    canPaste: bindingClipboard.length > 0 && !pasteProblem,
+    pasteProblem,
     pasteLabel: t('keymap.bindingsPaste', { count: bindingClipboard.length }),
     nameOf: command => commandLabels?.[commandLabelKey(command)] || undefined,
     setName: onBindingLabelChange ? (command, value) => onBindingLabelChange(commandLabelKey(command), value) : undefined,

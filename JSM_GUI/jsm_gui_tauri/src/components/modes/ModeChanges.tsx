@@ -34,6 +34,7 @@ type Props = {
   actions: LayerAction[]
   family: ControllerVisualFamily
   defaults: Readonly<Record<string, string>>
+  initialKey?: string
   focus?: 'menu' | 'advanced' | 'delete'
   onChange: (next: string | ((previous: string) => string)) => void
   onMove: (to: number) => void
@@ -51,7 +52,7 @@ type Props = {
   disabled?: boolean
 }
 
-export function ModeChanges({ layer, index, layers, text, actions, family, defaults, focus, onChange, onMove, onRename, onPickIcon, onDelete, onOpenHow, onGoTo, onEditOnLayout, onTry, tryReason, onClose, disabled }: Props) {
+export function ModeChanges({ layer, index, layers, text, actions, family, defaults, focus, initialKey, onChange, onMove, onRename, onPickIcon, onDelete, onOpenHow, onGoTo, onEditOnLayout, onTry, tryReason, onClose, disabled }: Props) {
   const { t } = useTranslation()
   const shell = useShell()
   const root = useRef<HTMLDivElement>(null)
@@ -64,9 +65,13 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
   const slot = layerSlotOf(index)
   const hue = layerHue(slot)
   const rows = modeChangeRows(layer, defaults, family, t)
+  // Let the subpage focus trap restore the edited row, even on a delayed mount.
+  const initialRow = Math.max(0, rows.findIndex(row => row.key === initialKey))
   const mine = actionsForLayer(actions, layer.id)
+  const activators = [...new Set(mine.map(action => name(activatorTarget(action.input))))]
   const activation = modeActivation(actions, layer.id, name)
   const { primary } = activation
+  const activatorNames = activators.length > 1 ? `${activators.slice(0, -1).join(', ')} and ${activators[activators.length - 1]}` : activators[0]
   const releasedAll = mine.length > 0 && mine.every(action => activatorReleased(action.input))
   const sources = useMemo(() => SHIFT_SOURCES.map(command => ({ command, count: inputUsage(text, command, []).filter(use => use.kind === 'shift').length })).filter(source => source.count > 0), [text])
   const [source, setSource] = useState(0)
@@ -150,7 +155,7 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
           </header>
           <h2 className={styles.label}>Changed in this layer · {rows.length}</h2>
           {rows.length ? <div className={styles.overrides}>
-            {rows.map((row, position) => <button key={row.key} type="button" className={styles.ov} data-change-key={row.key} data-autofocus={!focus && position === 0 ? 'true' : undefined}
+            {rows.map((row, position) => <button key={row.key} type="button" className={styles.ov} data-change-key={row.key} data-autofocus={!focus && position === initialRow ? 'true' : undefined}
               data-hints={`A:Go to it;X:Use Default;Y:More;B:Back to Layers`} data-caption={`${row.name} · ${row.value} · Default: ${row.defaultValue}`}
               onClick={() => onGoTo(row.key)}>
               <span className={styles.ovName}>
@@ -233,7 +238,7 @@ export function ModeChanges({ layer, index, layers, text, actions, family, defau
             </button>
           </> : <div ref={guard.ref} onKeyDown={guard.onKeyDown} className={styles.deletePanel} role="alertdialog" data-focus-trap="true" aria-labelledby="mode-delete-title" aria-describedby="mode-delete-body">
             <h3 id="mode-delete-title"><Icon name="remove" size={20} /> Delete {layer.name}?</h3>
-            <p id="mode-delete-body">{rows.length ? `Its ${rows.length} change${rows.length === 1 ? '' : 's'} go with it. ` : ''}{primary ? <InputText text={`${name(activatorTarget(primary.input))} keeps its other actions. `} /> : ''}Nothing leaves the file until you save.</p>
+            <p id="mode-delete-body">{rows.length ? `Its ${rows.length} change${rows.length === 1 ? '' : 's'} go with it. ` : ''}{activators.length > 0 && <InputText text={`Other actions stay on ${activatorNames}. `} />}Nothing leaves the file until you save.</p>
             <button type="button" className={styles.keep} data-keep="" data-modal-close data-hints="A:Keep it;B:Keep it" onClick={() => setDeleting(false)}><b>Keep it</b><small>Nothing changes.</small></button>
             <button type="button" className={styles.deleteButton} data-delete="" data-hints="A:Delete;B:Keep it" onClick={onDelete}>Delete {layer.name}</button>
           </div>}

@@ -121,6 +121,33 @@ pub fn pick_executable() -> Option<String> {
     None
 }
 
+// WebView2 can lose keyboard ownership after its hidden file input closes.
+// Use the same Windows picker as artwork and do all file IO off the UI thread.
+#[tauri::command]
+pub async fn pick_config_import(window: tauri::WebviewWindow) -> Result<Option<(String, String)>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let picked = tauri::async_runtime::spawn_blocking(|| {
+            let Some(path) = windows::pick_file(
+                "JoyShockMapper (*.txt, *.cfg, *.ini)\0*.txt;*.cfg;*.ini\0All files (*.*)\0*.*\0",
+                "Import a configuration",
+            ) else { return Ok(None) };
+            let name = std::path::Path::new(&path).file_name()
+                .ok_or("Choose a configuration file.")?.to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(path)
+                .map_err(|_| "Could not read the file. Choose a UTF-8 text configuration.")?;
+            Ok::<_, String>(Some((name, text)))
+        }).await.map_err(|error| error.to_string())?;
+        let _ = window.set_focus();
+        picked
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+        Ok(None)
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub(super) fn pick_artwork() -> Option<String> {
     windows::pick_file("Images (*.jpg, *.png, *.webp)\0*.jpg;*.jpeg;*.png;*.webp\0", "Choose game artwork")

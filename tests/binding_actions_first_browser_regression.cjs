@@ -51,9 +51,10 @@ const PROFILE = 'RESET_MAPPINGS\nN = X_LEFT\nVIRTUAL_CONTROLLER = XBOX\nVIRTUAL_
 
     assert.equal(await sheet.locator('[data-kind]').count(), 0, 'action catalogue stays hidden until requested');
     await sheet.getByRole('button', { name: 'Also send', exact:true }).click();
-    const types = page.locator('[data-picker="action-type"]');
-    assert.equal(await types.locator('[data-kind]').count(), 8);
-    await types.locator('[data-kind="menu"]').click();
+    const types = page.locator('[data-picker="actions"]');
+    assert.equal(await types.locator('[data-family]').count(), 8);
+    await types.locator('[data-family="menus"]').press('Enter');
+    await types.locator('[data-customize]').press('Enter');
     const menu = page.locator('[data-picker="menu"]');
     await menu.getByRole('radio',{name:'While held',exact:true}).click();
     await menu.locator('[data-menu="menu1"]').click();
@@ -63,7 +64,8 @@ const PROFILE = 'RESET_MAPPINGS\nN = X_LEFT\nVIRTUAL_CONTROLLER = XBOX\nVIRTUAL_
     assert.equal(eff(saved, 'N'), 'X_LEFT\\ "MENU_HOLD menu1"\\', 'both actions persist as press bindings');
     await page.screenshot({path:'tests/tmp/binding-actions-first.png'});
     // Editing the menu keeps the gamepad action.
-    await chips.nth(1).click();
+    await chips.nth(1).press('Enter');
+    await types.locator('[data-customize]').press('Enter');
     await menu.getByRole('radio',{name:'Toggle',exact:true}).click();
     await menu.locator('[data-menu="menu1"]').click();
     assert.match(eff(await save(),'N'), /^X_LEFT\\ "MENU_TOGGLE menu1"\\$/);
@@ -73,7 +75,7 @@ const PROFILE = 'RESET_MAPPINGS\nN = X_LEFT\nVIRTUAL_CONTROLLER = XBOX\nVIRTUAL_
     await types.waitFor({state:'detached'});
     assert.equal(await chips.count(),2);
     await sheet.getByRole('button',{name:'Also send',exact:true}).click();
-    await types.locator('[data-kind="key"]').click();
+    await types.locator('[data-family="keyboard"]').waitFor();
     await page.keyboard.press('Escape');
     assert.equal(await chips.count(),2);
     // Narrow layout wraps long actions instead of clipping their labels.

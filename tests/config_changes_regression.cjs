@@ -74,3 +74,10 @@ assert.equal(layerEntries(revertConfigChange(duplicates,'N = E\nW = TAB',configC
   assert.equal(configChanges(shared,revertConfigChange(edited,shared,found[0])).length,0,'Revert takes back the drop and the replacement together');
 }
 console.log('PASS: menu, mode order and controller layout changes read by name and revert; selective reverts isolate bindings, modeshifts, labels, layer settings and names; layer lifecycle restores actions; order and whitespace ignored');
+
+// Do not mask an include crossing an assignment, or a duplicate source line.
+for (const [before, after] of [['S = E\nbase.txt', 'base.txt\nS = E'], ['S = E\nS = J', 'S = F\nS = J']]) {
+  const [change] = reviewChanges(before, after)
+  assert.equal(change.kind, 'source')
+  assert.equal(revertConfigChange(after, before, change), before)
+}

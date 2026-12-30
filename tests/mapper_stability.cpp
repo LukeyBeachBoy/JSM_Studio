@@ -145,6 +145,23 @@ int main() {
     press(alt,20);press(alt,21); assert(alt.hasHeldModifier());
     alt.cancelForKeyboard();assert(!alt.hasHeldModifier());
 
+    // A quick tap must release its own step, even with no later press.
+    JSMButton cycleMap(ButtonID::S,Mapping("\"CYCLE H|J|K\""));
+    DigitalButton cycle(context,cycleMap);
+    int t=0;
+    for (char step : std::string("HJKH")) {
+        keys.clear();
+        press(cycle,t);press(cycle,t+1);
+        release(cycle,t+18);release(cycle,t+70);release(cycle,t+300);
+        assert(keys.size()==2 && keys[0].first==step && keys[0].second);
+        assert(keys[1].first==step && !keys[1].second);
+        t+=400;
+    }
+    JSMButton pulseMap(ButtonID::W,Mapping("!A"));
+    DigitalButton pulse(context,pulseMap);
+    keys.clear();press(pulse,0);press(pulse,1);release(pulse,15);
+    assert(keys.size()==2 && keys.front().second && !keys.back().second);
+
     JSMButton repeatMap(ButtonID::W,Mapping("A+"));
     DigitalButton repeat(context,repeatMap);
     keys.clear();press(repeat,0);press(repeat,1);press(repeat,151);

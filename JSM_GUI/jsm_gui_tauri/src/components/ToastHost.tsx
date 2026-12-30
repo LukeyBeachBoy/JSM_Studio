@@ -5,6 +5,7 @@ import styles from './Misc.module.css'
 type ToastPayload = {
   message: string
   kind?: ToastKind
+  group?: string
 }
 
 type Toast = ToastPayload & { id: string; at: number }
@@ -37,8 +38,8 @@ export function ToastHost() {
       if (!detail?.message) return
       const next = { id: crypto.randomUUID(), at: performance.now(), ...detail }
       setToasts(current => {
-        // The same sentence again only restarts its clock.
-        const same = current.find(item => item.message === detail.message)
+        // Retrying one operation supersedes its earlier result, even if the wording changed.
+        const same = current.find(item => detail.group ? item.group === detail.group : item.message === detail.message)
         if (same) { window.clearTimeout(timers.current.get(same.id)); timers.current.delete(same.id) }
         const without = current.filter(item => item !== same)
         // The oldest goes when the stack is full.

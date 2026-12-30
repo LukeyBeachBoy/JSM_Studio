@@ -38,6 +38,7 @@ type Props = {
   /** Modes, for "Light while a mode is on" (written into each mode). */
   layers: ConfigLayer[]
   onChangeDocument: (next: string | ((previous: string) => string)) => void
+  connected: boolean
   device?: TelemetryDevice
   /** Settings ▸ Controller, where the defaults live. */
   onOpenSettings: () => void
@@ -48,7 +49,7 @@ export function LightSounds({ open, ...props }: Props) {
   return open ? <LightSoundsBody {...props} /> : null
 }
 
-function LightSoundsBody({ onClose, text, onChange, layers, onChangeDocument, device, onOpenSettings, fromSettings }: Omit<Props, 'open'>) {
+function LightSoundsBody({ onClose, text, onChange, layers, onChangeDocument, device, connected, onOpenSettings, fromSettings }: Omit<Props, 'open'>) {
   const { runtime } = usePreferences()
   const defaultColor = runtime?.ledColor ?? '#ffffff'
   const saved = hexOf(getKeymapValue(text, 'LIGHT_BAR'))
@@ -69,9 +70,27 @@ function LightSoundsBody({ onClose, text, onChange, layers, onChangeDocument, de
   // configuration's own light when the preview ends.
   const ownLight = useRef(saved ?? defaultColor)
   ownLight.current = saved ?? defaultColor
-  const send = (hex: string) => { void desktopBridge.runCalibrationCommand(`LIGHT_BAR = x${hex.replace('#', '').toUpperCase()}`).catch(() => {}) }
-  const preview = (hex: string | null) => { const colour = hex ?? defaultColor; setPreviewing(colour); send(colour) }
+  const [delivered, setDelivered] = useState(false)
+  const sequence = useRef(0)
+  const isConnected = useRef(connected)
+  isConnected.current = connected
+  const send = (hex: string, preview = false) => {
+    const id = ++sequence.current
+    if (!isConnected.current) return
+    void desktopBridge.runCalibrationCommand(`LIGHT_BAR = x${hex.replace('#', '').toUpperCase()}`)
+      .then(result => { if (preview && id === sequence.current && isConnected.current) setDelivered(result.success) })
+      .catch(() => { /* Keep the on-screen preview when the mapper cannot apply it. */ })
+  }
+  const preview = (hex: string | null) => {
+    const colour = hex ?? defaultColor
+    setDelivered(false)
+    setPreviewing(colour)
+    send(colour, true)
+  }
   const endPreview = () => { if (previewing) { setPreviewing(null); send(ownLight.current) } }
+  useEffect(() => {
+    if (!connected) { sequence.current++; setDelivered(false) }
+  }, [connected])
   useEffect(() => () => { send(ownLight.current) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const keep = (hex: string | null) => {
@@ -117,8 +136,8 @@ function LightSoundsBody({ onClose, text, onChange, layers, onChangeDocument, de
   return (
     <SubPage open onClose={() => { endPreview(); onClose() }} trail={fromSettings ? ['Settings', 'Controller'] : ['Layout']} title="Controller light & sounds" badge={null} where={`${fromSettings ? 'Settings · Controller' : 'Layout'} · Light & sounds`} backLabel={fromSettings ? 'Back to Settings' : 'Back to Layout'}>
       <div className={styles.page}>
-        <section className={styles.well} aria-label="Light · this configuration">
-          <header className={styles.wellHead}><span className={styles.eyebrow}>Light · this configuration</span>{previewing && <span className={styles.live}>● Previewing on your controller</span>}</header>
+        <section className={styles.well} aria-label="Configuration light">
+          <header className={styles.wellHead}><span className={styles.eyebrow}>Configuration light</span>{previewing && <span className={styles.live} role="status">{connected && delivered ? 'Preview sent to controller' : 'On-screen preview'}</span>}</header>
           <div className={styles.art}>
             <span className={styles.callout} style={{ color: shown }}>Light · {colourName(previewing ?? saved ?? null) === 'Default' ? `Default (${colourName(defaultColor)})` : colourName(previewing ?? saved)} · {brightness}%</span>
             <ControllerMarks device={device} width={430} marks={[{ command: 'HOME', color: shown, ring: true }]} label={`Controller light ${colourName(shown)}`} />
@@ -126,7 +145,7 @@ function LightSoundsBody({ onClose, text, onChange, layers, onChangeDocument, de
           <div data-setting="LIGHT_BAR" ref={strip} className={styles.colourPanel} tabIndex={0} role="listbox" aria-label="Light bar color" data-arrows="horizontal" data-autofocus=""
             aria-activedescendant={`light-swatch-${index}`}
             data-hints={`MOVE:Preview;A:${swatches[index] === 'custom' ? 'Custom colour' : 'Keep colour'};Y:Back to Default`}
-            data-caption="Controller light colour · Default follows Settings ▸ Controller."
+            data-caption="Configuration colour · Enter to preview. Right for brightness and layer colours." data-nav-right="LED_BRIGHTNESS"
             onKeyDown={onStripKey} onBlur={endPreview}>
             <svg className={styles.wheel} viewBox="0 0 200 200" aria-hidden="true">
               {Array.from({ length: 12 }, (_, i) => {
@@ -138,7 +157,7 @@ function LightSoundsBody({ onClose, text, onChange, layers, onChangeDocument, de
               <circle cx={100 + 85 * Math.cos((hue - 90) * Math.PI / 180)} cy={100 + 85 * Math.sin((hue - 90) * Math.PI / 180)} r="10" fill="none" stroke="var(--art-line)" strokeWidth="4" />
             </svg>
             <div className={styles.colourText}>
-              <header><b>Colour</b> <span>{colourName(valueAt(index)) === 'Default' ? `Default (${colourName(defaultColor)})` : colourName(valueAt(index))}</span><small>Saved: {saved ? colourName(saved) : `Default (${colourName(defaultColor)})`}</small></header>
+              <header><b>Configuration colour</b> <span>{colourName(valueAt(index)) === 'Default' ? `Default (${colourName(defaultColor)})` : colourName(valueAt(index))}</span><small>Saved: {saved ? colourName(saved) : `Default (${colourName(defaultColor)})`}</small></header>
               <div className={styles.swatches}>
                 {swatches.map((swatch, i) => <span key={swatch} id={`light-swatch-${i}`} role="option" aria-selected={i === index}
                   aria-label={swatch === 'custom' ? 'Custom' : swatch === 'default' ? 'Default' : colourName(swatch)}
@@ -161,7 +180,7 @@ function LightSoundsBody({ onClose, text, onChange, layers, onChangeDocument, de
             caption="Default comes from Settings ▸ Controller" onChange={value => onChange(previous => updateKeymapEntry(previous, 'LED_BRIGHTNESS', [value]))}
             onReset={() => onChange(previous => removeKeymapEntry(previous, 'LED_BRIGHTNESS'))} />
           <div className={styles.modes} role="group" aria-label="Light while a layer is on">
-            <b>Light while a layer is on</b><small>Say which layer you’re in, e.g. red on the map</small>
+            <b>Light while a layer is on</b><small>Each layer can override the configuration colour.</small>
             <div className={styles.modeChips}>
               {layers.length ? layers.map((layer, position) => <ModeChip key={layer.id} layer={layer} hue={layerHue(layerSlotOf(position))} value={modeLight(layer)}
                 onPreview={preview} onEnd={endPreview} onChange={hex => setModeLight(layer, hex)} />)

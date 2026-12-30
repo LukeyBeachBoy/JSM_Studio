@@ -1,3 +1,5 @@
+import { editorWarnings } from './utils/editorWarnings'
+import { Dialog } from './components/ui/Dialog'
 import { anyControllerNavigation } from './utils/controllerNavigation'
 import { BindingProvenanceProvider, BindingSourceLegend } from './components/BindingProvenance'
 import { LayerSelector } from './components/LayerSelector'
@@ -102,7 +104,7 @@ import { ensureHeaderLines } from './utils/config'
 import { controllerSupportsInput } from './utils/controllerStatus'
 import { PageTabs, type ControllerStatus } from './shell/PageTabs'
 import { SectionList, scrollToSection, useDiscoveredSections, type ShellSection } from './shell/SectionList'
-import { requestFineTune, revealInputSide, setInputSide, useInputSides } from './components/sticks/inputSide'
+import { requestFineTune, requestModeshift, revealInputSide, setInputSide, useInputSides } from './components/sticks/inputSide'
 import { inputRailItems } from './components/sticks/railStatus'
 import { sectionInFlight } from './nav/scroller'
 import { NavDrawer } from './shell/NavDrawer'
@@ -424,6 +426,8 @@ function App() {
     const pane = document.querySelector('.shell-scroll')
     if (pane) pane.scrollTop = 0
   }, [primaryTab])
+  const [searchBlocked, setSearchBlocked] = useState(false)
+  const [controllerTarget, setControllerTarget] = useState<{ area: string }>()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteConfigurationsOnly, setPaletteConfigurationsOnly] = useState(false)
   const [inlineBinding, setInlineBinding] = useState<string | null>(null)
@@ -527,6 +531,12 @@ function App() {
   // its mode, with a button's binding sheet open (console v2, P6).
   const goToModeChange = (id: string, key: string) => {
     if (id !== layerId) selectLayer(id)
+    const change: ConfigChange = { kind: 'entry', key, id: key, layerId: id, after: layers.find(layer => layer.id === id)?.overrides[key] }
+    const route = reviewDestination(change).target
+    if (route.kind === 'shift') {
+      requestModeshift({ ...route, onReturn: () => { selectLayer(id); setLayerReview(change); setPrimaryTab('layers') } })
+      return
+    }
     const target = key.split(',').pop() ?? key
     if (/^(LIGHT_BAR|LED_BRIGHTNESS)$/.test(target)) { setLightSoundsOpen(true); return }
     if (/^(LEFT|RIGHT)_TOUCHPAD_ROTATION$/.test(target)) { navigateInput(target); return }
@@ -587,6 +597,7 @@ function App() {
   }, [inputRequest])
 
   const configWindowRef = useRef<HTMLDivElement | null>(null)
+  const [reviewRow, setReviewRow] = useState<string>()
   const [changeReviewOpen, setChangeReviewOpen] = useState(false)
   const [reviewJump, setReviewJump] = useState<ConfigChange | null>(null)
   const [layerReview, setLayerReview] = useState<ConfigChange | null>(null)
@@ -860,7 +871,9 @@ function App() {
   useEffect(() => {
     if (!reviewJump) return
     const { target } = reviewDestination(reviewJump)
-    if (target.kind === 'gyro') requestGyroRoute(target.route)
+    if (target.kind === 'gyro') requestGyroRoute({
+      ...target.route, onReturn: () => { setReviewRow(reviewJump.id); setChangeReviewOpen(true) },
+    })
     if (target.kind === 'fine') requestFineTune(target.page, target.group)
     const key = reviewJump.key.split(',').pop() ?? reviewJump.key
     if (target.kind === 'layer' && reviewJump.property === 'name') return
@@ -1162,14 +1175,30 @@ function App() {
   useEffect(() => {
     if (!isConfigDrawerOpen) return undefined
 
+    const previous = document.activeElement
     const handleKeyDown = (event: KeyboardEvent) => {
+      const host = configWindowRef.current
+      if (!host || event.isComposing || event.defaultPrevented) return
       if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopImmediatePropagation()
         setConfigDrawerOpen(false)
+      } else if (event.key === 'Tab') {
+        const items = Array.from(host.querySelectorAll<HTMLElement>('button:enabled, textarea:enabled, a[href]')).filter(node => node.getClientRects().length)
+        if (!items.length) return
+        const current = items.indexOf(document.activeElement as HTMLElement)
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        items[(current + (event.shiftKey ? -1 : 1) + items.length) % items.length].focus()
       }
     }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true)
+      if (previous instanceof HTMLElement && previous.isConnected && previous !== document.body) {
+        requestAnimationFrame(() => { if (document.activeElement === document.body) previous.focus() })
+      }
+    }
   }, [isConfigDrawerOpen])
 
   const [editorBusy, setEditorBusy] = useState(false)
@@ -1186,7 +1215,7 @@ function App() {
       // than "saved, not live yet" followed by "is live" (UX review, S9).
       if (action !== 'apply' && !await saveConfig({ ...options, quiet: action === 'both', applyFollows: action === 'both' })) return
       if (action !== 'save' && !await applyConfig({ ...options, quiet: action === 'both' })) return
-      if (action === 'both') showToast(`Saved ${currentLibraryProfile ?? 'configuration'} · live now`)
+      if (action === 'both') showToast(`Saved ${currentLibraryProfile ?? 'configuration'} · live now`, 'success', 'editor-write')
     } finally { actionInFlight.current = false; setEditorBusy(false) }
   }
   editorActionRef.current = runEditorAction
@@ -1196,11 +1225,18 @@ function App() {
     const handler = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey) || event.repeat) return
       const key = event.key.toLowerCase()
-      if (key !== 'z' && key !== 's' && !(key === 'a' && event.shiftKey)) return
+      if (key !== 'z' && key !== 'y' && key !== 's' && !(key === 'a' && event.shiftKey)) return
       if (historyRef.current.isCalibrating) return
+      const active = document.activeElement
+      const editing = active instanceof HTMLElement && active.matches('input:not([type=range]):not([type=checkbox]), textarea, [contenteditable=true]')
+      if (editing && (key === 'z' || key === 'y')) return
       event.preventDefault()
-      flushSync(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
-      if (key === 'z') (event.shiftKey ? historyRef.current.redo : historyRef.current.undo)()
+      // Only a field with pending text needs to commit on blur. Keep the
+      // controller on the selected row across save, undo and redo.
+      // The raw editor already writes each keystroke. Blurring it gives the
+      // dialog's focus trap a chance to move the user to Close on Ctrl+S.
+      if (editing && !active.matches('.config-source-window textarea')) flushSync(() => active.blur())
+      if (key === 'z' || key === 'y') (key === 'y' || event.shiftKey ? historyRef.current.redo : historyRef.current.undo)()
       else void editorActionRef.current(key === 's' ? 'save' : 'apply')
     }
     window.addEventListener('keydown', handler)
@@ -1497,8 +1533,9 @@ function App() {
     try {
       await desktopBridge.launchJSM()
       setMapperExit(null)
+      showToast('Mapper restart requested.', 'success', 'mapper-restart')
     } catch (error) {
-      showToast(`Could not restart the mapper: ${error instanceof Error ? error.message : String(error)}`, 'error')
+      showToast(`Could not restart the mapper: ${error instanceof Error ? error.message : String(error)}`, 'error', 'mapper-restart')
     } finally {
       setMapperRestarting(false)
     }
@@ -1515,6 +1552,11 @@ function App() {
     const running = new Set(paths.filter((path): path is string => Boolean(path)).map(baseName))
     return reported.filter(error => running.has(baseName(error.profile)))
   }, [sample?.configErrors, runningProfilePath, liveProfilePath, appliedName])
+  const fileIssues = useMemo(() => currentLibraryProfile && !configIncludes.isResolving
+    ? editorWarnings(currentLibraryProfile, documentText, configIncludes.resolution) : [],
+  [currentLibraryProfile, documentText, configIncludes.resolution, configIncludes.isResolving])
+  const fileIssueKey = JSON.stringify(fileIssues)
+  const [dismissedFileIssue, setDismissedFileIssue] = useState('')
   const configErrorsKey = configErrors.map(error => `${error.file}:${error.line}:${error.text}`).join('|')
   const [dismissedConfigErrors, setDismissedConfigErrors] = useState('')
   const openSourceAtError = (error: ConfigError) => {
@@ -1688,7 +1730,11 @@ function App() {
     const from = shellSections.findIndex(section => inFlight ? section.id === inFlight : section.active)
     const target = shellSections[Math.min(shellSections.length - 1, Math.max(0, (from < 0 ? 0 : from + delta)))]
     if (target.id === inFlight || (!inFlight && target.active)) return false
+    const rail = document.activeElement?.closest('.section-list')
     target.onSelect()
+    // A section shortcut from the rail moves its ring along with the page.
+    // From inside the editor, leave focus management to the active card.
+    rail?.querySelector<HTMLElement>(`[data-section-id="${CSS.escape(target.id)}"]`)?.focus()
     return true
   }, [shellSections, primaryTab, layers, layerId, selectLayer])
   // LT / RT from the pad: the same step as Page Up / Down, reporting whether
@@ -1768,6 +1814,7 @@ function App() {
     const next = finalizePendingValues?.()
     if (next !== undefined) setDocumentText(next)
     resetPendingSensitivityChanges()
+    setReviewRow(undefined)
     setChangeReviewOpen(true)
   }
   const testReason = mapperExit ? 'The mapper is stopped. Restart mapper to test.' : configErrors.length ? 'Fix the configuration errors before testing.' : !device?.handle ? 'Connect a controller to test' : mappingPlate !== 'studio' ? 'Test it runs while the app has the controller' : !currentLibraryProfile ? 'Choose a configuration to test' : null
@@ -1815,17 +1862,21 @@ function App() {
     : stateButton.reason
   const hasBindingSources = ['overview', 'buttons', 'dpad', 'joysticks', 'triggers', 'touchpad', 'gyro'].includes(primaryTab)
   const configMenuItems: ConfigurationMenuItem[] = [
-    { key: 'review', icon: 'buttons', label: 'Review changes', meta: changeCount ? `${changeCount} unsaved ${changeCount === 1 ? 'change' : 'changes'}` : 'Nothing unsaved', idle: isCalibrating, defaultFocus: changeCount > 0, onSelect: openChangeReview },
+    { key: 'review', icon: 'buttons', label: 'Review changes', meta: changeCount ? `${changeCount} unsaved ${changeCount === 1 ? 'change' : 'changes'}` : 'Nothing unsaved', idle: isCalibrating, defaultFocus: true, onSelect: openChangeReview },
+    { key: 'copy', icon: 'copy', label: 'Save as copy…', idle: !currentLibraryProfile || isCalibrating, meta: !currentLibraryProfile ? 'Choose a configuration first' : undefined, onSelect: () => void handleSaveAsCopy(finalizePendingValues?.() ?? configText) },
     { key: 'undo', icon: 'undo', label: 'Undo', meta: canUndo && !isCalibrating ? `Last change · ${describeChange(undoTarget, documentText) ?? 'configuration'}` : 'Nothing to undo', idle: !canUndo || isCalibrating, onSelect: undo },
     { key: 'redo', icon: 'redo', label: 'Redo', meta: canRedo && !isCalibrating ? describeChange(documentText, redoTarget ?? documentText) ?? 'Last undo' : 'Nothing to redo', idle: !canRedo || isCalibrating, onSelect: redo },
     ...(stateButton.kind === 'changes' || stateButton.kind === 'apply' || stateButton.kind === 'testing'
-      ? [{ key: 'apply', icon: 'apply' as const, label: stateLabel, divider: true, meta: stateButton.kind === 'changes' ? 'Hold Menu or M' : stateButton.kind === 'apply' ? 'Ctrl+Shift+A' : undefined, onSelect: pressStateButton }]
+      ? [{ key: 'apply', icon: 'apply' as const, label: stateLabel, divider: true, meta: stateButton.kind === 'changes' ? 'Hold Menu or M' : stateButton.kind === 'apply' ? 'Ctrl+Shift+A' : undefined, ...(stateButton.kind === 'testing' ? { onSelect: pressStateButton } : {
+          choices: [{ key: 'confirm-live', label: stateButton.kind === 'changes' ? 'Save and make live' : 'Make live', meta: currentLibraryProfile ?? undefined, onSelect: pressStateButton }],
+        }) }]
       : []),
     { key: 'save', icon: 'save', label: 'Save', divider: stateButton.kind === 'applied' || stateButton.kind === 'idle', meta: saveIdleReason ?? 'Ctrl+S', idle: Boolean(saveIdleReason), onSelect: () => void runEditorAction('save') },
     ...(stateButton.kind === 'changes'
-      ? [{ key: 'applyOnly', icon: 'apply' as const, label: 'Make live without saving', meta: 'Ctrl+Shift+A', onSelect: () => void runEditorAction('apply') }]
+      ? [{ key: 'applyOnly', icon: 'apply' as const, label: 'Make live without saving', meta: 'Ctrl+Shift+A', choices: [
+          { key: 'confirm-unsaved', label: 'Make live without saving', meta: currentLibraryProfile ?? undefined, onSelect: () => void runEditorAction('apply') },
+        ] }]
       : []),
-    { key: 'copy', icon: 'copy', label: 'Save as copy…', idle: !currentLibraryProfile || isCalibrating, meta: !currentLibraryProfile ? 'Choose a configuration first' : undefined, onSelect: () => void handleSaveAsCopy(finalizePendingValues?.() ?? configText) },
     { key: 'discard', icon: 'remove', label: hasPendingChanges ? `Discard ${changeCount} ${changeCount === 1 ? 'change' : 'changes'}` : 'Discard changes', idle: !hasPendingChanges || isCalibrating, meta: hasPendingChanges ? undefined : 'Nothing unsaved', onSelect: handleCancel },
     { key: 'test', icon: 'test', label: 'Test it', idle: Boolean(testReason) || testing, meta: testing ? 'Testing now' : testReason ?? undefined, onSelect: () => void startTest() },
     ...titleBarMenuItems,
@@ -1895,8 +1946,14 @@ function App() {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return
       if (event.key.toLowerCase() === 'k') {
-        if (testing || document.querySelector('[data-subpage], .sheet-overlay, .modal-overlay')) return
-        event.preventDefault(); event.stopPropagation(); setPaletteConfigurationsOnly(false); setPaletteOpen(open => !open)
+        event.preventDefault()
+        event.stopPropagation()
+        if (!paletteOpen && (testing || document.querySelector('[data-subpage], .sheet-overlay, .modal-overlay, [data-focus-trap="true"]'))) {
+          setSearchBlocked(true)
+          return
+        }
+        setPaletteConfigurationsOnly(false)
+        setPaletteOpen(open => !open)
       } else if (event.shiftKey && event.key.toLowerCase() === 'f') {
         if (testing || document.querySelector('[data-focus-trap="true"], .modal-overlay')) return
         event.preventDefault(); event.stopPropagation()
@@ -1905,7 +1962,7 @@ function App() {
     }
     window.addEventListener('keydown', shortcut, true)
     return () => window.removeEventListener('keydown', shortcut, true)
-  }, [testing, device, listenForInput])
+  }, [testing, device, listenForInput, paletteOpen])
 
   // Timing lines an older file still sets (2f). The file being edited is
   // changed in the editor, and saved at once unless it has other unsaved edits.
@@ -2075,7 +2132,7 @@ function App() {
           }} />
         </SettingRows>
       </Sheet>}
-      {changeReviewOpen && <ChangeReview baseline={appliedConfig} text={documentText} family={controllerFamily} devices={rawSample?.devices} disabled={isCalibrating} canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}
+      {changeReviewOpen && <ChangeReview initialRow={reviewRow} baseline={appliedConfig} text={documentText} family={controllerFamily} devices={rawSample?.devices} disabled={isCalibrating} canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo}
         onRevert={change => { resetPendingSensitivityChanges(); setDocumentTextAsAction(previous => revertConfigChange(previous, appliedConfig, change)) }}
         onRevertAll={() => { resetPendingSensitivityChanges(); setDocumentTextAsAction(appliedConfig) }} onApply={() => { setChangeReviewOpen(false); pressStateButton() }} onClose={() => setChangeReviewOpen(false)}
         history={{ past: historyPast, future: historyFuture, at: historyAt }} savedAt={savedAt}
@@ -2089,7 +2146,10 @@ function App() {
           }
           selectEditingController(change.model ?? '')
           selectLayer(change.layerId ?? '')
-          if (target.kind === 'menu') {
+          if (target.kind === 'shift') {
+            requestModeshift({ page: target.page, side: target.side, trigger: target.trigger, zone: target.zone,
+              onReturn: () => { setReviewRow(change.id); setChangeReviewOpen(true) } })
+          } else if (target.kind === 'menu') {
             setMenuReview(change)
             setReviewJump(change)
             window.dispatchEvent(new CustomEvent('jsm:virtual-menu', { detail: change.menuId }))
@@ -2468,7 +2528,7 @@ function App() {
     if (primaryTab === 'appearance') return <AppearancePage />
     // Settings ▸ Controller and Settings ▸ Startup (console v2, V6): separate
     // categories now (components/settings).
-    if (primaryTab === 'settings') return <ControllerSettings controllerType={sample?.devices?.[0]?.type} />
+    if (primaryTab === 'settings') return <ControllerSettings target={controllerTarget} onTargetHandled={() => setControllerTarget(undefined)} controllerType={sample?.devices?.[0]?.type} />
     if (primaryTab === 'startup') return <StartupPage libraryProfiles={libraryProfiles.filter(name => !templateNames.has(name))} liveName={appliedName} hasPendingChanges={hasPendingChanges} />
 
     if (primaryTab === 'gyro') {
@@ -2796,6 +2856,7 @@ function App() {
     if (primaryTab === 'overview') {
       return (
         <OverviewPage
+          readLayer={readTextFor}
           onConfigTextChange={setConfigText}
           configName={currentLibraryProfile}
           onSelectLayer={selectLayer}
@@ -2915,8 +2976,19 @@ function App() {
         <UpdateBanner />
       </Suspense>
       {renderTitleBar()}
+      {searchBlocked && <Dialog title="Search is unavailable here" width={520} onClose={() => setSearchBlocked(false)}
+        hints={[{ button: 'B', label: 'Back' }]}
+        onKeyDown={event => {
+          if (event.key.length === 1) { event.preventDefault(); event.stopPropagation() }
+        }}
+        actions={<button type="button" className="console-btn console-btn--primary" data-autofocus="" onClick={() => setSearchBlocked(false)}>Back</button>}>
+        <p style={{ margin: 0, padding: 'var(--sp-4) 24px' }}>{testing ? 'Stop testing' : 'Return to the main page'} and press Ctrl+K to search.</p>
+      </Dialog>}
       <CommandPalette open={paletteOpen} configurationsOnly={paletteConfigurationsOnly} onClose={() => setPaletteOpen(false)} profiles={titleBarProfiles}
-        onNavigate={setPrimaryTab} onProfile={requestLoadProfile}
+        onNavigate={(page, area) => {
+          setControllerTarget(area ? { area } : undefined)
+          setPrimaryTab(page)
+        }} onProfile={requestLoadProfile}
         onFind={() => { if (device) listenForInput(); else showToast('Connect a controller to find a button.') }} />
       {testing ? (
         // One exit, named the same way everywhere (pill, banner, footer): B
@@ -2963,6 +3035,10 @@ function App() {
           <main className={`main-pane page-body${isHomePage(primaryTab) ? ' home-body' : ''}`}>
             {isHomePage(primaryTab) && <SlotsBar />}
             {mapperExit && (studioPage || isHomePage(primaryTab)) && <MapperDown compact exit={mapperExit} restarting={mapperRestarting} onRestart={() => void restartMapper()} onOpenConsole={() => setPrimaryTab('debugConsole')} />}
+            {primaryTab === 'overview' && fileIssues.length > 0 && dismissedFileIssue !== fileIssueKey && (
+              <ConfigErrors editor errors={fileIssues} appliedText={documentText}
+                onOpenSource={openSourceAtError} onDismiss={() => setDismissedFileIssue(fileIssueKey)} />
+            )}
             {!studioPage && configErrors.length > 0 && dismissedConfigErrors !== configErrorsKey && (
               <ConfigErrors compact={isHomePage(primaryTab)} errors={configErrors} appliedText={runtimeConfig} onOpenSource={openSourceAtError} onDismiss={() => setDismissedConfigErrors(configErrorsKey)} />
             )}
@@ -2972,7 +3048,8 @@ function App() {
             <ControllerLayoutScope configName={currentLibraryProfile} open={controllerLayoutOpen} onClose={() => setControllerLayoutOpen(false)} text={documentText} effectiveText={configIncludes.resolveText(documentText)} devices={rawSample?.devices} model={editingControllerModel} onModel={selectEditingController} onChange={setDocumentTextAsAction} />
             {/* Controller light & sounds (console v2, ControllerLight). */}
             <LightSounds open={lightSoundsOpen} fromSettings={studioHub(primaryTab) === 'settings'} onClose={() => setLightSoundsOpen(false)} text={defaultText} onChange={setDefaultConfigText} layers={layers}
-              onChangeDocument={setControllerDocument} device={sample?.devices?.[0]} onOpenSettings={() => { setLightSoundsOpen(false); setPrimaryTab('settings') }} />
+              onChangeDocument={setControllerDocument} device={sample?.devices?.[0]}
+              connected={!!sample?.devices?.[0] && !!rawSample?.devices?.includes(sample.devices[0])} onOpenSettings={() => { setLightSoundsOpen(false); setPrimaryTab('settings') }} />
             <LayerUsageContext.Provider value={{ text: effectiveConfigText, menuUses, layers, actions: layerActions, selected: studioPage || isHomePage(primaryTab) ? undefined : layers.find(layer => layer.id === layerId), onChangeLayers: next => setControllerDocument(previous => writeLayers(previous, next)), onSetActions: (input, next) => setControllerDocument(previous => setLayerActions(previous, input, next)), onSelect: selectLayer, onNavigate: navigateInput, disabled: isCalibrating, family: controllerFamily }}>
             <BindingProvenanceProvider ownText={ownDefaultText} baseText={visualBase} baseOrigins={importedBase.origins} gameName={currentLibraryProfile ?? 'Game config'}>
             <SettingOrigins.Provider value={{ config: currentLibraryProfile ?? undefined, text: effectiveConfigText, own: layerId ? Object.entries(layers.find(l => l.id === layerId)?.overrides ?? {}).map(([k,v]) => `${k} = ${v}`).join('\n') : settingSources.own, base: layerId ? settingSources.defaultText : settingSources.base, baseOrigins: importedBase.origins, origins: settingSources.origins, sourceTargets: settingSources.sourceTargets, editSource: editSettingSource,
@@ -3021,6 +3098,7 @@ function App() {
       {isConfigDrawerOpen && (
         <div
           ref={configWindowRef}
+          role="dialog" aria-labelledby="config-source-title" data-focus-trap="true"
           className={`config-source-window ${configWindowDragging ? 'dragging' : ''}`}
           style={configWindowPosition
             ? { left: `${configWindowPosition.x}px`, top: `${configWindowPosition.y}px`, transform: 'none' }
@@ -3037,7 +3115,7 @@ function App() {
             >
               <span className="config-source-window-grip" aria-hidden="true" />
               <div>
-                <h3>{t('app.profileSummary.sourceConfigTitle')}</h3>
+                <h3 id="config-source-title">{t('app.profileSummary.sourceConfigTitle')}</h3>
                 <p className="modal-description">{t('app.profileSummary.sourceConfigDescription')}</p>
                 {/* The editor shows this profile's own text, so a reader who
                     followed an "inherited" badge here needs to be told what it
@@ -3240,6 +3318,7 @@ function App() {
       {assistantOpen && (
         <Suspense fallback={<LazyPanelFallback title="Assistant" compact />}>
           <AssistantPage
+            liveName={appliedName}
             open
             onClose={() => setAssistantOpen(false)}
             configText={configText}
@@ -3253,13 +3332,14 @@ function App() {
               if (!name || name === currentLibraryProfile) {
                 setConfigText(text)
                 const folded = foldConfigText(text)
-                if (await saveConfig({ textOverride: folded, applyFollows: true })) await applyConfig({ textOverride: folded })
+                if (!await saveConfig({ textOverride: folded, applyFollows: true })) throw new Error('Save failed. Your proposal is still here. Try Save and apply again.')
+                if (!await applyConfig({ textOverride: folded })) throw new Error('Saved, but the mapper could not apply the change. Check the mapper and retry.')
                 return
               }
               const saved = serializeConfig(parseConfigText(ensureHeaderLines(text)))
               if (!await desktopBridge.saveLibraryProfile(name, saved, true)) throw new Error(t('messages.saveProfileFailed'))
-              await applyConfig({ textOverride: saved, profileNameOverride: name })
               libraryChanged()
+              if (!await applyConfig({ textOverride: saved, profileNameOverride: name })) throw new Error(`Saved ${name}, but the mapper could not apply it. Check the mapper and retry.`)
             }}
             onTry={async (_name, text) => { if (!await tryDraft(text, 'Trying the assistant’s change · nothing saved yet')) showToast(testReason ?? 'Test can’t start now.', 'error') }}
             onOpenSettings={() => { setAssistantOpen(false); setPrimaryTab('ai') }}

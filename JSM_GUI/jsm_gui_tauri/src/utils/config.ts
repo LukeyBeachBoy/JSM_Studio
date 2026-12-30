@@ -50,20 +50,14 @@ export const ensureHeaderLines = (text: string) => {
   return rest ? `${header.join('\n')}\n${rest}` : header.join('\n')
 }
 
-export const sanitizeImportedConfig = (rawText: string) => {
-  const withoutComments = rawText
-    .split(/\r?\n/)
-    .map(line => {
-      // These comments are portable editor data, including entire named layers.
-      if (/^\s*#\s*@(label|icon|overlay|layer)\b/i.test(line)) return line.trim()
-      const hashIndex = line.indexOf('#')
-      const withoutHash = hashIndex >= 0 ? line.slice(0, hashIndex) : line
-      return withoutHash.trim()
-    })
-    .filter(line => line.length > 0 && !CALIBRATION_PATTERNS.some(pattern => pattern.test(line)))
-    .join('\n')
+// Keep comments, scoped controls and unfamiliar mappings intact. Exclude
+// setup commands which could change this installation's calibration.
+export const isImportSetupLine = (line: string) =>
+  CALIBRATION_PATTERNS.some(pattern => pattern.test(line.trim()))
 
-  return ensureHeaderLines(withoutComments)
+export const sanitizeImportedConfig = (rawText: string) => {
+  const lines = rawText.replace(/^\uFEFF/, '').split(/\r?\n/)
+  return ensureHeaderLines(lines.filter(line => !isImportSetupLine(line)).join('\n'))
 }
 
 export const upsertFlagCommand = (text: string, key: string, enabled: boolean) => {

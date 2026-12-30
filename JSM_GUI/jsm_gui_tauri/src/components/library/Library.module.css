@@ -52,10 +52,13 @@
 }
 .gameGrid .cover { width: 100%; height: 144px; padding: 14px 16px; border-radius: 16px; }
 .cover:hover { background: var(--surface-row-hover); }
-.cover[aria-current='true'] { box-shadow: inset 0 0 0 2px var(--text-2); }
+.cover[aria-current='true']:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--border-1); }
+.cover:focus-visible { outline: 3px solid var(--focus-controller); outline-offset: 3px; }
 .coverArt { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 /* Art keeps its colours; the text sits on a flat band so it stays readable. */
+.cover[data-generated='true'] .coverName,
 .cover[data-art='true'] .coverName { color: #fff; }
+.cover[data-generated='true'] .coverSub,
 .cover[data-art='true'] .coverSub { color: #dce4ec; }
 .coverArt + .coverText, .generated + .coverText { position: relative; }
 .coverText { display: flex; flex-direction: column; gap: 2px; padding: 0; }

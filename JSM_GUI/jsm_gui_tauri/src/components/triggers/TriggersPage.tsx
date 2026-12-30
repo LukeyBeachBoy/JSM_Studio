@@ -36,7 +36,7 @@ export type TriggersPageProps = {
   /** [half press, full press] for each side: ZL, ZLF / ZR, ZRF. */
   buttons: Record<TriggerSide, ButtonDefinition[]>
   renderButton: RenderBindingRow
-  renderModeshifts: (target: ModeshiftTarget) => ReactNode
+  renderModeshifts: (target: ModeshiftTarget, inline?: boolean) => ReactNode
   /** What a binding sends, short ("Right mouse"), and its own name ("Aim"). */
   describe: (command: string) => { binding: string; label?: string }
   virtualControllerType: string
@@ -101,15 +101,16 @@ export function TriggersPage(props: TriggersPageProps) {
     ] },
   }
   // B on a top-level tab goes to Layout (App), so the footer says so.
-  const stepHints = 'X:Try it in Test;Y:More;LT/RT:Other trigger;B:Layout'
+  const shiftCount = props.modeShift ? 0 : modeshiftTriggers(readText, shift).length
+  const stepHints = props.modeShift ? 'Y:More;B:Back' : 'X:Try it in Test;Y:More;LT/RT:Other trigger;B:Layout'
 
   return (
-    <div ref={root} className={p4.front} id={`trigger-${side}`} data-trigger-page={side} data-hints-scope="">
+    <div ref={root} className={p4.front} id={`trigger-${side}`} data-trigger-page={side} data-nav-region={props.modeShift ? 'shift-controls' : undefined} data-hints-scope="">
       <InputSideProxies page="triggers" side={side} commands={{ left: ['ZL', 'ZLF'], right: ['ZR', 'ZRF'] }} />
       <header className={p4.frontHeading}>
         <h1>{name} works as…</h1>
         <SettingOrigin setting={side === 'left' ? 'ZL_MODE' : 'ZR_MODE'} />
-        <span>Changes apply live.</span>
+        <span>{props.modeShift ? `Mode shift · ${props.modeShift.label}` : 'Changes apply live.'}</span>
       </header>
       <ModeCards options={options.filter(option => option.value === 'NO_FULL' || option.value === 'NO_SKIP')} value={card} onChange={choose} columns={3} className={styles.cards} hints={stepHints}
         label={undefined} useLabel={option => `Use ${option.label}`}
@@ -129,7 +130,8 @@ export function TriggersPage(props: TriggersPageProps) {
                 disabled={gamepad ? 'A gamepad trigger sends the whole pull; pick a two-step card to bind a full press.' : 'One press has no full press. Pick a two-step card above to bind one.'}
                 data={{ 'data-input-command': full.command }} hints={stepHints} onOpen={() => {}} />}
           {gamepad && <p className={p4.note}>Half and full press bindings and press points aren’t used while Gamepad trigger is chosen.</p>}
-          {!props.modeShift && <ModeShiftRow count={modeshiftTriggers(readText, shift).length} onOpen={() => setHolding(true)} />}
+          {!props.modeShift && shiftCount > 0 && props.renderModeshifts(shift, true)}
+          {!props.modeShift && <ModeShiftRow count={shiftCount} onOpen={() => setHolding(true)} />}
           <OpenRow label="Fine-tune" hint="Press points, resistance, calibration" value={changed ? 'Changed' : 'Default'}
             hints={`A:Open;${stepHints}`} data={{ 'data-trigger-fine-tune': '' }} onOpen={() => setFineTune('press')} />
         </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTelemetry } from '../../hooks/useTelemetry'
 import { selectedController } from '../../utils/controllerSelection'
 import { controllerModelKey, controllerTargetKey, controllerVariantLabel, controllerLayoutDevice } from '../../utils/controllerLayouts'
@@ -141,9 +141,18 @@ const CONTROLLER_AREAS = [
   ['calibration', 'Calibration'], ['sounds', 'Sounds'], ['trackpads', 'Trackpads'], ['cyborg', 'Cyborg defaults'],
 ] as const
 
-export function ControllerSettings({ controllerType }: { controllerType?: number }) {
+export function ControllerSettings({ controllerType, target, onTargetHandled }: { controllerType?: number; target?: { area: string }; onTargetHandled?: () => void }) {
   const [area, setArea] = useState<string>(() => { try { const saved = sessionStorage.getItem('jsm:controller-settings-area'); return CONTROLLER_AREAS.some(([value]) => value === saved) ? saved! : 'navigation' } catch { return 'navigation' } })
   const chooseArea = (value: string) => { setArea(value); try { sessionStorage.setItem('jsm:controller-settings-area', value) } catch { /* Storage may be disabled. */ } }
+  useEffect(() => {
+    if (!target) return
+    chooseArea(target.area)
+    const frame = requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`[aria-controls="controller-area-${target.area}"]`)?.focus()
+      onTargetHandled?.()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [target])
   return (
     <div className={styles.mainColumn} style={{ maxWidth: 980 }}>
       <ControllerPolling />

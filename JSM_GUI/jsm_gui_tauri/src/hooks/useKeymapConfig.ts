@@ -1,3 +1,4 @@
+import { countChanges } from '../utils/configChanges'
 import { useConfigHistory } from './useConfigHistory'
 import { useCallback, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { defaultLayer, foldLayer, projectLayer, readLayers, writeLayers } from '../utils/layers'
@@ -109,13 +110,9 @@ export function useKeymapConfig(controllerModel = '') {
       .map(token => token.toLowerCase())
   }, [readText])
 
-  // Compared in the form an edit leaves the text in. The first edit folds the
-  // document through writeLayers, which re-emits the layer block and trims
-  // the end, so a hand-written file that was touched and put back (a slider
-  // adjusted and reverted with B, a value cleared again) differed from the
-  // loaded text by layout alone and read as unsaved for good.
-  const canonical = useCallback((text: string) => writeLayers(text, readLayers(text)), [])
-  const textChanged = useMemo(() => documentText !== appliedConfig && canonical(documentText) !== canonical(appliedConfig), [documentText, appliedConfig, canonical])
+  // The title, switch protection and Review must agree. Formatting-only
+  // round trips (including reordered per-device lines) are clean.
+  const textChanged = useMemo(() => documentText !== appliedConfig && countChanges(appliedConfig, documentText) > 0, [documentText, appliedConfig])
   // A sensitivity draft only counts when saving would still write something:
   // every value typed is already in the text, so a draft typed and then set
   // back (or set back to what the imports say) is not an unsaved change.
@@ -125,8 +122,8 @@ export function useKeymapConfig(controllerModel = '') {
   const draftChanged = useMemo(() => {
     if (!hasPendingSensitivityChanges) return false
     const finalized = fold(documentText, layerId, settle(layerId, configText, previewPendingValues(pendingSensitivity)), configText)
-    return finalized !== appliedConfig && canonical(finalized) !== canonical(appliedConfig)
-  }, [hasPendingSensitivityChanges, pendingSensitivity, previewPendingValues, documentText, layerId, configText, appliedConfig, settle, canonical, fold])
+    return finalized !== appliedConfig && countChanges(appliedConfig, finalized) > 0
+  }, [hasPendingSensitivityChanges, pendingSensitivity, previewPendingValues, documentText, layerId, configText, appliedConfig, settle, fold])
   const hasPendingChanges = textChanged || draftChanged
   const handleCancel = () => {
     sensitivityConfig.resetPendingSensitivityChanges()

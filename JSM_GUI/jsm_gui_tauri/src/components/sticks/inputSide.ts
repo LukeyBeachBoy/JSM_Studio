@@ -66,7 +66,7 @@ export const useFineTuneRequestVersion = () => useSyncExternalStore(subscribe, (
 // action ▸ Stick mode shift). Parked the same way: the Sticks page opens its
 // Mode shift sub-page, and the list there opens the editor for `trigger`
 // (adding the shift first when `create` is set and it is not there yet).
-export type ModeshiftRequest = { page: 'joysticks'; side: InputSide; trigger: string; create?: boolean }
+export type ModeshiftRequest = { page: InputSidePage; zone?: string; onReturn?: () => void; side: InputSide; trigger: string; create?: boolean }
 let pendingShift: ModeshiftRequest | null = null
 export function requestModeshift(request: ModeshiftRequest) {
   pendingShift = { ...request, trigger: request.trigger.toUpperCase() }

@@ -191,7 +191,7 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
     const groups: Record<Category, Choice[]> = {
       Gamepad: getVirtualControllerOptions(outputType, t).map(option => ({
         key: `pad:${option.value}`, label: option.label, token: toVirtualControllerToken(option.value, outputType) ?? '', kind: 'virtualController' as const,
-        describe: `${outputType === 'DS4' ? 'DualShock 4' : 'Xbox'} ${option.label}`,
+        describe: virtualControllerType === 'NONE' ? 'Turns on the virtual Xbox controller' : `${outputType === 'DS4' ? 'DualShock 4' : 'Xbox'} ${option.label}`,
         commit: () => {
           if (virtualControllerType === 'NONE') onEnableVirtualController?.(outputType)
           onSelect({ outputKind: 'virtualController', outputValue: toVirtualControllerToken(option.value, outputType) ?? '', virtualControllerLogicalOutput: option.value })
@@ -257,7 +257,7 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
         action('Light', colorToken, t('pickers.lightColour', 'Change light colour'), t('pickers.lightColourSub', 'Sets a new colour and keeps it'), 'command', () => pick('command', colorToken)),
         action('Light', 'HELD_LED', t('pickers.lightHeld', 'Light while held'), t('pickers.lightHeldSub', 'Goes back when you let go'), 'heldLed', () => { onAddHeldLed?.(); onClose() },
           onAddHeldLed ? undefined : t('pickers.lightHeldCannot', 'Light while held is a setting on the button: add it from the binding sheet’s Fine-tune')),
-        action('Light', `LED_BRIGHTNESS = ${brightness}`, t('pickers.lightBrightness', 'Light brightness'), t('pickers.lightBrightnessSub', 'Sets how bright, when it fires'), 'command', () => pick('command', `LED_BRIGHTNESS = ${brightness}`)),
+        action('Light', `LED_BRIGHTNESS = ${brightness}`, t('pickers.lightBrightness', 'Light brightness'), t('pickers.lightBrightnessTune', '{{level}}% · Change brightness in Fine-tune', { level: brightness }), 'command', () => pick('command', `LED_BRIGHTNESS = ${brightness}`)),
       ],
       Other: [
         cmd('Other', 'OPEN_KEYBOARD', t('pickers.openKeyboard', 'Open keyboard'), t('pickers.openKeyboardSub', 'Shows or hides the on-screen keyboard')),
@@ -268,7 +268,11 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
           () => { onClose(); requestModeshift({ page: 'joysticks', side: 'right', trigger: command.physicalInput, create: true }) }, onAddStickShift ? undefined : t('pickers.stickShiftCannot', 'A stick mode shift is set on the Sticks tab: Mode shift')),
       ],
       JSM: [], Sounds: [],
-      Custom: [],
+      Custom: allowedOutputKinds ? [] : [{
+        key: 'open-command', label: t('pickers.openCommand', 'Enter a JSM command'), token: 'JSM command',
+        kind: 'command', describe: t('pickers.commandHelp', 'Type a JoyShockMapper command or a configuration script path'),
+        commit: () => { refocus.current = true; setQuery(''); setCategory('Custom') },
+      }],
       // The one being edited is marked: loading the configuration you are in does nothing.
       Configurations: libraryProfiles.map(name => ({ key: `config:${name}`, label: name === currentProfileName ? t('keymap.commandLoadConfigCurrent', { name }) : name, token: loadConfigBindingValue(name), kind: 'loadConfig' as const, describe: `Loads ${name}`,
         unavailable: name === currentProfileName ? t('pickers.configYoureIn', 'You’re in {{name}}: loading it again changes nothing', { name }) : undefined, commit: () => pick('loadConfig', loadConfigBindingValue(name)) })),
@@ -287,11 +291,12 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
   // in the open category.
   const focusContent = () => {
     const content = rootRef.current?.querySelector<HTMLElement>('.action-picker__content')
-    const action = content?.querySelector<HTMLElement>('button[aria-pressed="true"]:not(:disabled)') ?? content?.querySelector<HTMLElement>('button:not(:disabled)')
+    const action = content?.querySelector<HTMLElement>('.action-custom input') ?? content?.querySelector<HTMLElement>('button[data-token][aria-pressed="true"]:not(:disabled)')
+      ?? content?.querySelector<HTMLElement>('button[data-token]:not(:disabled):not([aria-disabled="true"])') ?? content?.querySelector<HTMLElement>('button:not(:disabled)')
     // Empty categories and searches have no action to focus. Keep the pad on
     // the category tab so its next event still bubbles through this dialog.
     const target = action ?? rootRef.current?.querySelector<HTMLElement>(`.action-group-tab[data-category="${category}"]`) ?? rootRef.current?.querySelector<HTMLElement>(`.action-tab[data-family="${openFamily.id}"]`)
-    if (!action) setFocused(null)
+    if (!action?.hasAttribute('data-token')) setFocused(null)
     target?.focus()
     return Boolean(target)
   }
@@ -380,7 +385,8 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
     ? <span key={`space-${index}`} className="key-space" style={{ flexGrow: key.width ?? 1 }} />
     : choiceButton(choices.Keyboard.find(choice => choice.token === key.token) ?? choices.Numpad.find(choice => choice.token === key.token)!, { className: 'key-cap', style: { flexGrow: key.width ?? 1 } })
 
-  const detail = focused ?? Object.values(choices).flat().find(choice => choice.token === command.outputValue) ?? null
+  // A text field, a creation shortcut and an empty category have no selected action.
+  const detail = focused && (results ?? choices[category]).find(item => item.kind === focused.kind && item.token === focused.token)
   const isControllerGroup = (item: Category): item is ControllerActionGroup => (CONTROLLER_ACTION_GROUPS as readonly string[]).includes(item)
   const heading = t('keymap.pickerTitle', 'Choose an action')
 
@@ -390,7 +396,7 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
       data-hints={`A:Choose;${onCapture ? 'X:Listen for a key;' : ''}Y:Search;B:Back;LB/RB:Kind${openFamily.groups.length > 1 ? ';LT/RT:Group' : ''}`}
       // The keyboard's Y, as the capsule says; the pad's Y arrives as a pad event.
       onKeyDown={event => {
-        if ((event.key === 'y' || event.key === 'Y') && !event.defaultPrevented && !(event.target as HTMLElement).matches('input, textarea')) {
+        if ((event.key === 'y' || event.key === 'Y') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.defaultPrevented && !(event.target as HTMLElement).matches('input, textarea')) {
           event.preventDefault()
           searchRef.current?.focus()
         }
@@ -408,7 +414,7 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
           <Icon name="search" size={16} />
           {/* Out of the focus walk (Y, the keyboard's Y or a click reach it). */}
           <input ref={searchRef} type="search" tabIndex={-1} value={query} name="action-search" autoComplete="off" spellCheck={false} placeholder={t('pickers.pickerSearch', 'Search every action…')} aria-label={t('pickers.pickerSearch', 'Search every action')}
-            onChange={event => setQuery(event.target.value)} onKeyDown={onSearchKeyDown} />
+            onChange={event => { setFocused(null); setQuery(event.target.value) }} onKeyDown={onSearchKeyDown} />
         </label>
         <button type="button" className="ghost-btn" data-modal-close onClick={onClose}>{t('common.cancel', 'Cancel')}</button>
       </header>
@@ -469,7 +475,7 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
             ? <div className="action-grid">{choices['Virtual menus'].map(choice => choiceButton(choice))}</div>
             : <div className="action-picker-empty">
                 <p className="action-picker-note">{t('pickers.noNamedMenus', 'No virtual menus yet. Stick radial menus and trackpad menus are configured on their own tabs. Create a reusable virtual menu on the Menus tab to open it from a button.')}</p>
-                <button type="button" className="console-btn" data-hints="A:Go to Menus;B:Back"
+                <button type="button" className="console-btn" data-caption="Menus · Create a reusable menu before assigning it here" data-hints="A:Go to Menus;B:Back"
                   onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('jsm:open-page', { detail: 'virtualMenus' })) }}>
                   <Icon name="add" size={16} />{t('pickers.makeMenu', '+ Make a menu on the Menus tab')}
                 </button>
@@ -502,7 +508,7 @@ export function ActionPicker({ inputLabel, command, virtualControllerType, speci
           {!results && category === 'Custom' && <CustomAction command={command} onPick={pick} />}
         </div>
         <aside className="picker-detail" aria-live="polite">
-          <span className="picker-detail__eyebrow">{focused ? t('pickers.selected', 'Selected') : t('keymap.pickerCurrent', 'Current')}</span>
+          <span className="picker-detail__eyebrow">{detail ? t('pickers.selected', 'Selected') : familyName(openFamily.id)}</span>
           {detail ? <>
             <div className="picker-detail__name" data-kind={detail.kind}><strong>{detail.icon && <BindingIconArt value={detail.icon} size={22} />}{detail.label}</strong><p>{detail.unavailable ?? detail.describe}</p></div>
             <span className="picker-detail__note">{used.has(detail.token.toUpperCase()) && detail.token !== command.outputValue
@@ -529,7 +535,7 @@ type CustomKind = 'raw' | 'command'
  */
 function CustomAction({ command, onPick }: { command: BindingCommand; onPick: (kind: BindingOutputKind, value: string) => void }) {
   const { t } = useTranslation()
-  const initial: CustomKind = command.outputKind === 'command' ? 'command' : 'raw'
+  const initial: CustomKind = command.outputKind === 'raw' ? 'raw' : 'command'
   const [kind, setKind] = useState<CustomKind>(initial)
   const [text, setText] = useState(command.outputKind === 'raw' || command.outputKind === 'command' ? command.outputValue : '')
   const kinds: Array<[CustomKind, string]> = [['command', t('pickers.customCommand', 'Command')], ['raw', t('pickers.customRaw', 'Raw binding')]]

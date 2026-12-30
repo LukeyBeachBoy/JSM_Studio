@@ -117,7 +117,7 @@ export function GripSensorsSheet(props: Props) {
           <ValueRow label="Right grip" setting="RIGHT_GRIP_RELEASE_DELAY" value={right} min={0} max={2000} step={10} format={value => `${value} ms`}
             onChange={value => props.onReleaseDelayChange('RIGHT', String(value))} onReset={() => props.onReleaseDelayChange('RIGHT', '')} />
         </div>}
-        <OpenRow label="Squeeze rumble" hint={`When a hand arrives · ${t('keymap.gripHapticHint', '')}`.replace(/ · $/, '')} value={rumbleValue(touchHaptic, touchEffect)}
+        <OpenRow label="Squeeze rumble" hint={t('keymap.gripPulseHint', 'One pulse when the sensor detects your hand')} value={rumbleValue(touchHaptic, touchEffect)}
           hints="A:Open;X:What’s this?;B:Done" data={{ 'data-setting': 'GRIP_HAPTIC_INTENSITY' }} onOpen={() => setOpen(open === 'squeeze' ? null : 'squeeze')} />
         {open === 'squeeze' && <div className={styles.nested}>
           <ValueRow label="Strength" hint={live ? undefined : 'Connect the controller to feel a preview'} setting="GRIP_HAPTIC_INTENSITY" value={touchHaptic} min={0} max={100} step={5} format={value => value === 0 ? 'Off' : `${value}%`}
@@ -155,9 +155,9 @@ function GripScale({ range, guard }: { range: number; guard: number }) {
       <rect x={letGo} y="16" width={Math.max(0, touch - letGo)} height="10" fill="url(#grip-hatch)" />
       <circle cx={letGo} cy="21" r="7" fill="#aebbc8" />
       <circle cx={touch} cy="21" r="9" fill="#e3eaf1" stroke="var(--accent)" strokeWidth="3" />
-      <text x="20" y="48" fill="#808c99" fontSize="12">Far</text>
-      <text x={letGo} y="48" fill="#808c99" fontSize="12" textAnchor="middle">Let go</text>
-      <text x={touch} y="48" fill="#e3eaf1" fontSize="12" fontWeight="600" textAnchor="middle">Touch</text>
+      {letGo >= 100 && <text x="20" y="48" fill="var(--text-2)" fontSize="12">Far</text>}
+      <text x={Math.min(letGo, 478)} y="48" fill="var(--text-2)" fontSize="12" textAnchor={letGo < 44 ? 'start' : 'middle'}>Let go</text>
+      <text x={Math.min(534, Math.max(touch, letGo + 56, 90))} y="48" fill="var(--text-1)" fontSize="12" fontWeight="600" textAnchor="middle">Touch</text>
     </svg>
   )
 }

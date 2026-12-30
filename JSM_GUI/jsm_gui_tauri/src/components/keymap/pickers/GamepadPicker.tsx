@@ -100,7 +100,7 @@ export function GamepadPicker(props: ActionPickerProps & { onSearch?: () => void
                 aria-disabled={unavailable ? 'true' : undefined}
                 data-reason={unavailable ? t('pickers.ds4Only', 'Only a DualShock 4 has a touchpad to click · press LT or RT for DS4') : undefined}
                 style={unavailable ? { background: 'transparent', boxShadow: 'inset 0 0 0 2px var(--surface-control)' } : undefined}
-                data-caption={unavailable ? undefined : `${name(button)} · ${t('pickers.gameSeesLine', 'The game sees {{button}}', { button: name(button) })}`}
+                data-caption={unavailable ? undefined : `${name(button)} · ${turnsOn || switches ? status : t('pickers.gameSeesLine', 'The game sees {{button}}', { button: name(button) })}`}
                 data-hints={unavailable ? 'B:Back' : `A:${t('pickers.use', 'Use')}${onSearch ? `;Y:${t('pickers.search', 'Search')}` : ''}`}
                 onFocus={() => setFocused(button)} onMouseEnter={() => { if (document.body.dataset.inputSource === 'mouse') setFocused(button) }}
                 onClick={() => { if (!unavailable) choose(button) }}>

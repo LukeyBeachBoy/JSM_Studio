@@ -52,7 +52,8 @@ const source = ['RESET_MAPPINGS', 'HOLD_PRESS_TIME = 450', '# @controller-layout
     await sheet.getByRole('button',{name:'Remove Turn off Driving',exact:true}).click();
     await page.waitForFunction(()=>!document.querySelector('[data-binding-sheet="JOY9"] [data-chip-command]'));
     await sheet.locator('[data-when="hold"]').click();
-    await page.locator('[data-picker="action-type"] [data-kind="mode"]').click();
+    await page.locator('[data-picker="actions"] [data-family="modes"]').press('Enter');
+    await page.locator('[data-picker="actions"] [data-customize]').press('Enter');
     await picker.locator('[data-layer="driving"]').click();
     await waitOutput('Turn off Driving');
     assert.equal(await sheet.locator('[data-chip-command]').first().getAttribute('data-trigger-kind'),'hold');

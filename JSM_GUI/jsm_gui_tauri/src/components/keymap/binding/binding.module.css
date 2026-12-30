@@ -29,6 +29,7 @@
   list-style: none;
   cursor: pointer;
 }
+.row:has([data-menu-role]) { grid-template-columns: 40px minmax(5ch, 1fr) minmax(0, max-content); }
 .row::-webkit-details-marker { display: none; }
 .row::marker { content: none; }
 .row:hover { background: var(--surface-row-hover); }
@@ -50,7 +51,7 @@
 .previewLine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-5); }
 .previewItem { display: inline-flex; align-items: center; gap: 6px; color: var(--text-1); }
 .previewItem small { color: var(--text-3); font-size: inherit; }
-.rowContext { color: var(--text-3); font-size: var(--fs-hint); }
+.rowContext { color: var(--text-2); overflow-wrap: anywhere; font-size: var(--fs-hint); }
 .layerPreview { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
 .layerPreview .swatch { flex-shrink: 0; }
 .layerPreview strong { font-weight: var(--fw-semibold); }

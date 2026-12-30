@@ -65,8 +65,9 @@ function VariantPage({ onClose, text, effectiveText, configName, devices, model,
   const ownVariant = !!target && (hasControllerVariant(text, target) || (/^\s*#\s*@controller-pad\s+/m.test(text) && controllerPadSource(text, target) === 'left'))
   const inheritedVariant = targetModel(target) !== target && hasControllerVariant(text, targetModel(target))
   const variant = ownVariant || inheritedVariant
+  const modelName = controllerVariantLabel(deviceFor(targetModel(target)))
+  const fallback = inheritedVariant ? `the saved ${modelName} layout` : 'the shared layout'
   const ownCount = target ? controllerOverrides(text, target).length : 0
-  const count = ownCount + (inheritedVariant ? controllerOverrides(text, targetModel(target)).length : 0)
   const missing = useMemo(() => unavailableControllerInputs(effectiveText, device), [effectiveText, device?.type, device?.vid, device?.pid, device?.supportedButtons]) // eslint-disable-line react-hooks/exhaustive-deps
   const single = ['type-4', 'type-5', 'type-5-edge'].includes(targetModel(target))
   const dualLayout = /^\s*(LEFT|RIGHT)_(TOUCHPAD|GRID|TOUCH)_/m.test(effectiveText)
@@ -74,6 +75,11 @@ function VariantPage({ onClose, text, effectiveText, configName, devices, model,
   const menus = readVirtualMenus(effectiveText).menus
   const [resetting, setResetting] = useState(false)
   const [picking, setPicking] = useState<UnavailableInput | null>(null)
+  const resetRow = useRef<HTMLButtonElement>(null)
+  const keepChanges = () => {
+    setResetting(false)
+    requestAnimationFrame(() => resetRow.current?.focus())
+  }
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => { if (resetting) requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('[data-keep]')?.focus()) }, [resetting])
 
@@ -93,7 +99,7 @@ function VariantPage({ onClose, text, effectiveText, configName, devices, model,
   const art = (key: string) => <ControllerMarks device={deviceFor(key, devices)} width={150} marks={[]} />
 
   return (
-    <SubPage open onClose={resetting ? () => setResetting(false) : onClose} trail={['Layout']} title="Layout for this controller"
+    <SubPage open onClose={resetting ? keepChanges : onClose} trail={['Layout']} title="Layout for this controller"
       badge={target ? `${isConnected ? '●' : '○'} ${name} · ${targetModel(target) === target ? 'model default' : isConnected ? 'connected' : 'not connected'}` : null}
       where={resetting ? `Layout · ${name} · Reset` : undefined} backLabel={resetting ? 'Keep them' : 'Back to Layout'} hints={[{ button: 'A', label: 'Choose' }]}>
       <div className={styles.page}>
@@ -142,16 +148,16 @@ function VariantPage({ onClose, text, effectiveText, configName, devices, model,
               onChange={side => onChange(setControllerPadSource(text, target, side as 'left' | 'right'))} />}
             {target && targetModel(target) !== 'type-25' && <OpenRow icon={<Icon name="catGamepad" size={22} />} label="Use regular gamepad" hint={`On ${name} every button acts as a plain gamepad button`}
               onOpen={() => { onModel(target); onChange(regularControllerGamepad(text, effectiveText, target)) }} hints="A:Use regular gamepad;B:Back to Layout" />}
-            {inheritedVariant && <OpenRow label="Edit the saved model layout" hint="Defaults used by every Cyborg of this model in this game" onOpen={() => { setTarget(targetModel(target)); onModel(targetModel(target)) }} />}
-            {ownVariant && !resetting && <button type="button" className={`${styles.row} ${styles.danger}`} data-hints="A:Reset…;B:Back to Layout"
-              data-caption={`Reset ${name}’s layout · its changes go and it follows the shared layout again`} onClick={() => setResetting(true)}>
-              <Icon name="undo" size={20} /><span><b>Reset {name}’s layout</b><small>{count} change{count === 1 ? '' : 's'} just for {name}</small></span>
+            {inheritedVariant && <OpenRow label="Edit the saved model layout" hint={`${modelName} defaults for this game`} onOpen={() => { setTarget(targetModel(target)); onModel(targetModel(target)) }} />}
+            {ownVariant && !resetting && <button ref={resetRow} type="button" className={`${styles.row} ${styles.danger}`} data-hints="A:Reset…;B:Back to Layout"
+              data-caption={`Reset ${name}’s layout · return to ${fallback}`} onClick={() => setResetting(true)}>
+              <Icon name="undo" size={20} /><span><b>Reset {name}’s layout</b><small>{ownCount} change{ownCount === 1 ? '' : 's'} just for {name}</small></span>
             </button>}
             {resetting && <div ref={panel} className={styles.resetPanel} role="alertdialog" aria-labelledby="reset-controller-variant">
               <h3 id="reset-controller-variant"><Icon name="undo" size={20} /> Reset {name}’s layout?</h3>
-              <p>Its {count} change{count === 1 ? '' : 's'} go and it follows the shared layout again. Your other controller layouts stay. Undo can bring them back.</p>
+              <p>Remove {ownCount} change{ownCount === 1 ? '' : 's'} and return to {fallback}. Your other controller layouts stay. Undo can bring them back.</p>
               <div className={styles.resetActions}>
-                <button type="button" className={styles.keep} data-keep="" data-hints="A:Keep them;B:Keep them" onClick={() => setResetting(false)}><b>Keep them</b><small>Nothing changes</small></button>
+                <button type="button" className={styles.keep} data-keep="" data-hints="A:Keep them;B:Keep them" onClick={keepChanges}><b>Keep them</b><small>Nothing changes</small></button>
                 <button type="button" className={styles.resetButton} data-hints="A:Reset;B:Keep them" onClick={() => { onChange(resetControllerVariant(text, target)); setResetting(false) }}>Reset</button>
               </div>
             </div>}

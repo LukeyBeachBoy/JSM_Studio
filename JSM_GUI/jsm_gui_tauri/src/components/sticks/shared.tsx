@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, type Dispatch, type ReactNode, 
 import { Sheet } from '../ui/Sheet'
 import { OpenRow } from '../ui/console'
 import { SubPage } from '../ui/console'
+import { ensureVisible } from '../../nav/scroller'
 import { PAD_EVENT, type PadEventDetail } from '../../nav/useControllerNavigation'
 import { getKeymapValue, removeKeymapEntry } from '../../utils/keymap'
 import { writeVirtualSetting } from '../../utils/virtualStickSettings'
@@ -17,7 +18,7 @@ export type ModeshiftEditing = { trigger: string; label: string }
 
 /** The entry point stays on each input's main page, rather than only under More. */
 export function ModeShiftRow({ count, onOpen }: { count: number; onOpen: () => void }) {
-  return <OpenRow label="Mode shift" hint="Hold another button to use different controls; release it to return to normal"
+  return <OpenRow label="Mode shift" hint={count ? 'Add a shift or change its activation' : 'Choose a button to switch controls while held'}
     value={count ? `${count} configured` : 'Add'} onOpen={onOpen} data={{ 'data-mode-shift-entry': '' }} hints="A:Add or edit mode shifts;B:Back" />
 }
 
@@ -85,6 +86,8 @@ export function usePadButton(ref: RefObject<HTMLElement | null>, button: 'X' | '
     const onPad = (event: Event) => {
       const detail = (event as CustomEvent<PadEventDetail>).detail
       if (detail.button !== button || event.defaultPrevented || !latest.current) return
+      // Let the focused binding handle its own X/Y before page shortcuts.
+      if (event.target instanceof Element && event.target.closest<HTMLElement>('[data-pad-keys]')?.dataset.padKeys?.includes(button)) return
       event.preventDefault()
       latest.current()
     }
@@ -208,9 +211,11 @@ export function useFocusCurrentCard(ref: RefObject<HTMLElement | null>, key: str
       const node = ref.current
       const active = document.activeElement
       if (!node || (active && active !== document.body && !node.contains(active))) return
-      if (active instanceof HTMLElement && active.matches('[role="radio"][data-current="true"]')) return
       if (active && active !== document.body && !active.matches('[role="radio"]')) return
-      node.querySelector<HTMLElement>('[role="radio"][data-current="true"]')?.focus({ preventScroll: true })
+      const card = node.querySelector<HTMLElement>('[role="radio"][data-current="true"]')
+      if (!card) return
+      card.focus({ preventScroll: true })
+      if (!ensureVisible(card, { smooth: false })) card.scrollIntoView({ block: 'nearest' })
     })
     return () => cancelAnimationFrame(frame)
   }, [ref, key])

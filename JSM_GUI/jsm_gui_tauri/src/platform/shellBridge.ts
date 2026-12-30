@@ -45,6 +45,15 @@ type MockApi = Partial<{
 
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 const mock = () => (typeof window === 'undefined' ? undefined : (window as unknown as { electronAPI?: MockApi }).electronAPI)
+export async function readGyroTuning(): Promise<string | null> {
+  if (isTauri()) return invoke<string | null>('read_gyro_tuning')
+  const text = await navigator.clipboard.readText()
+  try {
+    const data = JSON.parse(text)
+    return data?.format === 'jsm-tuning-v1' && data.kind === 'gyro' && typeof data.text === 'string' ? data.text : null
+  } catch { return null }
+}
+
 const invoke = async <T>(command: string, args?: Record<string, unknown>) => {
   const { invoke: call } = await import('@tauri-apps/api/core')
   return call<T>(command, args)
@@ -174,7 +183,7 @@ export const describeUpdate = (status: UpdateStatus | null) => {
 /** "checked when JSM Evolved started", "checked at 21:40". */
 export const describeChecked = (status: UpdateStatus | null, startedAt: number) => {
   if (!status?.checkedAtMs) return 'not checked yet'
-  if (status.checkedAtMs - startedAt < 60_000) return 'checked when JSM Evolved started'
+  if (status.checkedAtMs <= startedAt && startedAt - status.checkedAtMs < 10_000) return 'checked when JSM Evolved started'
   return `checked at ${new Date(status.checkedAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}`
 }
 

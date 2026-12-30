@@ -166,17 +166,24 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
   const clearable = api.commands.filter(item => item.triggerKind !== 'chord')
   const rename = () => renameInput(api, t, shell.configName ?? undefined)
   const menuItems: MenuItem[] = [
-    { label: t('keymap.copy', 'Copy'), description: copyable.length ? `Everything ${api.shortName} sends` : undefined, icon: <Icon name="copy" size={16} />, disabled: !api.copy || !copyable.length, onSelect: () => api.copy?.(copyable) },
-    { label: api.canPaste ? api.pasteLabel : t('keymap.paste', 'Paste'), description: !api.paste ? 'Not here' : !api.canPaste ? 'Nothing copied yet' : undefined, icon: <Icon name="paste" size={16} />, disabled: !api.canPaste || !api.paste, onSelect: () => api.paste?.() },
-    { label: t('bind.clear', 'Clear'), description: clearable.length ? `Remove what ${api.shortName} sends` : undefined, icon: <Icon name="remove" size={16} />, disabled: !clearable.length, onSelect: () => api.clear(clearable) },
-    { label: t('bind.rename', 'Rename'), icon: <Icon name="details" size={16} />, disabled: !api.onRename, onSelect: rename },
+    { label: t('bind.rename', 'Rename'), icon: <Icon name="details" size={16} />, disabled: !api.onRename, onSelect: () => {
+      // The menu item unmounts. Return from text entry to the original binding.
+      requestAnimationFrame(() => {
+        if (!summaryRef.current?.isConnected) return
+        summaryRef.current.focus({ preventScroll: true })
+        rename()
+      })
+    } },
+    { label: t('keymap.copy', 'Copy'), description: copyable.length ? 'Commands only. Names, icons and layer switches stay here.' : 'No transferable commands', icon: <Icon name="copy" size={16} />, disabled: !api.copy || !copyable.length, onSelect: () => api.copy?.(copyable) },
+    { label: api.canPaste ? api.pasteLabel : t('keymap.paste', 'Paste'), description: !api.paste ? 'Not here' : api.pasteProblem ?? (!api.canPaste ? 'Nothing copied yet' : undefined), icon: <Icon name="paste" size={16} />, disabled: !api.canPaste || !api.paste, onSelect: () => api.paste?.() },
+    { label: t('bind.clear', 'Clear'), description: clearable.length ? `Remove what ${name} sends` : undefined, icon: <Icon name="remove" size={16} />, disabled: !clearable.length, onSelect: () => api.clear(clearable) },
     { kind: 'separator' },
     { label: t('bind.details', 'Details'), description: 'Where it comes from, each layer, every use', icon: <Icon name="info" size={16} />, onSelect: () => setDetails(true) },
     ...(origin?.canReset && origin.reset ? [{ label: variant?.changed ? 'Use shared layout' : origin.resetLabel === 'Use Default' ? 'Use Default layer’s' : 'Reset to inherited', icon: <Icon name="inherited" size={16} />, disabled: origin.disabled, onSelect: () => origin.reset?.() }] : []),
   ]
 
   const onSummaryKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented || isTextEntry(event.target) || event.target !== event.currentTarget) return
+    if (event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented || isTextEntry(event.target) || event.target !== event.currentTarget) return
     if (event.key === 'x' || event.key === 'X') {
       event.preventDefault()
       if (api.xAction) api.xAction.run()
@@ -186,7 +193,7 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
     if (event.key === 'y' || event.key === 'Y') { event.preventDefault(); setMenuOpen(true) }
   }
   const xLabel = api.xAction?.label ?? 'Hold & double-tap'
-  const hints = `A:Change;X:${xLabel};Y:Copy · clear · name;B:Back`
+  const hints = `A:Change;X:${xLabel};Y:Rename · more;B:Back`
   const outputs = entries.map(entry => entry.trigger && entry.kind !== 'regular' ? entry.trigger + ' ' + entry.output : entry.output).join(', ')
   const caption = [name, rowSubtitle, menuSummary, outputs || (!attached && (api.emptyLabel ?? 'not set'))].filter(Boolean).join(' · ')
   const description = <span className="binding-summary-input"><OriginMarker setting={command} detail={origin?.kind === 'override' && origin.baseValue ? `base: ${describeBinding(origin.baseValue, t)}` : undefined} addressable withReset /></span>
@@ -264,6 +271,7 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
         <Menu open={menuOpen} onOpenChange={next => { setMenuOpen(next); if (!next) requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body || document.activeElement.closest('[data-menu-anchor]')) summaryRef.current?.focus() }) }} items={menuItems} align="end" ariaLabel={`${name} · Copy, clear, name`}
           returnFocusTo={() => summaryRef.current}
           trigger={<button type="button" tabIndex={-1} data-nav-skip className={styles.menuAnchor} data-menu-anchor=""
+            onFocus={() => { if (!menuOpen) summaryRef.current?.focus({ preventScroll: true }) }}
             aria-label={`${name} · Copy, paste and more`} title="Copy, paste and more (Y)"
             onClick={event => { event.preventDefault(); event.stopPropagation(); setMenuOpen(value => !value) }}><Icon name="more" size={18} /></button>} />
       </summary>
@@ -276,7 +284,7 @@ export function ButtonMappingCard({ api, summary, shifts = NO_SHIFTS, rowTitle, 
         hints={[{ button: 'A', label: 'Choose' }, { button: 'X', label: 'Clear' }, ...(api.onRename ? [{ button: 'Y' as const, label: 'Rename' }] : []), { button: 'B', label: 'Done' }]}
         actions={api.onRename ? (
           <button type="button" className="console-btn" data-hints="A:Rename;B:Done" data-caption="Rename · the name shown for this button everywhere"
-            onClick={rename}><Icon name="details" size={18} />{t('bind.rename', 'Rename')}</button>
+            onClick={rename}><Icon name="details" size={18} />{t('bind.renameInput', 'Rename input')}</button>
         ) : undefined}>
         {open && <BindingSheetBody api={api} initial={initial} />}
       </Sheet>

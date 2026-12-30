@@ -373,7 +373,12 @@ export function useControllerNavigation(options: Options) {
       if (!event.isTrusted || event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return
       if (document.body.dataset.bindingCapture === 'true') return
       const target = event.target instanceof Element ? event.target : null
-      if (target?.closest(TYPED)) return
+      if (target?.closest(TYPED)) {
+        // Keep the advertised family shortcuts while typing a command or a search.
+        if (target.closest('[data-picker="actions"]') && (event.key === 'PageUp' || event.key === 'PageDown') &&
+          sendPad(event.key === 'PageUp' ? 'LB' : 'RB')) event.preventDefault()
+        return
+      }
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
       if (key === 'x' || key === 'y') {
         if (padButton(key === 'x' ? 'X' : 'Y')) event.preventDefault()

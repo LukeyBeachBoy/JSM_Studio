@@ -135,6 +135,10 @@ assert.equal(layerEntries(layouts.projectController(layouts.setControllerPadSour
   const menu=createVirtualMenu('m1','Build menu');menu.attachments=[{source:'RSTICK',activation:'HOLD',input:'RSR',selection:'ACTIVATION_RELEASE',confirm:'NONE',cancel:'NONE'}];
   const text=writeVirtualMenus(writeLayers('RESET_MAPPINGS\nN = SPACE\n',[{id:'veh',name:'Vehicles',overrides:{}}],[{input:'LSL',verb:'hold',layerId:'veh'},{input:'LSR',verb:'toggle',layerId:'veh'}]),[menu]);
   const dualsense={type:5,handle:1,supportedButtons:524287};
+  const twoPads='LEFT_TOUCHPAD_MODE = GRID_AND_STICK\nLEFT_GRID_SIZE = 2 2\nLT1 = SPACE\nRT1 = LSHIFT\nRIGHT_TOUCHPAD_MODE = MOUSE\n';
+  assert.deepEqual(layouts.unavailableControllerInputs(twoPads,dualsense).map(row=>row.input),['LT1']);
+  const leftPad=layouts.setControllerPadSource(twoPads,'type-5','left');
+  assert.deepEqual(layouts.unavailableControllerInputs(leftPad,dualsense).map(row=>row.input),['RT1']);
   const gone=layouts.unavailableControllerInputs(text,dualsense);
   assert.ok(gone.some(e=>e.kind==='mode'&&e.input==='LSL'&&e.layerId==='veh'),'a mode held by a missing button is listed');
   assert.ok(gone.some(e=>e.kind==='mode'&&e.input==='LSR'),'and one it toggles');

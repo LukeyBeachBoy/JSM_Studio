@@ -766,6 +766,8 @@ body[data-input-source='controller'] .menu-chip:focus { box-shadow: 0 0 0 2px va
   .titlebar__live-profile { max-width: 140px; }
   .hint-capsule { gap: var(--sp-2); padding: 0 var(--sp-4); font-size: var(--fs-hint); }
   .app-shell[data-width='compact'] .hint-capsule { gap: var(--sp-2); padding: 0 var(--sp-4); }
+  /* The selected zone and name are already printed below the menu preview. */
+  .app-shell:has([data-menu-preview]:focus) .hint-capsule__where,
   .hint-capsule__where:has(+ .hint-capsule__mode) { display: none; }
 }
 @media (max-width: 899px) {

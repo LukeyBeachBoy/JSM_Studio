@@ -35,7 +35,7 @@ function decode(text: string) {
 }
 export function virtualMenuProblem(menus: VirtualMenu[]): string | null {
   if (menus.length > 16 || new Set(menus.map(menu => menu.id)).size !== menus.length) return 'Use at most 16 menus with distinct identities.'
-  let attachments = 0; const sources = new Set<string>()
+  let attachments = 0; const sources = new Map<string, string>()
   for (const menu of menus) {
     if (!IDENTIFIER.test(menu.id) || !menu.name.trim() || menu.name.length > 120 || !['RADIAL', 'TOUCH', 'HOTBAR'].includes(menu.type)) return 'A menu needs a name and supported layout.'
     const minimum = menu.type === 'RADIAL' ? 2 : 1
@@ -54,8 +54,11 @@ export function virtualMenuProblem(menus: VirtualMenu[]): string | null {
       if (attachment.activation === 'ALWAYS' && attachment.selection === 'ACTIVATION_RELEASE') return 'An always available menu needs click, lift or continuous selection.'
       if (['DPAD', 'ABXY'].includes(attachment.source) && (menu.type !== 'HOTBAR' || attachment.selection === 'TOUCH_RELEASE')) return 'D-pad and face-button navigation require a hotbar with click, activation-release or continuous selection. Remove their attachments before switching layouts.'
       const key = attachment.source + ':' + (attachment.activation === 'COMMAND' ? menu.id : attachment.input)
-      if (sources.has(key)) return 'Each navigation source and activation input can own one menu at a time.'
-      sources.add(key); attachments += 1
+      const owner = sources.get(key)
+      if (owner) return owner === menu.name
+        ? `${menu.name} already uses this combination. Choose another input or navigation control.`
+        : `${owner} and ${menu.name} cannot use the same opener and navigation control. Change one of them.`
+      sources.set(key, menu.name); attachments += 1
     }
   }
   return attachments > 32 ? 'Use at most 32 menu attachments.' : null

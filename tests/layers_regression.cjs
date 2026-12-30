@@ -49,6 +49,8 @@ assert.equal(readLayers('# @layer broken').length,0);
 console.log('PASS: layers migrate, inherit, clear, nest chords, preserve annotations, round-trip and report input use');
 
 const {sanitizeImportedConfig}=load('JSM_GUI/jsm_gui_tauri/src/utils/config.ts');
+const portable = '# Owner note\n# @controller type-24 S = A\n# @label S = Open\nUNKNOWN = 4'
+assert.equal(sanitizeImportedConfig('SLEEP 4\n' + portable),portable,'Import retains comments and controller-specific actions while omitting setup commands')
 assert.deepEqual(readLayers(sanitizeImportedConfig(text)),readLayers(text),'Import must keep all layers');
 const {appliedProfileLabel}=load('JSM_GUI/jsm_gui_tauri/src/utils/appliedProfile.ts');
 assert.equal(appliedProfileLabel('profiles-library/.layers/applied-preview/0-Comms.txt','Wardogs'),'Wardogs · Comms');

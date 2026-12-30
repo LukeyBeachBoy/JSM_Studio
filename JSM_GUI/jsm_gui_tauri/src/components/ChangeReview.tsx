@@ -1,13 +1,17 @@
+import { commandNameKey, parseRowsToCommands } from '../utils/bindingCommands'
+import { getButtonBindingRows } from '../utils/keymap'
+import { activationLabel, activationOf } from './keymap/binding/model'
 import { inputContent } from './glyphs/InputText'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useClock } from '../hooks/useLastSeenController'
 import type { TFunction } from 'i18next'
 import { reviewChanges, controllerModelLabel, type ConfigChange } from '../utils/configChanges'
 import { readVirtualMenus } from '../utils/virtualMenus'
 import { describeConditions, inputDefinitions, layerEntries, layerHue, layerSlot, layerVerbLabels, overrideInput, parseActivator, readableSetting, scopeText, readLayers, type ConfigLayer } from '../utils/layers'
 import { LAYER_ICONS, isLayerIcon } from './icons/layerIcons'
 import { inputDisplayName } from '../keymap/inputNames'
-import { describeBinding } from '../utils/bindingDescription'
+import { describeBinding, describeGestures } from '../utils/bindingDescription'
 import { controllerModelKey, projectController } from '../utils/controllerLayouts'
 import type { TelemetryDevice } from '../hooks/useTelemetry'
 import { readGyroSpeed, upperTurnSpeedLabel } from '../utils/gyroSpeed'
@@ -130,7 +134,15 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
     const after = change.binding ? slot(change.after, change.binding.after) : field === 'menu' ? (change.after ? 'Added' : 'Deleted') : change.after ?? 'Not set'
     return { name: `${change.menuName} · ${what}`, icon: 'menuLayout', before, after, beforeUnset: change.before === undefined }
   }
-  if (change.kind === 'order') return { name: 'Layer order', icon: 'layers', before: change.before ?? '', after: change.after ?? '', beforeUnset: false }
+  if (change.key === 'VIRTUAL_CONTROLLER') {
+    const scheme = (text: string) => {
+      const current = layerEntries(projectLayer(projectController(text, change.model ?? ''), change.layerId ?? '')).VIRTUAL_CONTROLLER
+      return current === 'DS4' ? 'DualShock 4' : current === 'XBOX' ? 'Xbox' : 'Off'
+    }
+    return { name: 'Controller output', icon: 'tuning', before: scheme(from), after: scheme(to), beforeUnset: false }
+  }
+  if (change.kind === 'source') return { name: 'Source text', icon: 'tuning', before: change.before ?? '', after: change.after ?? '', beforeUnset: false }
+  if (change.kind === 'order' || change.key === 'Layer order') return { name: 'Layer order', icon: 'layers', before: change.before ?? '', after: change.after ?? '', beforeUnset: false }
   if (change.kind === 'layer') return { name: `${change.layerName} layer`, icon: 'layers', before: change.before ? 'In the file' : 'Not there', after: change.after ? 'Added' : 'Deleted', beforeUnset: !change.before }
   if (change.kind === 'property') {
     const flag = (value?: string) => value === 'true' ? 'On' : 'Off'
@@ -139,6 +151,27 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
     return change.property === 'name'
       ? { name: 'Layer name', icon: 'layers', before: change.before ?? '', after: change.after ?? '', beforeUnset: false }
       : { name: `Pause holds while ${change.layerName} is on`, icon: 'layers', before: flag(change.before), after: flag(change.after), beforeUnset: false }
+  }
+  if (change.key.startsWith('# @label ')) {
+    const identity = change.key.slice('# @label '.length)
+    const [input, actionId] = identity.split('::')
+    const button = targetOf(input)
+    const projected = (text: string) => projectLayer(projectController(text, change.model ?? ''), change.layerId ?? '')
+    const actionName = (text: string) => {
+      const commands = parseRowsToCommands(getButtonBindingRows(projected(text), input), input, {})
+      const command = commands.find(item => commandNameKey(item, commands, input) === identity)
+      const activation = command && activationOf(command)
+      return command && `${activation ? activationLabel(activation.kind, t) : 'Action'} ${describeBinding(command.outputValue, t)}`
+    }
+    const direction = button.match(/^[LR]T([1-4])$/)
+    const what = direction ? `${button.startsWith('R') ? 'Right' : 'Left'} pad zone ${direction[1]}` : short(button)
+    const subject = actionId ? actionName(to) ?? actionName(from) ?? 'Action' : direction ? ['Top', 'Right', 'Bottom', 'Left'][Number(direction[1]) - 1] : 'input'
+    const value = (raw: string | undefined, doc: string) => {
+      if (raw !== undefined) return raw.replace(/^#\s*@label\s+[^=]*=\s*/i, '') || 'No name'
+      return layerEntries(projected(doc))[change.key] ?? (change.layerId ? 'Same as Default' : 'No name')
+    }
+    return { name: `${what} · ${subject} name`, input: isInput(button) ? button : undefined,
+      before: value(change.before, from), after: value(change.after, to), beforeUnset: change.before === undefined && !change.layerId }
   }
   if (change.kind === 'controller') {
     if (change.key === 'pad') return { name: 'Touchpad uses', icon: 'tuning', before: change.before ? `${change.before === 'left' ? 'Left' : 'Right'} trackpad` : 'Right trackpad', after: change.after ? `${change.after === 'left' ? 'Left' : 'Right'} trackpad` : 'Right trackpad', beforeUnset: !change.before }
@@ -170,10 +203,15 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
       if (!assignment) return line.startsWith('# @') ? line.replace(/^#\s*@(label|icon)\s+[^=]*=\s*/, '') || 'No name' : line
       const number = assignment[2].trim()
       if (assignment[1].includes(',') && number === 'NO_CHORD') return 'Use normal binding'
+      if (/GYRO_SENS$/.test(assignment[1])) {
+        const pair = number.match(/^(-?[\d.]+)\s+(-?[\d.]+)$/)
+        if (pair) return `Horizontal ${pair[1]}× · Vertical ${pair[2]}×`
+      }
       if (/^[-\d.]+$/.test(number)) {
         if (/GYRO_SENS$/.test(assignment[1])) return `${number}×`
         if (/GYRO_(THRESHOLD|CUTOFF_SPEED|CUTOFF_RECOVERY)$/.test(assignment[1])) return `${number} °/s`
       }
+      if (isBinding(assignment[1].trim())) return describeGestures(assignment[2], t, { normalPress: true })
       return describeValue(assignment[1].trim(), assignment[2], {}, t)
     }
     const input = isBinding(change.key) ? overrideInput(change.key) : null
@@ -188,7 +226,6 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
   const inMode = change.layerId ? ` in ${change.layerName}` : ''
   const unset = change.layerId && change.kind === 'entry' ? 'Same as Default' : 'Not set'
   if (metadata === 'layer-action') return layerSwitch(change.key.replace(/^#\s*@layer-action\s+/, ''), change.before, change.after, 'Nothing')
-  if (metadata === 'label') return { name: `${short(key.split('::')[0])} button name${inMode}`, input: isInput(key.split('::')[0]) ? key.split('::')[0] : undefined, before: change.before || unset, after: change.after || 'No name', beforeUnset: !change.before, modifier }
   if (metadata === 'icon') return { name: `${short(key)} icon${inMode}`, input: isInput(key) ? key : undefined, before: change.before?.split(':').pop() || unset, after: change.after?.split(':').pop() || 'No icon', beforeUnset: !change.before, modifier }
   if (metadata === 'overlay') return { name: `On-screen menu layout${inMode}`, icon: 'menuLayout', before: change.before ?? unset, after: change.after ?? 'Not set', beforeUnset: change.before === undefined }
   if (isBinding(change.key)) {
@@ -201,6 +238,10 @@ export function describeReviewChange(change: ConfigChange, from: string, to: str
   const format = (raw?: string) => {
     if (raw === undefined) return unset
     const value = raw.replace(/#.*$/, '').trim()
+    if (/GYRO_SENS$/.test(key)) {
+      const pair = value.match(/^(-?[\d.]+)\s+(-?[\d.]+)$/)
+      if (pair) return `Horizontal ${pair[1]}× · Vertical ${pair[2]}×`
+    }
     if (/_SENS$/.test(key) && /^-?[\d.]+$/.test(value)) return `${value}×`
     if (/GYRO_(THRESHOLD|CUTOFF_SPEED|CUTOFF_RECOVERY)$/.test(key) && /^[-\d.]+$/.test(value)) return `${value} °/s`
     if (/^(true|ON)$/i.test(value)) return 'On'
@@ -233,6 +274,7 @@ const ago = (at: number, now: number) => {
 }
 
 type Props = {
+  initialRow?: string
   baseline: string; text: string; family: ControllerVisualFamily; disabled: boolean
   devices?: TelemetryDevice[]
   canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void
@@ -254,9 +296,8 @@ export function ChangeReview(props: Props) {
   const { t } = useTranslation()
   const root = useRef<HTMLDivElement>(null)
   const aside = useRef<HTMLElement>(null)
-  const [now, setNow] = useState(Date.now())
+  const now = useClock()
   const [allHistory, setAllHistory] = useState(false)
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer) }, [])
   const changes = useMemo(() => reviewChanges(props.baseline, props.text), [props.baseline, props.text])
   // Modes as the file has them, including those a controller's own layout
   // carries ("# @controller type-5 # @layer {…}"), so every change can name its mode.
@@ -276,6 +317,7 @@ export function ChangeReview(props: Props) {
     }
     return [...result.values()].sort((a, b) => a.group.order - b.group.order)
   }, [changes, layers, props.devices])
+  const initialRow = changes.find(change => change.id === props.initialRow)?.id
   const savedAt = props.savedAt ?? null
   // The edits since the save, newest first, named by what each one changed.
   const steps = useMemo(() => {
@@ -334,10 +376,10 @@ export function ChangeReview(props: Props) {
               const row = describeReviewChange(change, props.baseline, props.text, layers, props.family, t)
               const labelChange = change.displayNameChange
               const displayName = labelChange && describeReviewChange(labelChange, props.baseline, props.text, layers, props.family, t)
-              const breadcrumb = reviewDestination(change, needsDeviceId(change.model, props.devices)).trail.join(' › ')
+              const breadcrumb = reviewDestination(change, needsDeviceId(change.model, props.devices), props.family).trail.join(' › ')
               const details = displayName ? `; Display name: ${displayName.before} to ${displayName.after}` : ''
               const label = `Revert ${row.name}${row.modifier ? ` ${row.modifier.toLowerCase()}` : ''}`
-              return <button key={change.id} type="button" className={styles.row} data-change-id={change.id} data-autofocus={groupIndex === 0 && index === 0 ? 'true' : undefined}
+              return <button key={change.id} type="button" className={styles.row} data-change-id={change.id} data-autofocus={(initialRow ? change.id === initialRow : groupIndex === 0 && index === 0) ? 'true' : undefined}
                 data-hints={`A:Go to it;X:Revert;Y:Undo · redo;${changes.length ? 'MENU:Hold to save and make live;' : ''}B:Back`}
                 data-caption={`${row.name}${row.modifier ? ` · ${row.modifier}` : ''} · ${row.before} → ${row.after}${details}`}
                 aria-label={`${row.name}${row.modifier ? `, ${row.modifier}` : ''}: ${row.before} to ${row.after}${details}. ${breadcrumb}`}

@@ -505,6 +505,7 @@ export interface DesktopBridge {
   /** The icon inside an executable, or null when it has none (TODO-46). */
   appIcon: (exePath: string) => Promise<AppIcon | null>
   /** The Open dialog filtered to .exe; null when cancelled. */
+  pickConfigImport: (fallback: () => void) => Promise<[string, string] | null>
   pickExecutable: () => Promise<string | null>
   setAutoloadRulePaused: (processName: string, paused: boolean) => Promise<AutoloadRule | null>
   setCalibrationHudEnabled: (enabled: boolean) => Promise<RuntimeMappingState | null>
@@ -1006,6 +1007,13 @@ export const desktopBridge: DesktopBridge = {
       return invokeTauri<AppIcon | null>('app_icon', { exePath }).catch(() => null)
     }
     return (await mockAssociationApi()?.appIcon?.(exePath)) ?? previewAppIcon(exePath)
+  },
+  async pickConfigImport(fallback) {
+    if (isTauriWindow() && /Windows/i.test(navigator.userAgent)) {
+      return invokeTauri<[string, string] | null>('pick_config_import')
+    }
+    fallback()
+    return null
   },
   async pickExecutable() {
     if (isTauriWindow()) {

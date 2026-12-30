@@ -154,6 +154,9 @@ function readHints(): CapsuleContent {
   const reason = active?.getAttribute('aria-disabled') === 'true' ? active.dataset.reason : undefined
   if (reason) return { hints: [{ button: 'B', label: 'Back' }], message: reason }
   // A text field takes the keyboard; the pad can only leave it (16e, 16i).
+  if (active?.matches('.config-source-window textarea')) {
+    return { hints: [{ button: 'B', label: 'Close editor' }], message: (active as HTMLTextAreaElement).readOnly ? 'Saved version · Read only' : 'Ctrl+S saves · Tab moves to actions' }
+  }
   if (active && (active.tagName === 'TEXTAREA' || (active instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'file', 'color', 'button', 'submit', 'reset'].includes(active.type)))) {
     return { hints: [{ button: 'A', label: 'Type' }, { button: 'B', label: 'Leave field' }], message: 'A opens the on-screen keyboard' }
   }
@@ -165,8 +168,8 @@ function readHints(): CapsuleContent {
     const back = hints.find(hint => hint.button === 'B')
     return { hints: withHome(withStepping(adjusting
       ? [hints.find(hint => hint.button === 'MOVE') ?? { button: 'MOVE', label: 'Adjust' },
-        primary ?? { button: 'A', label: 'Done' }, ...others, { button: 'B', label: 'Done' }]
-      : [{ button: 'A', label: 'Adjust' }, ...others, ...(back ? [back] : [])])) }
+        primary ?? { button: 'A', label: 'Done' }, ...others, { button: 'B', label: 'Keep value' }]
+      : [{ button: 'A', label: 'Adjust with arrows' }, ...others, ...(back ? [back] : [])])) }
   }
   if (declared) return { hints: withHome(withStepping(parseHints(declared))) }
   const dialog = document.querySelector('.modal-overlay, [data-focus-trap="true"]')
@@ -230,19 +233,33 @@ export function HintCapsule({ width, family, controller: connected, override, wh
   useEffect(() => {
     let frame = 0
     const update = () => {
-      cancelAnimationFrame(frame)
-      // After the focus change settles: Radix moves focus into a menu a frame late.
-      frame = requestAnimationFrame(() => setContent(readContext()))
+      // Coalesce events without postponing the next paint indefinitely when
+      // telemetry keeps updating a caption. Read the final focus in that frame.
+      if (frame) return
+      frame = requestAnimationFrame(() => { frame = 0; setContent(readContext()) })
     }
-    update()
-    document.addEventListener('focusin', update)
+    // A profile load can replace the caption and actions while the same
+    // element keeps focus. Observe only that element and its hint owners.
+    const observer = new MutationObserver(update)
+    const followFocus = () => {
+      observer.disconnect()
+      const active = document.activeElement
+      const attributes = ['data-caption', 'data-caption-label', 'data-hints', 'aria-label', 'data-reason', 'aria-disabled']
+      for (const owner of new Set([active, active?.closest('[data-caption]'), active?.closest('[data-hints]')])) {
+        if (owner) observer.observe(owner, { attributes: true, attributeFilter: attributes })
+      }
+      update()
+    }
+    followFocus()
+    document.addEventListener('focusin', followFocus)
     document.addEventListener('focusout', update)
     document.addEventListener('keyup', update)
     document.addEventListener('toggle', update, true)
     window.addEventListener('jsm:interaction-hint', update)
     return () => {
       cancelAnimationFrame(frame)
-      document.removeEventListener('focusin', update)
+      observer.disconnect()
+      document.removeEventListener('focusin', followFocus)
       document.removeEventListener('focusout', update)
       document.removeEventListener('keyup', update)
       document.removeEventListener('toggle', update, true)

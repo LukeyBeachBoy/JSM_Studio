@@ -60,6 +60,8 @@ pub fn project(text: &str, model: &str) -> String {
                 }
                 if let Some(id)=layer["id"].as_str() { if let Some(index)=layers.iter().position(|old|old["id"].as_str()==Some(id)) {layers[index]=layer;} else {layers.push(layer);} }
             }
+        } else if variant && line.trim().starts_with("# @layer-order ") {
+            continue;
         } else if single && !variant && line.trim().starts_with("# @layer-action ") {
             if let Some((key,value))=line.split_once('=') {result.push(format!("# @layer-action {} = {value}",translate(key.trim().trim_start_matches("# @layer-action "),left)));}
         } else {result.push(line.clone());}
@@ -72,7 +74,12 @@ pub fn project(text: &str, model: &str) -> String {
         let (key, value) = line.split('#').next()?.split_once('=')?;
         key.contains(',').then(|| (key.split_whitespace().collect::<String>().to_uppercase(), value.trim() == "NO_CHORD"))
     };
-    for line in overrides.iter().filter(|l| !l.starts_with("# @layer ")) {
+    // A device can reorder inherited layers without copying their bindings.
+    if let Some(order) = overrides.iter().rev().find_map(|s| s.trim().strip_prefix("# @layer-order ")) {
+        let ids: Vec<_> = order.split_whitespace().collect();
+        layers.sort_by_key(|layer| ids.iter().position(|id| Some(*id) == layer["id"].as_str()).unwrap_or(ids.len()));
+    }
+    for line in overrides.iter().filter(|l| !l.starts_with("# @layer ") && !l.starts_with("# @layer-order ")) {
         if let Some((removed, true)) = chord(line) {
             result.retain(|previous| chord(previous).map_or(true, |(key, _)| key != removed));
         } else {
@@ -92,6 +99,16 @@ pub fn project(text: &str, model: &str) -> String {
     result.join("\n")
 }
 #[cfg(test)] mod tests {use super::*;
+#[test] fn device_order_keeps_inherited_layers_and_other_devices_intact() {
+    let source = r#"# @layer {"id":"a","name":"Travel"}
+# @layer {"id":"b","name":"Map"}
+# @controller type-24-device-0000000000000001 # @layer-order b a"#;
+    let device = project(source, "type-24-device-0000000000000001");
+    assert!(device.find("Map").unwrap() < device.find("Travel").unwrap());
+    assert!(!device.contains("@layer-order"));
+    let parent = project(source, "type-24");
+    assert!(parent.find("Travel").unwrap() < parent.find("Map").unwrap());
+}
 #[test] fn removing_a_chord_skips_only_that_condition_on_that_device() {
     let device = "type-24-device-0000000000000001";
     let text = format!("L,RSR = X_A\n# @controller type-24 TOUCH,RSR = X_RT\n# @controller {device} RSR = X_RT\n# @controller {device} TOUCH,RSR = NO_CHORD");

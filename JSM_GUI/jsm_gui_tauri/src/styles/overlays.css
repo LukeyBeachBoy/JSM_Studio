@@ -157,8 +157,14 @@
 
 .config-source-window .config-panel textarea {
   flex: 1;
-  min-height: 28rem;
+  min-height: 0;
+  resize: none;
   background: var(--surface-sunken);
+}
+
+.config-source-window .config-panel textarea:focus-visible {
+  outline: 2px solid var(--focus-controller);
+  outline-offset: -2px;
 }
 
 @media (max-width: 760px) {

@@ -226,13 +226,13 @@ export function WhenOnVisual({ source, onRecalibrate, onMatchTurn }: { source: S
   </div>
 }
 
-export function WhenOn({ open, onClose, trail, onWhileHolding, onRecalibrate, onMatchTurn }: {
-  open: boolean; onClose: () => void; trail: string[]; onWhileHolding: () => void; onRecalibrate: () => void; onMatchTurn: () => void
+export function WhenOn({ open, onClose, backLabel = 'Back to Gyro', trail, onWhileHolding, onRecalibrate, onMatchTurn }: {
+  open: boolean; onClose: () => void; backLabel?: string; trail: string[]; onWhileHolding: () => void; onRecalibrate: () => void; onMatchTurn: () => void
 }) {
   const gyro = useGyro()
   const output = (gyro.get('GYRO_OUTPUT') ?? 'MOUSE').toUpperCase()
   return (
-    <SubPage open={open} onClose={onClose} trail={trail} title="When is gyro on?" backLabel="Back to Gyro">
+    <SubPage open={open} onClose={onClose} trail={trail} title="When is gyro on?" backLabel={backLabel}>
       <div className={styles.whenOn} data-when-on="">
         <section className={styles.visualCard}><WhenOnVisual source="gyro" onRecalibrate={onRecalibrate} onMatchTurn={onMatchTurn} /></section>
         <section className={styles.splitRows}>

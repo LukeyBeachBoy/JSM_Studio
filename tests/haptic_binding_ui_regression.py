@@ -164,7 +164,11 @@ def test_every_effect_and_side_is_labelled():
 
 
 def test_haptics_are_offered_as_an_output_kind():
-    check("['haptic'," in ACTION_PICKER and "<HapticOutputPicker" in ACTION_PICKER,
+    controller_picker = (GUI / 'components/keymap/pickers/ControllerActionPicker.tsx').read_text(encoding='utf-8')
+    check("pick('haptic', formatHapticBinding(" in ACTION_PICKER and
+          "commit: () => setParam('haptic')" in controller_picker and
+          "outputKind: 'haptic', outputValue: formatHapticBinding(haptic)" in controller_picker and
+          all(key in controller_picker for key in ('pickers.hapticGrip', 'pickers.hapticPattern', 'pickers.hapticStrength')),
           'the graphical action picker does not offer the typed haptic editor')
     check("'haptic'," in COMMANDS and "| 'haptic'" in COMMANDS,
           'BindingOutputKind does not include haptic')

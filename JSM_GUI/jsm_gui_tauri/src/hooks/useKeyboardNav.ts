@@ -391,11 +391,16 @@ export function useKeyboardNav({ onPageStep, onEscape, activePage, contentSelect
       let next: HTMLElement | undefined
       if (overlay) {
         const items = focusablesIn(overlay)
-        next = origin && items.includes(origin) ? directionalTarget(origin, items, key) : items[0]
+        const right = key === 'ArrowRight' && origin?.dataset.navRight
+        const destination = right && items.find(item => item.dataset.setting === right || item.closest('[data-setting]')?.getAttribute('data-setting') === right)
+        next = destination || (origin && items.includes(origin) ? directionalTarget(origin, items, key) : items[0])
       } else {
         next = shellTarget(origin, key, pageFocus.current.get(activePageRef.current)?.element)
       }
       if (!next) return false
+      // Horizontal movement on a setting must not jump diagonally to the title bar.
+      if (!vertical && origin?.matches(ADJUSTABLE_FIELD) && !origin.closest('header') &&
+        next.closest('.titlebar, [data-subpage] > header')) return false
       if (vertical && previous && previous.key !== key && previous.from.isConnected && isVisible(previous.from) &&
         // Back is back: the control this move came from, whenever it is still clear in the way
         // back and still says what it said (a re-used row is not it; then only the old rule,

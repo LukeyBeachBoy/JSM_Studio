@@ -44,7 +44,7 @@ export function SectionList({ sections, ariaLabel, stepLabel = 'Section' }: Sect
       </div>}
       {count > 1 && <span className="section-list__keys" aria-hidden="true"><ButtonGlyph button="LT" size={20} /><span>{stepLabel}</span><ButtonGlyph button="RT" size={20} /></span>}
       {sections.map(section => (
-        <button key={section.id} type="button" className="section-item" data-state={section.active ? 'current' : undefined} data-divider={section.divider ? 'true' : undefined}
+        <button key={section.id} type="button" className="section-item" data-section-id={section.id} data-state={section.active ? 'current' : undefined} data-divider={section.divider ? 'true' : undefined}
           aria-current={section.active ? 'true' : undefined} onClick={section.onSelect}>
           <span className="section-item__label">{section.label}{section.count && <span className="section-item__count">{section.count}</span>}</span>
           {section.status && <span className="section-item__status">{section.status}</span>}

@@ -1,7 +1,16 @@
 /* On-screen menu (console v2): the screen preview beside the console rows. */
 .body { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: var(--sp-6); align-items: start; min-height: 0; }
-@media (max-width: 1279px) { .body { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1050px) {
+  .body { grid-template-columns: minmax(0, 1fr) minmax(380px, 52%); gap: var(--sp-4); }
+}
+@media (max-width: 800px) {
+  .body { grid-template-columns: minmax(0, 1fr); }
+  .panel { grid-row: 1; }
+}
 .screenCol { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+@media (min-width: 801px) {
+  .screenCol { position: sticky; top: var(--sp-3); }
+}
 .menus { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .menusLabel { color: var(--text-3); font-size: var(--fs-hint); margin-right: var(--sp-1); }
 .panel { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }

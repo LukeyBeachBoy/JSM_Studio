@@ -26,7 +26,7 @@ export type GyroRoute = (
   /** A held variant's settings: gyro's list (When is gyro on? ▸ While holding…), opened on `trigger`'s editor. */
   | { view: 'while-holding'; trigger?: string }
   | { view: 'calibrate' }
-) & { heldSetting?: string }
+) & { heldSetting?: string; onReturn?: () => void }
 
 const fine = (group: GyroGroup, sub?: GyroSub): GyroRoute => ({ view: 'fine-tune', group, sub })
 

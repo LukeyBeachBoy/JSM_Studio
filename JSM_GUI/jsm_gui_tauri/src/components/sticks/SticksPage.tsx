@@ -47,7 +47,7 @@ export type SticksPageProps = {
   onModeChange: (side: 'LEFT' | 'RIGHT', value: string) => void
   inputs: Record<'left' | 'right', StickInputs>
   renderButton: RenderRow
-  renderModeshifts: (target: ModeshiftTarget) => ReactNode
+  renderModeshifts: (target: ModeshiftTarget, inline?: boolean) => ReactNode
   modeshiftTarget: (side: 'left' | 'right') => ModeshiftTarget
   describe: (command: string) => { binding: string; label?: string }
   wheelMenus: Record<'left' | 'right', OverlayMenu | undefined>
@@ -147,7 +147,8 @@ export function SticksPage(props: SticksPageProps) {
   }
   const moreEntry = moreModeOf(mode)
   // Y is More on every row (console v2); B on a top-level tab goes to Layout (App), so the footer says so.
-  const stepHints = cyborg ? 'Y:More;B:Layout' : 'Y:More;LT/RT:Other stick;B:Layout'
+  const shiftCount = props.modeShift ? 0 : modeshiftTriggers(readText, props.modeshiftTarget(side)).length
+  const stepHints = props.modeShift ? 'Y:More;B:Back' : cyborg ? 'Y:More;B:Layout' : 'Y:More;LT/RT:Other stick;B:Layout'
 
   usePadButton(root, 'Y', () => setMore(true))
   useFocusCurrentCard(root, side)
@@ -159,19 +160,18 @@ export function SticksPage(props: SticksPageProps) {
   return (
     <SettingOrigins.Provider value={cyborg ? { ...origins, base: withCyborgDefaults(origins.base, runtime?.cyborgStickDefaults),
       origins: { ...Object.fromEntries(Object.keys(runtime?.cyborgStickDefaults ?? {}).map(key => [key, 'Global Cyborg stick defaults'])), ...origins.origins } } : origins}>
-    <div ref={root} className={styles.front} id={`mapping-section-${side}Stick`} data-stick-page={side}>
+    <div ref={root} className={styles.front} id={`mapping-section-${side}Stick`} data-stick-page={side} data-nav-region={props.modeShift ? 'shift-controls' : undefined}>
       <InputSideProxies page="joysticks" side={side} commands={{ left: ['L3', 'LUP', 'LDOWN', 'LLEFT', 'LRIGHT', 'LRING', 'LTOUCH'], right: ['R3', 'RUP', 'RDOWN', 'RLEFT', 'RRIGHT', 'RRING', 'RTOUCH'] }}
         reveal={{
           ...Object.fromEntries(inputs.directions.map(button => [button.command, () => setDirections(true)])),
           ...(inputs.ring ? { [inputs.ring.command]: () => setFineTune('deadzone') } : {}),
-          ...(inputs.touch ? { [inputs.touch.command]: () => setFineTune('touch') } : {}),
           ...Object.fromEntries(props.wheelSegments[side].map(button => [button.command, () => setSlices(true)])),
         }} />
       <header className={styles.frontHeading}>
         <h1>{name} is for…</h1>
         {/* Where the mode comes from: a base, this mode, or this file. */}
         <SettingOrigin setting={`${SIDE}_STICK_MODE`} />
-        <span>Changes apply live.</span>
+        <span>{props.modeShift ? `Mode shift · ${props.modeShift.label}` : 'Changes apply live.'}</span>
       </header>
       <ModeCards columns={6} value={card} onChange={choose} hints={stepHints}
         options={CARD_ORDER.map(value => ({ value, label: CARD_TEXT[value].label, art: <StickCardArt card={value} />,
@@ -209,8 +209,10 @@ export function SticksPage(props: SticksPageProps) {
             <h2>Keyboard direction response</h2>
             {directionsGroup(ctx, { bindings: false }).content}
           </section>}
+          {inputs.touch && props.renderButton(inputs.touch, { label: 'Stick touch', subtitle: 'Rest your thumb on the stick without pressing it' })}
           {inputs.click && props.renderButton(inputs.click, { label: `Push in (${cyborg ? '21' : side === 'left' ? 'L3' : 'R3'})`, subtitle: clickInfo?.label ?? 'What clicking the stick does' })}
-          {!props.modeShift && <ModeShiftRow count={modeshiftTriggers(readText, props.modeshiftTarget(side)).length} onOpen={() => setHolding(true)} />}
+          {!props.modeShift && shiftCount > 0 && props.renderModeshifts(props.modeshiftTarget(side), true)}
+          {!props.modeShift && <ModeShiftRow count={shiftCount} onOpen={() => setHolding(true)} />}
           <OpenRow label="Fine-tune" hint={FINE_TUNE_HINT[card]} value="Open" hints={`A:Open;${stepHints}`} data={{ 'data-stick-fine-tune-row': side }} onOpen={() => setFineTune('')} />
         </div>
       </div>

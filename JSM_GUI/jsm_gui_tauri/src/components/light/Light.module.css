@@ -32,3 +32,11 @@
 .modeChip[data-changed='true'] { box-shadow: inset 0 0 0 1px var(--accent); }
 .modeSwatch { width: 10px; height: 10px; border-radius: 3px; background: var(--mode-hue); }
 .dot { width: 12px; height: 12px; border-radius: 50%; }
+
+/* Keep the selected colour, preview and setting in view above the shortcut bar. */
+@media (max-height: 740px) {
+  .well { gap: var(--sp-3); padding: var(--sp-4); }
+  .art > svg { width: auto; height: clamp(72px, 16vh, 118px); }
+  .wheel { width: 104px; height: 104px; }
+  .colourPanel { gap: var(--sp-4); }
+}

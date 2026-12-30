@@ -1,14 +1,15 @@
+import { requestValueEntry } from '../nav/textEntry'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { desktopBridge, type NamedProfile } from '../platform/desktopBridge'
-import { ensureHeaderLines, sanitizeImportedConfig } from '../utils/config'
+import { ensureHeaderLines, isImportSetupLine, sanitizeImportedConfig } from '../utils/config'
 import { parseConfigText, serializeConfig } from '../utils/configSerializer'
 import { showToast } from '../utils/toast'
 import { OperationCancelled, runLongOperation, throwIfCancelled } from '../components/LongOperation'
 import type { NewConfigurationDraft } from '../components/ConfigurationDialog'
 import { loadConfigBindingValue } from '../utils/loadConfigBinding'
 import type { SteamConversion } from '../utils/steamLayout'
-import { associateNewConfiguration } from './useLibraryGraph'
+import { associateNewConfiguration, libraryChanged } from './useLibraryGraph'
 import { readGameMeta, setGameMeta } from '../utils/libraryGraph'
 import { MenuResizeDraft } from '../utils/menuResizeDraft'
 
@@ -56,7 +57,7 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
 
   const report = (message: string, error = false) => {
     setStatusMessage(message)
-    showToast(message, error ? 'error' : undefined)
+    showToast(message, error ? 'error' : undefined, 'editor-write')
   }
   // Shared by the on-demand refresh and the watcher push, so a pushed list lands
   // exactly like a fetched one -- in particular it keeps a rename the user is
@@ -83,7 +84,7 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
         drafts.current.delete(previous.currentLibraryProfile)
         menuDrafts.current.delete(previous.currentLibraryProfile)
       }
-      else if (draft !== savedContents.current.get(previous.currentLibraryProfile)) drafts.current.set(previous.currentLibraryProfile, draft)
+      else if (previous.finalizeDraft && draft !== savedContents.current.get(previous.currentLibraryProfile)) drafts.current.set(previous.currentLibraryProfile, draft)
       else drafts.current.delete(previous.currentLibraryProfile)
     }
     resetPendingSensitivityChanges()
@@ -92,9 +93,17 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     // Only unsaved edits are drafts. Caching an unchanged editor here masks a
     // newer file on the next open (for example a restored controller layout).
     if (!drafts.current.has(profile.name)) menuDrafts.current.delete(profile.name)
-    savedContents.current.set(profile.name, profile.content)
-    resetConfigHistory(drafts.current.get(profile.name) ?? profile.content)
-    setAppliedConfig(profile.content)
+    const previousSource = savedContents.current.get(profile.name)
+    const conflict = drafts.current.has(profile.name) && previousSource !== undefined && previousSource !== profile.content
+    // Keep the draft's real baseline until the user saves a copy or discards it.
+    if (!conflict) savedContents.current.set(profile.name, profile.content)
+    else showToast(`${profile.name} changed outside JSM. Use Save as copy to keep your draft.`, 'warn', 'editor-write')
+    // A parked draft belongs to the inactive profile only. Once restored,
+    // the editor is authoritative, including after a later save or discard.
+    const restored = drafts.current.get(profile.name)
+    drafts.current.delete(profile.name)
+    resetConfigHistory(restored ?? profile.content)
+    setAppliedConfig(conflict ? previousSource : profile.content)
   }, [resetPendingSensitivityChanges, setAppliedConfig, resetConfigHistory])
   // A slot can load a file repaired outside the editor. Refresh an unchanged
   // editor from its saved source, never from the runtime snapshot. Do not
@@ -172,6 +181,15 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     const text = serializeConfig(parseConfigText(ensureHeaderLines(options?.textOverride ?? configText)))
     const name = options?.profileNameOverride ?? currentLibraryProfile
     if (!name) { report(t('messages.saveProfileNoTarget'), true); return false }
+    const expected = savedContents.current.get(name)
+    if (expected !== undefined) {
+      const current = await desktopBridge.loadLibraryProfile(name).catch(() => null)
+      if (!current || (current.content !== expected && current.content !== text)) {
+        const problem = current ? 'changed outside JSM' : 'could not be read'
+        report(`${name} ${problem}. Nothing was overwritten. Use Save as copy to keep your draft.`, true)
+        return false
+      }
+    }
     const resize = menuDrafts.current.get(name)
     const revision = resize?.revision ?? 0
     const result = await desktopBridge.saveLibraryProfile(name, text, options?.applyFollows)
@@ -297,9 +315,13 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
         await refreshLibraryProfiles()
         throwIfCancelled(signal)
         progress(0.9, `Opening ${profile.name}`)
-        await handleLoadProfileFromLibrary(profile.name)
+        if (await handleLoadProfileFromLibrary(profile.name) === null) return
+        libraryChanged()
+        window.dispatchEvent(new CustomEvent('jsm:library-select', { detail: profile.name }))
         progress(1)
-        report(t('messages.profileImported', { profileName: profile.name }))
+        const omitted = content.split(/\r?\n/).filter(isImportSetupLine).length
+        const loss = omitted ? ` Skipped ${omitted} setup ${omitted === 1 ? 'command' : 'commands'}.` : ''
+        report(`Imported ${fileName} as a separate copy, ${profile.name}.${loss} The live configuration is unchanged.`)
       }, { cancellable: true })
     } catch (error) {
       if (!(error instanceof OperationCancelled)) throw error
@@ -367,8 +389,31 @@ export function useProfileLibrary({ resetConfigHistory, configText, setConfigTex
     const base = editor.current.currentLibraryProfile
     if (!base) return null
     const taken = new Set((await desktopBridge.listLibraryProfiles()).map(name => name.toLowerCase()))
-    let name = `${base} copy`
-    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} copy ${n}`
+    const proposed = (n: number) => {
+      const suffix = n === 1 ? ' copy' : ` copy ${n}`
+      return Array.from(base).slice(0, 80 - suffix.length).join('').trimEnd() + suffix
+    }
+    let value = proposed(1)
+    for (let n = 2; taken.has(value.toLowerCase()); n++) value = proposed(n)
+    const validate = (raw: string) => {
+      const name = raw.trim()
+      if (!name) return 'Enter a name for the copy.'
+      if (!/^[\p{L}\p{N} _.,()'-]{1,80}$/u.test(name) || name.endsWith('.') ||
+          /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) return 'Use up to 80 letters, numbers, spaces or simple punctuation.'
+      if (taken.has(name.toLowerCase())) return 'That name is already in use. Choose another.'
+    }
+    requestValueEntry({
+      title: 'Save as copy', eyebrow: base, value, validate,
+      hint: 'Enter saves and opens the copy. The original stays unchanged.',
+      onDone: raw => { void saveCopy(base, raw.trim(), text) },
+    })
+  }
+  const saveCopy = async (base: string, name: string, text: string) => {
+    const names = await desktopBridge.listLibraryProfiles()
+    if (editor.current.currentLibraryProfile !== base || names.some(item => item.toLowerCase() === name.toLowerCase())) {
+      report('The configuration changed or the name is in use. Choose another name.', true)
+      return null
+    }
     const serialized = serializeConfig(parseConfigText(ensureHeaderLines(text)))
     const result = await desktopBridge.saveLibraryProfile(name, serialized)
     if (!result) { report(t('messages.saveProfileFailed'), true); return null }

@@ -1,3 +1,6 @@
+import { inputDisplayName } from '../keymap/inputNames'
+import type { ControllerVisualFamily } from './controllerStatus'
+import { shiftEditor } from './shiftDirectory'
 import { controllerModelLabel, type ConfigChange } from './configChanges'
 import { aimParts, aimResponse, gyroRouteForKey, type GyroRoute } from './gyroRoutes'
 import { inputPage, normalizePreviewInput } from './inputNavigation'
@@ -7,6 +10,7 @@ type PadOrStick = { kind: 'fine'; page: 'joysticks' | 'touchpad'; group: string;
 type Destination =
   | { kind: 'gyro'; route: GyroRoute }
   | PadOrStick
+  | { kind: 'shift'; page: 'joysticks' | 'touchpad' | 'triggers'; side: 'left' | 'right'; trigger: string; zone?: string }
   | { kind: 'input'; command: string }
   | { kind: 'menu' | 'layer' | 'source' | 'timing' | 'lights' }
 
@@ -30,7 +34,7 @@ function gyroTrail(route: GyroRoute): string[] {
 }
 
 // Keep the breadcrumb and the action together so a row always describes the destination it opens.
-export function reviewDestination(change: ConfigChange, showDeviceId = true): { trail: string[]; target: Destination } {
+export function reviewDestination(change: ConfigChange, showDeviceId = true, family: ControllerVisualFamily = 'generic'): { trail: string[]; target: Destination } {
   const scope = [change.model ? controllerModelLabel(change.model, showDeviceId) : 'Shared layout', change.layerName ?? 'Default']
   const at = (trail: string[], target: Destination) => ({ trail: [...scope, ...trail], target })
   const key = change.key
@@ -51,6 +55,17 @@ export function reviewDestination(change: ConfigChange, showDeviceId = true): { 
   }
   if (change.kind === 'order') return at(['Layers'], { kind: 'layer' })
   if (change.kind !== 'entry' && change.kind !== 'controller') return source()
+  const shift = key.match(/^(?:# @label )?(!?\w+),(\w+)$/)
+  const editor = shift && shiftEditor(shift[2])
+  if (shift && editor && change.after !== undefined && shift[1].replace(/^!/, '') !== shift[2]) {
+    const { page, side } = editor
+    const name = shift[1].replace(/^!/, '')
+    const trigger = name === 'MISC2' ? 'Right pad click' : name === 'MISC3' ? 'Left pad click' : inputDisplayName(name, family)
+    const label = { touchpad: 'pad', joysticks: 'stick', triggers: 'trigger' }[page]
+    return at([{ touchpad: 'Trackpads', joysticks: 'Sticks', triggers: 'Triggers' }[page],
+      (side === 'left' ? 'Left ' : 'Right ') + label, trigger + (shift[1].startsWith('!') ? ' released' : ' held')],
+      { kind: 'shift', page, side, trigger: shift[1], zone: /^[LR]T\d+$/.test(shift[2]) ? shift[2] : undefined })
+  }
   const setting = key.split(',').pop() ?? key
   const gyro = gyroRouteForKey(key)
   if (gyro && !key.startsWith('#')) {
@@ -58,7 +73,7 @@ export function reviewDestination(change: ConfigChange, showDeviceId = true): { 
     const held = key !== setting
     const route = held ? { ...gyro, heldSetting: key } : gyro
     const trigger = key.slice(0, key.indexOf(','))
-    const prefix = held ? [gyro.view === 'while-holding' ? 'When is gyro on?' : 'Fine-tune › Tilt', `Mode shift · ${trigger}`] : []
+    const prefix = held ? [gyro.view === 'while-holding' ? 'When is gyro on?' : 'Fine-tune › Tilt', `Mode shift · ${inputDisplayName(trigger, family)}`] : []
     return at(['Gyro', ...prefix, ...gyroTrail(base), ...(/^GYRO_(CUTOFF_SPEED|CUTOFF_RECOVERY|STEADYING_FLOOR)$/.test(setting) ? [aimParts.steadying] : setting === 'GYRO_SENS' ? [aimParts.speeds] : [])], { kind: 'gyro', route })
   }
   const side = key.startsWith('LEFT') ? 'left' : 'right'
