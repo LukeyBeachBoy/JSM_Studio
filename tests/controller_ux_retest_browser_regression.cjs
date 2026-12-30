@@ -190,7 +190,10 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'C:/Users/luker/.c
       await go('q n n n n')
       if (!/Mouse Swipe/.test(await state())) await go(']')
       await go('d d d', /Click/)
-      await go('e', /Press/)
+      await go('e')
+      // The focused row also says "Pressing the pad in" while the sheet opens.
+      await page.locator('[data-when]:focus').waitFor({ timeout: 5000 })
+      assert.match(await state(), /^Press\b/)
       await snap('padOwn')
       await go('d d', /Right pad.*Directional pad/)
       assert.doesNotMatch(await page.locator('body').innerText(), /Rt25.*NONE/i)
